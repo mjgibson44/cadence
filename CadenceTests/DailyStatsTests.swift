@@ -1,0 +1,136 @@
+import XCTest
+@testable import Cadence
+
+final class DailyStatsTests: XCTestCase {
+
+    func testEmptyStats() {
+        let stats = DailyStats.empty()
+        XCTAssertEqual(stats.focusSessionsCompleted, 0)
+        XCTAssertEqual(stats.breakSessionsCompleted, 0)
+        XCTAssertEqual(stats.totalFocusSeconds, 0)
+        XCTAssertEqual(stats.totalBreakSeconds, 0)
+        XCTAssertEqual(stats.totalStandingSeconds, 0)
+        XCTAssertEqual(stats.totalSessions, 0)
+    }
+
+    func testRecordFocusSession() {
+        var stats = DailyStats.empty()
+        stats.recordFocusSession(durationSeconds: 1500, standingSeconds: 300, typeId: "focus", startDate: Date())
+        XCTAssertEqual(stats.focusSessionsCompleted, 1)
+        XCTAssertEqual(stats.totalFocusSeconds, 1500)
+        XCTAssertEqual(stats.totalStandingSeconds, 300)
+        XCTAssertEqual(stats.totalFocusMinutes, 25)
+        XCTAssertEqual(stats.totalStandingMinutes, 5)
+    }
+
+    func testRecordBreakSession() {
+        var stats = DailyStats.empty()
+        stats.recordBreakSession(durationSeconds: 300, typeId: "active", startDate: Date())
+        XCTAssertEqual(stats.breakSessionsCompleted, 1)
+        XCTAssertEqual(stats.totalBreakSeconds, 300)
+        XCTAssertEqual(stats.totalBreakMinutes, 5)
+    }
+
+    func testMultipleSessions() {
+        var stats = DailyStats.empty()
+        stats.recordFocusSession(durationSeconds: 1500, standingSeconds: 300, typeId: "focus", startDate: Date())
+        stats.recordFocusSession(durationSeconds: 3000, standingSeconds: 600, typeId: "focus", startDate: Date())
+        stats.recordBreakSession(durationSeconds: 300, typeId: "stretch", startDate: Date())
+
+        XCTAssertEqual(stats.focusSessionsCompleted, 2)
+        XCTAssertEqual(stats.breakSessionsCompleted, 1)
+        XCTAssertEqual(stats.totalSessions, 3)
+        XCTAssertEqual(stats.totalFocusSeconds, 4500)
+        XCTAssertEqual(stats.totalStandingSeconds, 900)
+    }
+
+    func testPerTypeMinutes() {
+        var stats = DailyStats.empty()
+        stats.recordBreakSession(durationSeconds: 600, typeId: "active", startDate: Date())
+        stats.recordBreakSession(durationSeconds: 300, typeId: "stretch", startDate: Date())
+        stats.recordBreakSession(durationSeconds: 180, typeId: "relax", startDate: Date())
+        stats.recordBreakSession(durationSeconds: 120, typeId: "active", startDate: Date())
+
+        XCTAssertEqual(stats.minutes(for: "active"), 12)
+        XCTAssertEqual(stats.minutes(for: "stretch"), 5)
+        XCTAssertEqual(stats.minutes(for: "relax"), 3)
+        XCTAssertEqual(stats.totalBreakSeconds, 1200)
+        XCTAssertEqual(stats.breakSessionsCompleted, 4)
+    }
+
+    func testTotalSittingSeconds() {
+        var stats = DailyStats.empty()
+        stats.recordFocusSession(durationSeconds: 3600, standingSeconds: 600, typeId: "focus", startDate: Date())
+
+        XCTAssertEqual(stats.totalSittingSeconds, 3000)
+        XCTAssertEqual(stats.totalSittingMinutes, 50)
+    }
+
+    func testTotalSittingSecondsNeverNegative() {
+        var stats = DailyStats.empty()
+        // Edge case: standing exceeds focus (shouldn't happen, but guard against it)
+        stats.totalFocusSeconds = 100
+        stats.totalStandingSeconds = 200
+        XCTAssertEqual(stats.totalSittingSeconds, 0)
+    }
+
+    func testSitStandRatio() {
+        var stats = DailyStats.empty()
+        stats.recordFocusSession(durationSeconds: 3600, standingSeconds: 600, typeId: "focus", startDate: Date())
+
+        // sitting = 3000, standing = 600 -> ratio = 5.0
+        let ratio = stats.sitStandRatio
+        XCTAssertNotNil(ratio)
+        XCTAssertEqual(ratio!, 5.0, accuracy: 0.01)
+    }
+
+    func testSitStandRatioNilWhenNoStanding() {
+        let stats = DailyStats.empty()
+        XCTAssertNil(stats.sitStandRatio)
+    }
+
+    func testTodayKey() {
+        let key = DailyStats.todayKey()
+        // Should be in yyyy-MM-dd format
+        let parts = key.split(separator: "-")
+        XCTAssertEqual(parts.count, 3)
+        XCTAssertEqual(parts[0].count, 4) // year
+        XCTAssertEqual(parts[1].count, 2) // month
+        XCTAssertEqual(parts[2].count, 2) // day
+    }
+
+    func testCodable() throws {
+        var stats = DailyStats.empty()
+        stats.recordFocusSession(durationSeconds: 1500, standingSeconds: 300, typeId: "focus", startDate: Date())
+        stats.recordBreakSession(durationSeconds: 600, typeId: "active", startDate: Date())
+        stats.recordBreakSession(durationSeconds: 300, typeId: "stretch", startDate: Date())
+
+        let data = try JSONEncoder().encode(stats)
+        let decoded = try JSONDecoder().decode(DailyStats.self, from: data)
+
+        XCTAssertEqual(stats, decoded)
+    }
+
+    func testCodableBackwardCompatibility() throws {
+        // Simulate old data without the new per-category fields
+        let oldJSON = """
+        {
+            "date": "\(DailyStats.todayKey())",
+            "focusSessionsCompleted": 2,
+            "breakSessionsCompleted": 1,
+            "totalFocusSeconds": 3000,
+            "totalBreakSeconds": 300,
+            "totalStandingSeconds": 600
+        }
+        """
+        let data = oldJSON.data(using: .utf8)!
+        let decoded = try JSONDecoder().decode(DailyStats.self, from: data)
+
+        XCTAssertEqual(decoded.focusSessionsCompleted, 2)
+        XCTAssertEqual(decoded.totalBreakSeconds, 300)
+        // New fields should default to 0
+        XCTAssertEqual(decoded.activeBreakSeconds, 0)
+        XCTAssertEqual(decoded.stretchBreakSeconds, 0)
+        XCTAssertEqual(decoded.relaxBreakSeconds, 0)
+    }
+}

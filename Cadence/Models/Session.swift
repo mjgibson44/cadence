@@ -1,0 +1,42 @@
+import Foundation
+
+struct Session {
+    let mode: SessionMode
+    let typeId: String
+    let totalDuration: TimeInterval
+    let startDate: Date
+    let targetEndDate: Date
+
+    var remaining: TimeInterval {
+        max(0, targetEndDate.timeIntervalSince(Date()))
+    }
+
+    var elapsed: TimeInterval {
+        Date().timeIntervalSince(startDate)
+    }
+
+    var isComplete: Bool {
+        remaining <= 0
+    }
+
+    var progress: Double {
+        guard totalDuration > 0 else { return 1.0 }
+        return min(1.0, elapsed / totalDuration)
+    }
+
+    init(typeId: String, mode: SessionMode, durationSeconds: TimeInterval) {
+        self.typeId = typeId
+        self.mode = mode
+        self.totalDuration = durationSeconds
+        self.startDate = Date()
+        self.targetEndDate = Date().addingTimeInterval(durationSeconds)
+    }
+
+    init(extending previous: Session, additionalSeconds: TimeInterval) {
+        self.typeId = previous.typeId
+        self.mode = previous.mode
+        self.totalDuration = previous.totalDuration + additionalSeconds
+        self.startDate = previous.startDate
+        self.targetEndDate = previous.targetEndDate.addingTimeInterval(additionalSeconds)
+    }
+}

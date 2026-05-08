@@ -1,0 +1,121 @@
+import Foundation
+
+/// Legacy struct for decoding old MusicSettings data during migration
+private struct CategoryMusicConfig: Codable {
+    var enabled: Bool = false
+    var playlist: String = ""
+}
+
+@Observable
+final class SessionTypeStore {
+    var types: [SessionTypeConfig] = [] {
+        didSet { save() }
+    }
+
+    private static let key = "cadence.sessionTypes"
+    private static let migrationKey = "cadence.sessionTypesMigrated"
+
+    private static let lunchMigrationKey = "cadence.lunchTypeMigrated"
+
+    init() {
+        load()
+        migrateLunchType()
+    }
+
+    // MARK: - Lookup
+
+    func config(for id: String) -> SessionTypeConfig? {
+        types.first { $0.id == id }
+    }
+
+    var focusTypes: [SessionTypeConfig] {
+        types.filter { $0.mode == .focus }.sorted { $0.sortOrder < $1.sortOrder }
+    }
+
+    var breakTypes: [SessionTypeConfig] {
+        types.filter { $0.mode == .break }.sorted { $0.sortOrder < $1.sortOrder }
+    }
+
+    var orderedTypes: [SessionTypeConfig] {
+        types.sorted { $0.sortOrder < $1.sortOrder }
+    }
+
+    // MARK: - CRUD
+
+    func add(name: String, icon: String, colorName: NamedColor) {
+        let maxOrder = types.map(\.sortOrder).max() ?? -1
+        let config = SessionTypeConfig(
+            id: UUID().uuidString,
+            name: name,
+            icon: icon,
+            colorName: colorName,
+            mode: .break,
+            sortOrder: maxOrder + 1
+        )
+        types.append(config)
+    }
+
+    func update(_ config: SessionTypeConfig) {
+        guard let index = types.firstIndex(where: { $0.id == config.id }) else { return }
+        types[index] = config
+    }
+
+    func delete(id: String) {
+        guard types.count > 1 else { return }
+        types.removeAll { $0.id == id }
+    }
+
+    // MARK: - Persistence
+
+    private func save() {
+        guard let data = try? JSONEncoder().encode(types) else { return }
+        UserDefaults.standard.set(data, forKey: Self.key)
+    }
+
+    private func load() {
+        if let data = UserDefaults.standard.data(forKey: Self.key),
+           let decoded = try? JSONDecoder().decode([SessionTypeConfig].self, from: data),
+           !decoded.isEmpty {
+            types = decoded
+            migrateMusic()
+        } else {
+            types = SessionTypeConfig.defaultTypes
+            migrateMusic()
+        }
+    }
+
+    /// One-time migration: add Lunch session type if missing
+    private func migrateLunchType() {
+        guard !UserDefaults.standard.bool(forKey: Self.lunchMigrationKey) else { return }
+        UserDefaults.standard.set(true, forKey: Self.lunchMigrationKey)
+
+        guard !types.contains(where: { $0.id == "lunch" }) else { return }
+        let maxOrder = types.map(\.sortOrder).max() ?? -1
+        types.append(SessionTypeConfig(
+            id: "lunch",
+            name: "Lunch",
+            icon: "fork.knife",
+            colorName: .yellow,
+            mode: .break,
+            dailyGoalMinutes: 60,
+            sortOrder: maxOrder + 1
+        ))
+    }
+
+    /// One-time migration: pull existing MusicSettings into SessionTypeConfig
+    private func migrateMusic() {
+        guard !UserDefaults.standard.bool(forKey: Self.migrationKey) else { return }
+        UserDefaults.standard.set(true, forKey: Self.migrationKey)
+
+        guard let data = UserDefaults.standard.data(forKey: "musicSettings"),
+              let configs = try? JSONDecoder().decode([String: CategoryMusicConfig].self, from: data)
+        else { return }
+
+        for (key, music) in configs {
+            if let index = types.firstIndex(where: { $0.id == key }) {
+                types[index].musicEnabled = music.enabled
+                types[index].musicPlaylist = music.playlist
+            }
+        }
+    }
+}
