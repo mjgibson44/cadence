@@ -5,7 +5,7 @@ struct DayPlanView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Header
+            // Header — spans full width
             HStack {
                 Text("Configure Day")
                     .font(.title3.weight(.semibold))
@@ -28,61 +28,51 @@ struct DayPlanView: View {
                 SettingsButton {
                     state.currentScreen = .settings
                 }
+                SidebarToggleButton()
             }
+            .padding(.horizontal, 40)
+            .padding(.top, 40)
             .padding(.bottom, 16)
 
-            // Goal summary
-            if let schedule = state.daySchedule {
-                GoalSummaryRow(schedule: schedule, sessionTypeStore: state.sessionTypeStore)
-                    .padding(.bottom, 16)
-            }
-
-            // Schedule timeline
-            if let schedule = state.daySchedule, !schedule.entries.isEmpty {
-                ScrollView {
-                    VStack(spacing: 2) {
-                        ForEach(schedule.entries) { entry in
-                            ScheduleEntryRow(
-                                entry: entry,
-                                config: state.sessionTypeStore.config(for: entry.typeId)
-                            )
-                        }
-                    }
-                }
-            } else {
-                Spacer()
+            Spacer()
+            CenteredContent {
                 VStack(spacing: 8) {
                     Image(systemName: "calendar.badge.clock")
-                        .font(.system(size: 32))
+                        .font(.system(size: 36))
                         .foregroundStyle(.secondary)
-                    Text("No schedule generated")
-                        .font(.subheadline)
+                    Text("Your day is in the sidebar")
+                        .font(.subheadline.weight(.medium))
                         .foregroundStyle(.secondary)
-                    Text("Tap Regenerate to create a schedule based on your goals and calendar.")
+                    Text("Tap any session there to edit or start it.")
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                         .multilineTextAlignment(.center)
                 }
                 .padding(.horizontal, 20)
-                Spacer()
             }
-
+            Spacer()
             Spacer()
 
-            // Start Day button
-            Button {
-                state.startDay()
-            } label: {
-                Text("Start Day")
-                    .font(.system(.body, design: .rounded, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 36)
+            CenteredContent {
+                if state.isAutoModeRunning {
+                    AutoModeRunningFooter(state: state)
+                } else {
+                    Button {
+                        state.startDay()
+                    } label: {
+                        Text("Start Day")
+                            .font(.system(.body, design: .rounded, weight: .semibold))
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 36)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(state.daySchedule?.entries.isEmpty ?? true)
+                }
             }
-            .buttonStyle(.borderedProminent)
-            .disabled(state.daySchedule?.entries.isEmpty ?? true)
+            .padding(.horizontal, 40)
+            .padding(.bottom, 40)
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        .padding(40)
         .onAppear {
             state.onAppear()
             if state.daySchedule == nil || state.daySchedule?.dayDate != DailyStats.todayKey() {
@@ -193,22 +183,46 @@ private struct GoalSummaryRow: View {
     }
 }
 
-// MARK: - Reusable Settings Button
+// MARK: - Auto Mode Running Footer
 
-private struct SettingsButton: View {
-    let action: () -> Void
-    @State private var isHovered = false
+private struct AutoModeRunningFooter: View {
+    @Bindable var state: AppState
+
+    private var statusText: String {
+        if let event = state.waitingForEvent {
+            let title = event.eventTitle ?? "your meeting"
+            return "Waiting for \(title) until \(TimeFormatting.eventTime(event.endTime))"
+        }
+        return "Auto mode running"
+    }
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: "gearshape")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.secondary)
-                .frame(width: 28, height: 28)
-                .background(isHovered ? Color.secondary.opacity(0.1) : Color.clear)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
+        VStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(.green)
+                    .frame(width: 8, height: 8)
+                Text(statusText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                Spacer()
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(Color.secondary.opacity(0.06))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+
+            Button(role: .destructive) {
+                state.stopAutoMode()
+            } label: {
+                Text("Stop Day")
+                    .font(.system(.body, design: .rounded, weight: .semibold))
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 36)
+            }
+            .buttonStyle(.bordered)
         }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
     }
 }
+

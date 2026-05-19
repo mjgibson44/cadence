@@ -81,6 +81,20 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         center.add(request)
     }
 
+    func sendIdleNudge() {
+        let content = UNMutableNotificationContent()
+        content.title = "No session running"
+        content.body = "You've been at your computer for a while. Start a session to stay on track."
+        content.sound = .default
+
+        let request = UNNotificationRequest(
+            identifier: "cadence.idleNudge",
+            content: content,
+            trigger: nil
+        )
+        center.add(request)
+    }
+
     func cancelAll() {
         center.removeAllPendingNotificationRequests()
     }

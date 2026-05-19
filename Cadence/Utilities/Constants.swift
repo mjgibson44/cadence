@@ -26,7 +26,9 @@ enum Constants {
     enum UI {
         static let mainContentWidth: CGFloat = 380
         static let statsColumnWidth: CGFloat = 340
+        static let leftPanelWidth: CGFloat = 340
         static let totalWidth: CGFloat = 720
+        static let totalWidthWithLeftPanel: CGFloat = totalWidth + leftPanelWidth
         static let popoverMinHeight: CGFloat = 600
         static let durationButtonHeight: CGFloat = 36
         static let countdownFontSize: CGFloat = 56

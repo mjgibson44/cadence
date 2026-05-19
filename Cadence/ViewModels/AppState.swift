@@ -5,6 +5,7 @@ enum Screen {
     case active
     case posturePrompt
     case settings
+    case idleNudge
 }
 
 enum AppearanceMode: String, Codable, CaseIterable {
@@ -49,6 +50,8 @@ final class AppState {
     let calendarService = CalendarService()
     let statsStore = StatsStore()
     let sessionTypeStore = SessionTypeStore()
+    let websiteBlocker = WebsiteBlocker()
+    let idleNudger = IdleNudger()
     private let notificationService = NotificationService.shared
 
     // MARK: - Auto Mode
@@ -63,6 +66,11 @@ final class AppState {
     }
     var daySchedule: DaySchedule?
     var isAutoModeRunning: Bool = false
+    /// Set when auto mode is parked on a calendar event between sessions.
+    var waitingForEvent: ScheduleEntry?
+    /// True when the user has explicitly ended a session and we should show
+    /// the manual-pick screen in the middle column instead of the day plan.
+    var forceManualScreen: Bool = false
 
     // MARK: - Appearance
     var appearanceMode: AppearanceMode = .light {
@@ -94,12 +102,22 @@ final class AppState {
            let mode = AppearanceMode(rawValue: raw) {
             appearanceMode = mode
         }
-        autoModeEnabled = UserDefaults.standard.bool(forKey: "cadence.autoMode")
+        // Default to auto mode on for new installs; preserve explicit
+        // user choice if the key has ever been written.
+        if UserDefaults.standard.object(forKey: "cadence.autoMode") == nil {
+            autoModeEnabled = true
+            UserDefaults.standard.set(true, forKey: "cadence.autoMode")
+        } else {
+            autoModeEnabled = UserDefaults.standard.bool(forKey: "cadence.autoMode")
+        }
         let storedHour = UserDefaults.standard.object(forKey: "cadence.autoMode.endHour")
         autoModeEndHour = storedHour != nil ? UserDefaults.standard.integer(forKey: "cadence.autoMode.endHour") : Constants.AutoMode.defaultEndOfDayHour
         let storedMinute = UserDefaults.standard.object(forKey: "cadence.autoMode.endMinute")
         autoModeEndMinute = storedMinute != nil ? UserDefaults.standard.integer(forKey: "cadence.autoMode.endMinute") : Constants.AutoMode.defaultEndOfDayMinute
         setupCallbacks()
+        statsStore.pruneShortSessions(maxSeconds: 120, sessionTypeStore: sessionTypeStore)
+        idleNudger.attach(to: self)
+        idleNudger.start()
     }
 
     // MARK: - Lifecycle
@@ -109,9 +127,14 @@ final class AppState {
         calendarService.refreshNextEvent()
         calendarService.startPeriodicRefresh()
 
-        Task {
+        Task { @MainActor in
             await calendarService.requestAccess()
             await notificationService.requestPermission()
+            // Now that access is resolved, regenerate the day's schedule so
+            // calendar events show up on first launch.
+            if autoModeEnabled {
+                generateDaySchedule()
+            }
         }
     }
 
@@ -136,8 +159,58 @@ final class AppState {
             MusicLauncher.playPlaylist(config.musicPlaylist)
         }
 
+        applyBlockerForSession(typeId: config.id)
+
+        idleNudger.noteSessionActivity()
         currentScreen = .active
+        forceManualScreen = false
+
+        // In auto mode, integrate this manually-started session into the
+        // schedule so it shows up alongside the generated entries.
+        if autoModeEnabled {
+            integrateManualSessionIntoSchedule(session: session, config: config)
+        }
+
         updateMenuBarTitle()
+    }
+
+    private func applyBlockerForSession(typeId: String) {
+        if !websiteBlocker.blockedSites.isEmpty && websiteBlocker.shouldBlock(typeId: typeId) {
+            websiteBlocker.activate()
+        } else {
+            websiteBlocker.deactivate()
+        }
+    }
+
+    private func integrateManualSessionIntoSchedule(session: Session, config: SessionTypeConfig) {
+        var schedule = daySchedule ?? DaySchedule(entries: [], generatedAt: Date(), dayDate: DailyStats.todayKey())
+
+        let newEntry = ScheduleEntry(
+            id: UUID(),
+            typeId: config.id,
+            startTime: session.startDate,
+            endTime: session.targetEndDate,
+            source: .generated
+        )
+
+        // Find last past index BEFORE inserting.
+        let now = Date()
+        var lastPast = -1
+        for (i, entry) in schedule.entries.enumerated() {
+            if entry.endTime <= now {
+                lastPast = i
+            } else {
+                break
+            }
+        }
+        schedule.entries.insert(newEntry, at: lastPast + 1)
+        schedule.repackFillingGaps(pinnedID: newEntry.id, lockedThroughIndex: lastPast, endOfDay: autoModeEndOfDay)
+        if let newIdx = schedule.entries.firstIndex(where: { $0.id == newEntry.id }) {
+            schedule.currentIndex = newIdx
+        }
+        isAutoModeRunning = true
+        waitingForEvent = nil
+        daySchedule = schedule
     }
 
     func pauseSession() {
@@ -164,11 +237,358 @@ final class AppState {
         }
     }
 
+    /// "End Session" — stop the current session, drop the user back on the
+    /// manual session-picker screen. Auto mode stays enabled but the middle
+    /// column shows manual controls until the user starts something.
+    func endSession() {
+        if let session = activeSession {
+            recordSession(session: session, elapsed: session.elapsed)
+        }
+        // If a calendar event is the current "active" thing, treat it as
+        // completed.
+        completeCurrentCalendarEventIfAny()
+        cleanupSession()
+        // Advance the schedule cursor past the just-ended entry so the next
+        // "Start next session" picks up the following one.
+        if let schedule = daySchedule, schedule.currentIndex < schedule.entries.count {
+            daySchedule?.advanceToNext()
+        }
+        forceManualScreen = true
+        currentScreen = .starting
+    }
+
+    /// "Start next session" — start the entry the schedule is parked on. If
+    /// past entries are stale, skip over them first.
+    func startUpcomingSession() {
+        guard var schedule = daySchedule else { return }
+        let now = Date()
+        while schedule.currentIndex < schedule.entries.count
+            && schedule.entries[schedule.currentIndex].endTime <= now {
+            schedule.currentIndex += 1
+        }
+        daySchedule = schedule
+        if !isAutoModeRunning {
+            isAutoModeRunning = true
+        }
+        startNextScheduledSession()
+    }
+
+    /// True when there's still something upcoming in the schedule to start.
+    var hasUpcomingSession: Bool {
+        guard let schedule = daySchedule else { return false }
+        let now = Date()
+        return schedule.entries.contains { $0.endTime > now }
+    }
+
+    /// "End Day" — terminate the rest of the day's schedule and silence the
+    /// idle nudge until tomorrow. Records the active session if any.
+    func endDay() {
+        if let session = activeSession {
+            recordSession(session: session, elapsed: session.elapsed)
+        }
+        completeCurrentCalendarEventIfAny()
+        _ = sitStandManager.stop()
+        timerEngine.stop()
+        activeSession = nil
+        isSessionComplete = false
+        isExtending = false
+        completedStandingSeconds = 0
+        websiteBlocker.deactivate()
+        isAutoModeRunning = false
+        daySchedule = nil
+        waitingForEvent = nil
+        forceManualScreen = false
+        currentScreen = .starting
+        menuBarIcon = "clock.fill"
+        menuBarTimerText = nil
+        idleNudger.suppressUntilTomorrow()
+    }
+
+    /// "Take a Break" — end the current session and start a 10-minute break.
+    /// Behaves like any other session (can be extended, ended, etc.).
+    func takeBreak() {
+        if let session = activeSession {
+            recordSession(session: session, elapsed: session.elapsed)
+        }
+        completeCurrentCalendarEventIfAny()
+        _ = sitStandManager.stop()
+        timerEngine.stop()
+        websiteBlocker.deactivate()
+
+        let breakConfig = sessionTypeStore.config(for: "break") ?? sessionTypeStore.orderedTypes.first(where: { $0.mode == .break })
+        guard let config = breakConfig else { return }
+
+        let duration: TimeInterval = 10 * 60
+        let breakSession = Session(typeId: config.id, mode: .break, durationSeconds: duration)
+        activeSession = breakSession
+        selectedTypeId = config.id
+        meetingWarningFired = false
+        isSessionComplete = false
+        isExtending = false
+        completedStandingSeconds = 0
+
+        timerEngine.start(duration: duration)
+        idleNudger.noteSessionActivity()
+
+        currentScreen = .active
+        forceManualScreen = false
+
+        if autoModeEnabled {
+            integrateManualSessionIntoSchedule(session: breakSession, config: config)
+        }
+
+        updateMenuBarTitle()
+    }
+
+    /// If a calendar event was the "current" thing being waited on, mark it
+    /// as complete by truncating its end time to now and clearing the wait.
+    private func completeCurrentCalendarEventIfAny() {
+        guard waitingForEvent != nil else { return }
+        if var schedule = daySchedule,
+           schedule.currentIndex > 0,
+           schedule.currentIndex - 1 < schedule.entries.count {
+            let idx = schedule.currentIndex - 1
+            if schedule.entries[idx].source == .calendarEvent {
+                schedule.entries[idx].endTime = Date()
+                daySchedule = schedule
+            }
+        }
+        waitingForEvent = nil
+    }
+
     func addFiveMinutes() {
         guard let session = activeSession else { return }
         let newSession = Session(extending: session, additionalSeconds: 5 * 60)
         activeSession = newSession
         timerEngine.start(duration: newSession.remaining)
+    }
+
+    /// Switch the active session to a different type without leaving the
+    /// active screen. The new session runs for the remaining time of the
+    /// current slot; in auto mode the rest of the day's schedule is
+    /// regenerated so it reflects the updated stats.
+    func switchSession(to typeId: String) {
+        guard let session = activeSession else { return }
+        guard let newConfig = sessionTypeStore.config(for: typeId) else { return }
+        guard newConfig.id != session.typeId else { return }
+        let remaining = session.remaining
+        guard remaining > 60 else { return }
+
+        recordSession(session: session, elapsed: session.elapsed)
+
+        _ = sitStandManager.stop()
+        timerEngine.stop()
+        completedStandingSeconds = 0
+        isSessionComplete = false
+        isExtending = false
+        meetingWarningFired = false
+
+        let newSession = Session(typeId: newConfig.id, mode: newConfig.mode, durationSeconds: remaining)
+        activeSession = newSession
+        selectedTypeId = newConfig.id
+
+        timerEngine.start(duration: remaining)
+        if newConfig.sitStandEnabled { sitStandManager.start() }
+        if newConfig.musicEnabled { MusicLauncher.playPlaylist(newConfig.musicPlaylist) }
+
+        if isAutoModeRunning {
+            regenerateScheduleAfterCurrentSession()
+        }
+
+        updateMenuBarTitle()
+    }
+
+    // MARK: - Schedule editing
+
+    /// User-driven edit to a scheduled entry. Pins the entry at the new
+    /// time/type and reflows the other generated entries into the gaps.
+    func updateScheduleEntry(id: UUID, typeId: String, start: Date, end: Date) {
+        guard var schedule = daySchedule else { return }
+        let locked = lockedThroughIndex(in: schedule)
+        schedule.applyEdit(id: id, typeId: typeId, start: start, end: end, lockedThroughIndex: locked, endOfDay: autoModeEndOfDay)
+        daySchedule = schedule
+    }
+
+    /// User signaling a calendar event has started (possibly early). Moves
+    /// the event's startTime to now (keeping the original end time), ends any
+    /// active session, and enters the meeting as the active session.
+    func startCalendarEventEarly(_ id: UUID) {
+        guard var schedule = daySchedule,
+              let idx = schedule.entries.firstIndex(where: { $0.id == id }),
+              schedule.entries[idx].source == .calendarEvent else { return }
+        let now = Date()
+        guard schedule.entries[idx].endTime > now else { return }
+
+        if let active = activeSession {
+            recordSession(session: active, elapsed: active.elapsed)
+            _ = sitStandManager.stop()
+            timerEngine.stop()
+            activeSession = nil
+            isSessionComplete = false
+            isExtending = false
+            completedStandingSeconds = 0
+            meetingWarningFired = false
+            websiteBlocker.deactivate()
+            idleNudger.noteSessionActivity()
+        }
+
+        schedule.entries[idx].startTime = now
+        let locked = lockedThroughIndex(in: schedule)
+        schedule.repackFillingGaps(pinnedID: id, lockedThroughIndex: locked, endOfDay: autoModeEndOfDay)
+        if let newEventIdx = schedule.entries.firstIndex(where: { $0.id == id }) {
+            schedule.currentIndex = newEventIdx
+        }
+        daySchedule = schedule
+
+        if let event = daySchedule?.entries.first(where: { $0.id == id }) {
+            enterMeetingSession(event)
+        }
+    }
+
+    /// Treat the calendar event as the active session. Counts down to the
+    /// event's end and auto-advances when finished. Sit/stand tracking and
+    /// website blocking run alongside, matching focus session behavior.
+    private func enterMeetingSession(_ entry: ScheduleEntry) {
+        let duration = max(1, entry.endTime.timeIntervalSince(Date()))
+        let session = Session(typeId: "meeting", mode: .focus, durationSeconds: duration)
+        activeSession = session
+        waitingForEvent = entry
+        meetingWarningFired = false
+        isSessionComplete = false
+        isExtending = false
+        completedStandingSeconds = 0
+        timerEngine.start(duration: duration)
+        sitStandManager.start()
+        applyBlockerForSession(typeId: "meeting")
+        idleNudger.noteSessionActivity()
+        currentScreen = .active
+        forceManualScreen = false
+        updateMenuBarTitle()
+    }
+
+    /// Drag-and-drop reorder. `beforeID` is the entry the source is being
+    /// inserted in front of; pass nil to append at the end. Past/running
+    /// entries are locked.
+    func reorderScheduleEntry(_ sourceID: UUID, beforeID: UUID?) {
+        guard var schedule = daySchedule else { return }
+        let locked = lockedThroughIndex(in: schedule)
+        schedule.reorderEntry(id: sourceID, beforeID: beforeID, lockedThroughIndex: locked, endOfDay: autoModeEndOfDay)
+        daySchedule = schedule
+    }
+
+    /// The last index whose entry should not be moved by a repack: the
+    /// currently active entry, or otherwise the latest entry whose end has
+    /// already passed.
+    private func lockedThroughIndex(in schedule: DaySchedule) -> Int {
+        if activeSession != nil {
+            return schedule.currentIndex
+        }
+        let now = Date()
+        var last = -1
+        for (i, entry) in schedule.entries.enumerated() {
+            if entry.endTime <= now {
+                last = i
+            } else {
+                break
+            }
+        }
+        return last
+    }
+
+    /// Start a specific scheduled entry now. If a session is running, it's
+    /// recorded and ended. The entry preserves its planned duration, and the
+    /// rest of the day repacks behind it.
+    func startScheduledEntry(_ id: UUID) {
+        guard isAutoModeRunning, let schedule = daySchedule else { return }
+        guard let entryIdx = schedule.entries.firstIndex(where: { $0.id == id }) else { return }
+        let entry = schedule.entries[entryIdx]
+        guard entry.source == .generated else { return }
+        guard let config = sessionTypeStore.config(for: entry.typeId) else { return }
+
+        // End any running session first.
+        if let active = activeSession {
+            recordSession(session: active, elapsed: active.elapsed)
+            _ = sitStandManager.stop()
+            timerEngine.stop()
+            activeSession = nil
+            isSessionComplete = false
+            isExtending = false
+            completedStandingSeconds = 0
+            meetingWarningFired = false
+        }
+
+        // Reposition the entry to start now, then repack.
+        let duration = entry.durationSeconds
+        let now = Date()
+        var working = schedule
+        working.entries[entryIdx].startTime = now
+        working.entries[entryIdx].endTime = now.addingTimeInterval(duration)
+        working.repackGenerated(after: entryIdx, endOfDay: autoModeEndOfDay)
+        // currentIndex points at the new active entry. Walk past anything
+        // earlier in the new sorted order.
+        if let newIdx = working.entries.firstIndex(where: { $0.id == id }) {
+            working.currentIndex = newIdx
+        }
+        daySchedule = working
+
+        // Start the session.
+        let session = Session(typeId: config.id, mode: config.mode, durationSeconds: duration)
+        activeSession = session
+        selectedTypeId = config.id
+        timerEngine.start(duration: duration)
+        if config.sitStandEnabled { sitStandManager.start() }
+        if config.musicEnabled { MusicLauncher.playPlaylist(config.musicPlaylist) }
+        applyBlockerForSession(typeId: config.id)
+        idleNudger.noteSessionActivity()
+        waitingForEvent = nil
+        forceManualScreen = false
+        currentScreen = .active
+        updateMenuBarTitle()
+    }
+
+    /// Change the end time of the currently active session (and the corresponding
+    /// schedule entry), then auto-shift the remaining day.
+    func setActiveSessionEnd(_ newEnd: Date) {
+        guard let session = activeSession else { return }
+        let minEnd = Date().addingTimeInterval(60)
+        let clamped = max(newEnd, minEnd)
+        let updated = Session(retiming: session, newEnd: clamped)
+        activeSession = updated
+        timerEngine.start(duration: updated.remaining)
+
+        // Reflect in schedule and reflow remaining entries into the gaps.
+        if isAutoModeRunning, var schedule = daySchedule {
+            let idx = schedule.currentIndex
+            if idx < schedule.entries.count, schedule.entries[idx].source == .generated {
+                let activeID = schedule.entries[idx].id
+                schedule.entries[idx].endTime = clamped
+                schedule.repackFillingGaps(pinnedID: activeID, lockedThroughIndex: idx, endOfDay: autoModeEndOfDay)
+                if let newIdx = schedule.entries.firstIndex(where: { $0.id == activeID }) {
+                    schedule.currentIndex = newIdx
+                }
+                daySchedule = schedule
+            }
+        }
+        updateMenuBarTitle()
+    }
+
+    private var autoModeEndOfDay: Date {
+        let cal = Calendar.current
+        return cal.date(bySettingHour: autoModeEndHour, minute: autoModeEndMinute, second: 0, of: Date()) ?? Date().addingTimeInterval(24 * 3600)
+    }
+
+    private func regenerateScheduleAfterCurrentSession() {
+        guard let session = activeSession else { return }
+        let events = calendarService.fetchAllEventsToday()
+        let resumeAt = Date().addingTimeInterval(session.remaining)
+        daySchedule = ScheduleGenerator.generate(
+            calendarEvents: events,
+            sessionTypes: sessionTypeStore.orderedTypes,
+            stats: statsStore.today,
+            startTime: resumeAt,
+            endOfDayHour: autoModeEndHour,
+            endOfDayMinute: autoModeEndMinute
+        )
     }
 
     // MARK: - Duration
@@ -257,6 +677,28 @@ final class AppState {
         bringWindowToFront?()
     }
 
+    /// Like `dismissCompletion`, but instead of auto-advancing the schedule
+    /// it drops the user on the manual session-picker.
+    func dismissCompletionToManual() {
+        if let session = activeSession {
+            recordSession(session: session, elapsed: session.elapsed)
+        }
+        _ = sitStandManager.stop()
+        isSessionComplete = false
+        isExtending = false
+        completedStandingSeconds = 0
+        activeSession = nil
+        websiteBlocker.deactivate()
+        calendarService.refreshNextEvent()
+        if let schedule = daySchedule, schedule.currentIndex < schedule.entries.count {
+            daySchedule?.advanceToNext()
+        }
+        forceManualScreen = true
+        currentScreen = .starting
+        menuBarIcon = "clock.fill"
+        menuBarTimerText = nil
+    }
+
     func dismissCompletion() {
         if let session = activeSession {
             recordSession(session: session, elapsed: session.elapsed)
@@ -273,6 +715,7 @@ final class AppState {
             startNextScheduledSession()
         } else {
             currentScreen = .starting
+            websiteBlocker.deactivate()
         }
     }
 
@@ -337,14 +780,11 @@ final class AppState {
         }
 
         if next.source == .calendarEvent {
-            daySchedule?.advanceToNext()
-            let delay = max(1, next.endTime.timeIntervalSince(Date()))
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                self?.startNextScheduledSession()
-            }
-            currentScreen = .starting
+            enterMeetingSession(next)
             return
         }
+
+        waitingForEvent = nil
 
         let duration = next.durationSeconds
         guard duration > 0, let config = sessionTypeStore.config(for: next.typeId) else {
@@ -366,6 +806,9 @@ final class AppState {
             MusicLauncher.playPlaylist(config.musicPlaylist)
         }
 
+        applyBlockerForSession(typeId: config.id)
+
+        forceManualScreen = false
         currentScreen = .active
         updateMenuBarTitle()
     }
@@ -373,7 +816,9 @@ final class AppState {
     func stopAutoMode() {
         isAutoModeRunning = false
         daySchedule = nil
+        waitingForEvent = nil
         currentScreen = .starting
+        websiteBlocker.deactivate()
     }
 
     // MARK: - Posture
@@ -400,6 +845,27 @@ final class AppState {
 
         timerEngine.onComplete = { [weak self] in
             guard let self, let session = self.activeSession else { return }
+            // Meetings just end and roll into the next scheduled session —
+            // no completion screen. Stats are recorded the same way as a
+            // focus session.
+            if session.typeId == "meeting" {
+                self.recordSession(session: session, elapsed: session.elapsed)
+                _ = self.sitStandManager.stop()
+                self.activeSession = nil
+                self.waitingForEvent = nil
+                self.timerEngine.stop()
+                self.completedStandingSeconds = 0
+                self.websiteBlocker.deactivate()
+                if self.isAutoModeRunning {
+                    self.daySchedule?.advanceToNext()
+                    self.startNextScheduledSession()
+                } else {
+                    self.currentScreen = .starting
+                }
+                self.menuBarIcon = "clock.fill"
+                self.menuBarTimerText = nil
+                return
+            }
             self.notificationService.sendSessionComplete(mode: session.mode)
             self.showCompletionScreen(session: session)
         }
@@ -411,9 +877,42 @@ final class AppState {
             self.notificationService.sendPostureSwitch(to: suggestedPhase)
             self.bringWindowToFront?()
         }
+
+        calendarService.onTodayEventsChanged = { [weak self] in
+            self?.recalibrateAutoScheduleForCalendarChange()
+        }
+    }
+
+    func showIdleNudge() {
+        // Only surface the nudge screen when no session is in progress.
+        guard activeSession == nil else { return }
+        currentScreen = .idleNudge
+        bringWindowToFront?()
+    }
+
+    func dismissIdleNudge() {
+        guard currentScreen == .idleNudge else { return }
+        currentScreen = .starting
+    }
+
+    private func recalibrateAutoScheduleForCalendarChange() {
+        guard isAutoModeRunning else { return }
+        if activeSession != nil {
+            regenerateScheduleAfterCurrentSession()
+        } else {
+            generateDaySchedule()
+            // If we were parked waiting for an event, restart the queue against
+            // the fresh schedule.
+            if waitingForEvent != nil {
+                waitingForEvent = nil
+                startNextScheduledSession()
+            }
+        }
     }
 
     private func recordSession(session: Session, elapsed: TimeInterval) {
+        // Drop trivially short sessions so they don't clutter the day's log.
+        guard elapsed > 120 else { return }
         let standingTime = sitStandManager.totalStandingSeconds > 0 ? sitStandManager.totalStandingSeconds : completedStandingSeconds
         switch session.mode {
         case .focus:
@@ -436,6 +935,8 @@ final class AppState {
         menuBarIcon = "clock.fill"
         menuBarTimerText = nil
         calendarService.refreshNextEvent()
+        websiteBlocker.deactivate()
+        idleNudger.noteSessionActivity()
     }
 
     private func updateMenuBarTitle() {

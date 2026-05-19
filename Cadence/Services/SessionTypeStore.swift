@@ -16,10 +16,12 @@ final class SessionTypeStore {
     private static let migrationKey = "cadence.sessionTypesMigrated"
 
     private static let lunchMigrationKey = "cadence.lunchTypeMigrated"
+    private static let breakMigrationKey = "cadence.breakTypeMigrated"
 
     init() {
         load()
         migrateLunchType()
+        migrateBreakType()
     }
 
     // MARK: - Lookup
@@ -98,6 +100,24 @@ final class SessionTypeStore {
             colorName: .yellow,
             mode: .break,
             dailyGoalMinutes: 60,
+            sortOrder: maxOrder + 1
+        ))
+    }
+
+    /// One-time migration: add the open-ended Break session type if missing.
+    private func migrateBreakType() {
+        guard !UserDefaults.standard.bool(forKey: Self.breakMigrationKey) else { return }
+        UserDefaults.standard.set(true, forKey: Self.breakMigrationKey)
+
+        guard !types.contains(where: { $0.id == "break" }) else { return }
+        let maxOrder = types.map(\.sortOrder).max() ?? -1
+        types.append(SessionTypeConfig(
+            id: "break",
+            name: "Break",
+            icon: "pause.fill",
+            colorName: .brown,
+            mode: .break,
+            dailyGoalMinutes: 0,
             sortOrder: maxOrder + 1
         ))
     }

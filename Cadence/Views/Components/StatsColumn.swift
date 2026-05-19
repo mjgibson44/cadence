@@ -1,9 +1,11 @@
 import SwiftUI
 
 struct StatsColumn: View {
-    let statsStore: StatsStore
-    let sessionTypeStore: SessionTypeStore
-    var activeSession: Session?
+    @Bindable var state: AppState
+
+    private var statsStore: StatsStore { state.statsStore }
+    private var sessionTypeStore: SessionTypeStore { state.sessionTypeStore }
+    private var activeSession: Session? { state.activeSession }
 
     private static let timeFormatter: DateFormatter = {
         let f = DateFormatter()
@@ -14,6 +16,9 @@ struct StatsColumn: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 6) {
+                if state.autoModeEnabled {
+                    DayScheduleSection(state: state)
+                }
                 StatsGrid(title: "Today", stats: statsStore.today, sessionTypeStore: sessionTypeStore, showGoals: true)
 
                 VStack(spacing: 4) {
@@ -203,6 +208,91 @@ private struct StatRow: View {
     }
 }
 
+private struct ScheduleSection: View {
+    let schedule: DaySchedule
+    let sessionTypeStore: SessionTypeStore
+
+    private static let timeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "h:mm"
+        return f
+    }()
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Text("Today's Schedule")
+                .font(.caption.weight(.semibold))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, 2)
+
+            VStack(spacing: 4) {
+                ForEach(Array(schedule.entries.enumerated()), id: \.element.id) { idx, entry in
+                    ScheduleRow(
+                        entry: entry,
+                        config: sessionTypeStore.config(for: entry.typeId),
+                        isPast: idx < schedule.currentIndex,
+                        isCurrent: idx == schedule.currentIndex,
+                        timeText: Self.timeFormatter.string(from: entry.startTime)
+                    )
+                }
+            }
+        }
+        .padding(.bottom, 10)
+    }
+}
+
+private struct ScheduleRow: View {
+    let entry: ScheduleEntry
+    let config: SessionTypeConfig?
+    let isPast: Bool
+    let isCurrent: Bool
+    let timeText: String
+
+    private var isCalendarEvent: Bool { entry.source == .calendarEvent }
+
+    private var color: Color {
+        if isCalendarEvent { return .secondary }
+        return config?.color ?? .blue
+    }
+
+    private var icon: String {
+        if isCalendarEvent { return "calendar" }
+        return config?.icon ?? "clock"
+    }
+
+    private var title: String {
+        if isCalendarEvent { return entry.eventTitle ?? "Meeting" }
+        return config?.name ?? entry.typeId.capitalized
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            RoundedRectangle(cornerRadius: 1.5)
+                .fill(color)
+                .frame(width: 3, height: 18)
+                .opacity(isPast ? 0.3 : 1)
+
+            Image(systemName: icon)
+                .font(.caption2)
+                .foregroundStyle(color)
+                .frame(width: 16, alignment: .center)
+                .opacity(isPast ? 0.4 : 1)
+
+            Text(title)
+                .font(.caption.weight(isCurrent ? .semibold : .regular))
+                .foregroundStyle(isPast ? .tertiary : (isCurrent ? .primary : .secondary))
+                .lineLimit(1)
+
+            Spacer()
+
+            Text(timeText)
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(isPast ? .tertiary : .secondary)
+        }
+        .padding(.vertical, 2)
+    }
+}
+
 private struct SessionLogRow: View {
     let icon: String
     let name: String
@@ -212,10 +302,12 @@ private struct SessionLogRow: View {
     let durationText: String
 
     private static let baseHeight: CGFloat = 14
+    private static let maxHeight: CGFloat = 56
 
     private var rowHeight: CGFloat {
         let extraMinutes = max(0, CGFloat(durationMinutes) - 15)
-        return Self.baseHeight * pow(2, extraMinutes / 15)
+        let scaled = Self.baseHeight * pow(1.5, extraMinutes / 15)
+        return min(scaled, Self.maxHeight)
     }
 
     var body: some View {

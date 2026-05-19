@@ -39,4 +39,14 @@ struct Session {
         self.startDate = previous.startDate
         self.targetEndDate = previous.targetEndDate.addingTimeInterval(additionalSeconds)
     }
+
+    /// Re-target the end date of an existing session to an arbitrary instant
+    /// while preserving the original start.
+    init(retiming previous: Session, newEnd: Date) {
+        self.typeId = previous.typeId
+        self.mode = previous.mode
+        self.startDate = previous.startDate
+        self.targetEndDate = newEnd
+        self.totalDuration = max(0, newEnd.timeIntervalSince(previous.startDate))
+    }
 }
