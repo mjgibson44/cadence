@@ -128,4 +128,27 @@ struct DailyStats: Codable, Equatable {
             endDate: Date()
         ))
     }
+
+    /// Drops sessionLog entries with duration <= maxSeconds and reverses
+    /// their contribution to the running totals. Returns true if anything
+    /// was removed.
+    @discardableResult
+    mutating func pruneShortSessions(maxSeconds: TimeInterval, modeFor: (String) -> SessionMode?) -> Bool {
+        let removed = sessionLog.filter { $0.durationSeconds <= maxSeconds }
+        guard !removed.isEmpty else { return false }
+        sessionLog.removeAll { $0.durationSeconds <= maxSeconds }
+        for entry in removed {
+            switch modeFor(entry.category) {
+            case .focus:
+                focusSessionsCompleted = max(0, focusSessionsCompleted - 1)
+                totalFocusSeconds = max(0, totalFocusSeconds - entry.durationSeconds)
+            case .break:
+                breakSessionsCompleted = max(0, breakSessionsCompleted - 1)
+                totalBreakSeconds = max(0, totalBreakSeconds - entry.durationSeconds)
+            case .none:
+                break
+            }
+        }
+        return true
+    }
 }

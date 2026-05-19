@@ -14,6 +14,17 @@ final class CalendarService {
     private let store = EKEventStore()
     private var refreshTimer: Timer?
 
+    /// Fires whenever the set of today's upcoming events changes (additions,
+    /// removals, or time edits). Skipped on initial population.
+    var onTodayEventsChanged: (() -> Void)?
+    private var lastEventsSignature: String?
+
+    private static let selectedCalendarsKey = "cadence.selectedCalendarIDs"
+    /// Calendar identifiers the user has opted in to. Empty means "use all".
+    private(set) var selectedCalendarIDs: Set<String> = Set(
+        UserDefaults.standard.stringArray(forKey: "cadence.selectedCalendarIDs") ?? []
+    )
+
     var hasAccess: Bool {
         authorizationStatus == .fullAccess
     }
@@ -38,10 +49,19 @@ final class CalendarService {
 
         let now = Date()
         let endOfDay = Calendar.current.date(bySettingHour: 23, minute: 59, second: 59, of: now) ?? now.addingTimeInterval(24 * 3600)
-        let predicate = store.predicateForEvents(withStart: now, end: endOfDay, calendars: nil)
+        let predicate = store.predicateForEvents(withStart: now, end: endOfDay, calendars: selectedCalendarsFilter())
         let events = store.events(matching: predicate)
             .filter { !$0.isAllDay }
             .sorted { $0.startDate < $1.startDate }
+
+        // Detect changes to the upcoming-events set for callers (auto mode).
+        let signature = events
+            .map { "\($0.eventIdentifier ?? "")|\(Int($0.startDate.timeIntervalSince1970))|\(Int($0.endDate.timeIntervalSince1970))" }
+            .joined(separator: ",")
+        if let previous = lastEventsSignature, previous != signature {
+            onTodayEventsChanged?()
+        }
+        lastEventsSignature = signature
 
         // Find the next upcoming event
         nextEvent = events.first { $0.startDate > now }
@@ -119,10 +139,61 @@ final class CalendarService {
         guard hasAccess else { return [] }
         let now = Date()
         let endOfDay = Calendar.current.date(bySettingHour: 23, minute: 59, second: 59, of: now) ?? now.addingTimeInterval(24 * 3600)
-        let predicate = store.predicateForEvents(withStart: now, end: endOfDay, calendars: nil)
+        let predicate = store.predicateForEvents(withStart: now, end: endOfDay, calendars: selectedCalendarsFilter())
         return store.events(matching: predicate)
             .filter { !$0.isAllDay }
             .sorted { $0.startDate < $1.startDate }
+    }
+
+    // MARK: - Calendar selection
+
+    /// All event calendars the user has, sorted by source then title.
+    func availableCalendars() -> [EKCalendar] {
+        guard hasAccess else { return [] }
+        return store.calendars(for: .event).sorted {
+            if $0.source.title != $1.source.title {
+                return $0.source.title < $1.source.title
+            }
+            return $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
+        }
+    }
+
+    func isCalendarEnabled(_ calendar: EKCalendar) -> Bool {
+        // Empty selection means "all calendars" (default behavior).
+        selectedCalendarIDs.isEmpty || selectedCalendarIDs.contains(calendar.calendarIdentifier)
+    }
+
+    func toggleCalendar(_ calendar: EKCalendar) {
+        let allIDs = availableCalendars().map { $0.calendarIdentifier }
+        var current = selectedCalendarIDs.isEmpty ? Set(allIDs) : selectedCalendarIDs
+        if current.contains(calendar.calendarIdentifier) {
+            current.remove(calendar.calendarIdentifier)
+        } else {
+            current.insert(calendar.calendarIdentifier)
+        }
+        // If the user re-selected every calendar, collapse back to "all" so
+        // newly added calendars get included automatically.
+        if current.count == allIDs.count {
+            selectedCalendarIDs = []
+        } else {
+            selectedCalendarIDs = current
+        }
+        persistSelection()
+        refreshNextEvent()
+    }
+
+    private func persistSelection() {
+        UserDefaults.standard.set(Array(selectedCalendarIDs), forKey: Self.selectedCalendarsKey)
+    }
+
+    /// Returns the array of EKCalendars to pass to `predicateForEvents`, or
+    /// nil to mean "all calendars". Filters out stale identifiers.
+    private func selectedCalendarsFilter() -> [EKCalendar]? {
+        guard !selectedCalendarIDs.isEmpty else { return nil }
+        let filtered = store.calendars(for: .event).filter {
+            selectedCalendarIDs.contains($0.calendarIdentifier)
+        }
+        return filtered.isEmpty ? nil : filtered
     }
 
     func startPeriodicRefresh() {

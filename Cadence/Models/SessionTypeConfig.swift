@@ -76,6 +76,7 @@ struct SessionTypeConfig: Codable, Identifiable, Equatable {
         SessionTypeConfig(id: "stretch", name: "Stretch", icon: "figure.cooldown", colorName: .purple, mode: .break, dailyGoalMinutes: 10, sortOrder: 2),
         SessionTypeConfig(id: "relax", name: "Relax", icon: "figure.mind.and.body", colorName: .orange, mode: .break, dailyGoalMinutes: 10, sortOrder: 3),
         SessionTypeConfig(id: "lunch", name: "Lunch", icon: "fork.knife", colorName: .yellow, mode: .break, dailyGoalMinutes: 60, sortOrder: 4),
+        SessionTypeConfig(id: "break", name: "Break", icon: "pause.fill", colorName: .brown, mode: .break, dailyGoalMinutes: 0, sortOrder: 5),
     ]
 
     /// Legacy lookup for resolving old session log entries whose type may have been deleted

@@ -4,7 +4,7 @@ struct StartingView: View {
     @Bindable var state: AppState
 
     var body: some View {
-        if state.autoModeEnabled {
+        if state.autoModeEnabled && !state.forceManualScreen {
             DayPlanView(state: state)
         } else {
             manualView
@@ -13,7 +13,7 @@ struct StartingView: View {
 
     private var manualView: some View {
         VStack(spacing: 0) {
-            // Header
+            // Header — spans full width
             HStack {
                 Text("New Session Details")
                     .font(.title3.weight(.semibold))
@@ -23,9 +23,13 @@ struct StartingView: View {
                 SettingsButton {
                     state.currentScreen = .settings
                 }
+                SidebarToggleButton()
             }
+            .padding(.horizontal, 40)
+            .padding(.top, 40)
             .padding(.bottom, 24)
 
+            CenteredContent {
             // Timing & session type
             VStack(spacing: 28) {
             // Timing section
@@ -110,23 +114,55 @@ struct StartingView: View {
             }
 
             }
+            }
+            .padding(.horizontal, 40)
 
             Spacer()
 
-            // Start Session button
-            Button {
-                state.startSession()
-            } label: {
-                Text("Start Session")
-                    .font(.system(.body, design: .rounded, weight: .semibold))
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 36)
+            CenteredContent {
+            VStack(spacing: 6) {
+                // Start Session button
+                Button {
+                    state.startSession()
+                } label: {
+                    Text("Start Session")
+                        .font(.system(.body, design: .rounded, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 36)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(state.resolvedDuration() <= 0)
+
+                if state.autoModeEnabled {
+                    HStack(spacing: 6) {
+                        Button {
+                            state.startUpcomingSession()
+                        } label: {
+                            Text("Start Next Session")
+                                .font(.system(.body, design: .rounded, weight: .semibold))
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 32)
+                        }
+                        .buttonStyle(.bordered)
+                        .disabled(!state.hasUpcomingSession)
+
+                        Button(role: .destructive) {
+                            state.endDay()
+                        } label: {
+                            Text("End Day")
+                                .font(.system(.body, design: .rounded, weight: .semibold))
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 32)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
             }
-            .buttonStyle(.borderedProminent)
-            .disabled(state.resolvedDuration() <= 0)
+            }
+            .padding(.horizontal, 40)
+            .padding(.bottom, 40)
         }
         .frame(maxHeight: .infinity, alignment: .top)
-        .padding(40)
         .onAppear {
             state.onAppear()
         }
@@ -219,20 +255,3 @@ private struct SessionTypeButton: View {
     }
 }
 
-private struct SettingsButton: View {
-    let action: () -> Void
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: "gearshape")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(.secondary)
-                .frame(width: 28, height: 28)
-                .background(isHovered ? Color.secondary.opacity(0.1) : Color.clear)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-    }
-}

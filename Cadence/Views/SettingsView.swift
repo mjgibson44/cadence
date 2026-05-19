@@ -1,3 +1,4 @@
+import EventKit
 import SwiftUI
 
 struct SettingsView: View {
@@ -9,7 +10,7 @@ struct SettingsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 48) {
                 // Header
                 HStack {
                     Text("Settings")
@@ -116,6 +117,12 @@ struct SettingsView: View {
                         }
                     }
 
+                    // Calendars section
+                    CalendarsSection(calendarService: state.calendarService)
+
+                    // Blocked Websites section
+                    BlockedSitesSection(blocker: state.websiteBlocker, sessionTypeStore: state.sessionTypeStore)
+
                     // Data section
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Data")
@@ -165,7 +172,9 @@ struct SettingsView: View {
                     // Lifetime stats section
                     StatsGrid(title: "Lifetime", stats: state.statsStore.lifetime, sessionTypeStore: state.sessionTypeStore, showGoals: false)
             }
-            .padding(.horizontal, 160)
+            .frame(maxWidth: 460)
+            .frame(maxWidth: .infinity, alignment: .center)
+            .padding(.horizontal, 24)
             .padding(.vertical, 40)
         }
         .alert("Reset Today's Stats", isPresented: $showResetTodayConfirm) {
@@ -201,6 +210,198 @@ struct SettingsView: View {
         } message: {
             Text("This session type will be removed from settings and the starting screen. Historical stats will still display.")
         }
+    }
+}
+
+private struct CalendarsSection: View {
+    @Bindable var calendarService: CalendarService
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Calendars")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.bottom, 2)
+
+            Text("Choose which calendars Cadence should read events from. Uncheck calendars you don't want considered in your auto-mode schedule.")
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+
+            let calendars = calendarService.availableCalendars()
+            if calendars.isEmpty {
+                Text(calendarService.hasAccess ? "No calendars found." : "Grant calendar access to choose calendars.")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                    .padding(.top, 4)
+            } else {
+                VStack(spacing: 4) {
+                    ForEach(calendars, id: \.calendarIdentifier) { cal in
+                        CalendarToggleRow(calendar: cal, calendarService: calendarService)
+                    }
+                }
+                .padding(.top, 4)
+            }
+        }
+    }
+}
+
+private struct CalendarToggleRow: View {
+    let calendar: EKCalendar
+    @Bindable var calendarService: CalendarService
+
+    private var dotColor: Color {
+        Color(cgColor: calendar.cgColor) ?? .gray
+    }
+
+    private var isOn: Binding<Bool> {
+        Binding(
+            get: { calendarService.isCalendarEnabled(calendar) },
+            set: { _ in calendarService.toggleCalendar(calendar) }
+        )
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Circle()
+                .fill(dotColor)
+                .frame(width: 10, height: 10)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(calendar.title)
+                    .font(.subheadline)
+                    .lineLimit(1)
+                Text(calendar.source.title)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+            }
+            Spacer()
+            Toggle("", isOn: isOn)
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .labelsHidden()
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color.secondary.opacity(0.05))
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+    }
+}
+
+private struct BlockedSitesSection: View {
+    @Bindable var blocker: WebsiteBlocker
+    @Bindable var sessionTypeStore: SessionTypeStore
+    @State private var newSite: String = ""
+    @FocusState private var inputFocused: Bool
+
+    private struct BlockableType: Identifiable {
+        let id: String
+        let name: String
+        let icon: String
+        let color: Color
+    }
+
+    private var blockableTypes: [BlockableType] {
+        var list: [BlockableType] = sessionTypeStore.orderedTypes.map {
+            BlockableType(id: $0.id, name: $0.name, icon: $0.icon, color: $0.color)
+        }
+        list.append(BlockableType(id: "meeting", name: "Meeting", icon: "person.2", color: .cyan))
+        return list
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Blocked Websites")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.bottom, 2)
+
+            Text("These sites redirect to a blocked page in Chrome while a session of an enabled type is active. Install the bundled Chrome extension once: open chrome://extensions, turn on Developer mode, and Load unpacked from the chrome-extension folder.")
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+
+            Text("Block during these session types")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .padding(.top, 12)
+
+            VStack(spacing: 4) {
+                ForEach(blockableTypes) { type in
+                    HStack(spacing: 8) {
+                        Image(systemName: type.icon)
+                            .font(.caption2)
+                            .foregroundStyle(type.color)
+                            .frame(width: 16)
+                        Text(type.name)
+                            .font(.subheadline)
+                        Spacer()
+                        Toggle("", isOn: Binding(
+                            get: { blocker.shouldBlock(typeId: type.id) },
+                            set: { blocker.setBlocking($0, for: type.id) }
+                        ))
+                        .toggleStyle(.switch)
+                        .controlSize(.small)
+                        .labelsHidden()
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Color.secondary.opacity(0.05))
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                }
+            }
+            .padding(.bottom, 8)
+
+            HStack(spacing: 8) {
+                TextField("e.g. twitter.com", text: $newSite)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($inputFocused)
+                    .onSubmit { commitNewSite() }
+
+                Button("Add") { commitNewSite() }
+                    .disabled(WebsiteBlocker.normalize(newSite) == nil)
+            }
+
+            if blocker.blockedSites.isEmpty {
+                Text("No sites blocked yet.")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                    .padding(.top, 4)
+            } else {
+                VStack(spacing: 4) {
+                    ForEach(blocker.blockedSites, id: \.self) { site in
+                        HStack {
+                            Image(systemName: "globe")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text(site)
+                                .font(.subheadline)
+                            Spacer()
+                            Button {
+                                blocker.removeSite(site)
+                            } label: {
+                                Image(systemName: "xmark")
+                                    .font(.caption2.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                    .frame(width: 20, height: 20)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Remove")
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Color.secondary.opacity(0.05))
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                    }
+                }
+                .padding(.top, 4)
+            }
+        }
+    }
+
+    private func commitNewSite() {
+        let site = newSite
+        newSite = ""
+        inputFocused = true
+        blocker.addSite(site)
     }
 }
 

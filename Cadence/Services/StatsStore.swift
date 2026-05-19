@@ -45,6 +45,22 @@ final class StatsStore {
         allDays.reduce(0) { $0 + $1.minutes(for: typeId) }
     }
 
+    /// Removes any historical sessions with duration <= maxSeconds across all
+    /// days and reconciles totals. Persists if anything changed.
+    func pruneShortSessions(maxSeconds: TimeInterval, sessionTypeStore: SessionTypeStore) {
+        var changed = false
+        for index in allDays.indices {
+            let pruned = allDays[index].pruneShortSessions(maxSeconds: maxSeconds) { typeId in
+                sessionTypeStore.config(for: typeId)?.mode
+            }
+            if pruned { changed = true }
+        }
+        if let updated = allDays.first(where: { $0.date == today.date }) {
+            today = updated
+        }
+        if changed { save() }
+    }
+
     func resetTodayStats() {
         today = DailyStats.empty()
         updateTodayInAllDays()

@@ -8,8 +8,27 @@ struct ActiveTimerView: View {
         return state.sessionTypeStore.config(for: session.typeId)
     }
 
+    private var isMeeting: Bool {
+        state.activeSession?.typeId == "meeting"
+    }
+
+    private var meetingTitle: String {
+        state.waitingForEvent?.eventTitle ?? "Meeting"
+    }
+
+    private var headerIcon: String {
+        if isMeeting { return "calendar" }
+        return typeConfig?.icon ?? "clock"
+    }
+
+    private var headerLabel: String {
+        if isMeeting { return meetingTitle }
+        return "\(typeConfig?.name ?? "Session") Session"
+    }
+
     private var categoryColor: Color {
-        typeConfig?.color ?? .blue
+        if isMeeting { return .secondary }
+        return typeConfig?.color ?? .blue
     }
 
     var body: some View {
@@ -26,20 +45,31 @@ struct ActiveTimerView: View {
 
     private var normalView: some View {
         VStack(spacing: 16) {
-            // Header: session label
-            if let session = state.activeSession {
+            // Header: spans the full width.
+            if state.activeSession != nil {
                 HStack {
                     HStack(spacing: 6) {
-                        Image(systemName: typeConfig?.icon ?? "clock")
+                        Image(systemName: headerIcon)
                             .foregroundColor(categoryColor)
-                        Text("\(typeConfig?.name ?? "Session") Session")
+                        Text(headerLabel)
                             .font(.subheadline.weight(.medium))
+                            .lineLimit(1)
                     }
                     .foregroundStyle(.secondary)
 
                     Spacer()
+
+                    SettingsButton {
+                        state.currentScreen = .settings
+                    }
+                    SidebarToggleButton()
                 }
+                .padding(.horizontal, 40)
+                .padding(.top, 40)
             }
+
+            CenteredContent {
+            VStack(spacing: 16) {
 
             Spacer()
 
@@ -74,10 +104,14 @@ struct ActiveTimerView: View {
             }
             .buttonStyle(.bordered)
 
+            if state.isAutoModeRunning, let session = state.activeSession, !isMeeting {
+                SessionSwitcherRow(state: state, currentTypeId: session.typeId)
+            }
+
             Spacer()
 
-            // Sit/Stand indicator
-            if typeConfig?.sitStandEnabled == true {
+            // Sit/Stand indicator (active during focus sessions and meetings)
+            if typeConfig?.sitStandEnabled == true || isMeeting {
                 SitStandIndicator(manager: state.sitStandManager) {
                     state.sitStandManager.toggle()
                 }
@@ -109,67 +143,32 @@ struct ActiveTimerView: View {
             }
 
             // Bottom actions
-            if state.isAutoModeRunning {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
-                    Button {
-                        if state.timerEngine.isPaused {
-                            state.resumeSession()
-                        } else {
-                            state.pauseSession()
-                        }
-                    } label: {
-                        Text(state.timerEngine.isPaused ? "Resume" : "Pause")
-                            .font(.system(.body, design: .rounded, weight: .semibold))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 36)
-                    }
-                    .buttonStyle(.bordered)
-
-                    Button {
-                        state.endSessionEarly()
-                    } label: {
-                        Text("Skip")
-                            .font(.system(.body, design: .rounded, weight: .semibold))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 36)
-                    }
-                    .buttonStyle(.bordered)
-
-                    Button(role: .destructive) {
-                        state.stopAutoMode()
-                    } label: {
-                        Text("Stop Auto")
-                            .font(.system(.body, design: .rounded, weight: .semibold))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 36)
-                    }
-                    .buttonStyle(.bordered)
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
+                Button {
+                    state.takeBreak()
+                } label: {
+                    Text("Take a Break")
+                        .font(.system(.body, design: .rounded, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 36)
                 }
-            } else {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 6), GridItem(.flexible(), spacing: 6)], spacing: 6) {
-                    Button {
-                        state.showExtendScreen()
-                    } label: {
-                        Text("Extend")
-                            .font(.system(.body, design: .rounded, weight: .semibold))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 36)
-                    }
-                    .buttonStyle(.bordered)
+                .buttonStyle(.bordered)
 
-                    Button(role: .destructive) {
-                        state.endSessionEarly()
-                    } label: {
-                        Text("End")
-                            .font(.system(.body, design: .rounded, weight: .semibold))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 36)
-                    }
-                    .buttonStyle(.bordered)
+                Button(role: .destructive) {
+                    state.endSession()
+                } label: {
+                    Text("End Session")
+                        .font(.system(.body, design: .rounded, weight: .semibold))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 36)
                 }
+                .buttonStyle(.bordered)
             }
+            }
+            }
+            .padding(.horizontal, 40)
+            .padding(.bottom, 40)
         }
-        .padding(40)
     }
 
     // MARK: - Completed (inline banner)
@@ -246,10 +245,10 @@ struct ActiveTimerView: View {
                         }
                         .buttonStyle(.bordered)
 
-                        Button(role: .destructive) {
-                            state.stopAutoMode()
+                        Button {
+                            state.dismissCompletionToManual()
                         } label: {
-                            Text("Stop Auto")
+                            Text("New Session")
                                 .font(.subheadline.weight(.semibold))
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 36)
@@ -377,5 +376,47 @@ struct ActiveTimerView: View {
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .padding(40)
+    }
+}
+
+// MARK: - Session switcher (auto mode)
+
+private struct SessionSwitcherRow: View {
+    @Bindable var state: AppState
+    let currentTypeId: String
+
+    var body: some View {
+        let others = state.sessionTypeStore.orderedTypes.filter { $0.id != currentTypeId }
+        if !others.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Switch to")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(others) { config in
+                            Button {
+                                state.switchSession(to: config.id)
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: config.icon)
+                                        .font(.caption2)
+                                        .foregroundStyle(config.color)
+                                    Text(config.name)
+                                        .font(.caption.weight(.medium))
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(Color.secondary.opacity(0.08))
+                                .clipShape(Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
