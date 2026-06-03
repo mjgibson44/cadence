@@ -58,6 +58,15 @@ final class DailyStatsTests: XCTestCase {
         XCTAssertEqual(stats.breakSessionsCompleted, 4)
     }
 
+    func testMeetingMinutesRollUpIntoFocus() {
+        var stats = DailyStats.empty()
+        stats.recordFocusSession(durationSeconds: 1500, standingSeconds: 0, typeId: "focus", startDate: Date())
+        stats.recordFocusSession(durationSeconds: 1800, standingSeconds: 0, typeId: "meeting", startDate: Date())
+
+        XCTAssertEqual(stats.minutes(for: "focus"), 55)
+        XCTAssertEqual(stats.minutes(for: "meeting"), 30)
+    }
+
     func testTotalSittingSeconds() {
         var stats = DailyStats.empty()
         stats.recordFocusSession(durationSeconds: 3600, standingSeconds: 600, typeId: "focus", startDate: Date())

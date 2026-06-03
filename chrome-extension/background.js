@@ -4,8 +4,6 @@
 const ENDPOINT = "http://127.0.0.1:53117/state";
 const POLL_PERIOD_MINUTES = 0.1; // ~6 seconds — fine for unpacked extensions
 
-const BLOCKED_PAGE = chrome.runtime.getURL("blocked.html");
-
 async function fetchState() {
     try {
         const res = await fetch(ENDPOINT, { cache: "no-store" });
@@ -25,7 +23,9 @@ function rulesForState(state) {
         priority: 1,
         action: {
             type: "redirect",
-            redirect: { url: BLOCKED_PAGE }
+            // extensionPath resolves to the current extension ID at request time,
+            // so persisted dynamic rules survive extension reloads / ID changes.
+            redirect: { extensionPath: "/blocked.html" }
         },
         condition: {
             // ||host^ matches any URL whose host is `host` or a subdomain.
@@ -37,7 +37,7 @@ function rulesForState(state) {
 
 function rulesEqual(a, b) {
     if (a.length !== b.length) return false;
-    const key = (r) => `${r.id}|${r.condition.urlFilter}|${r.action.redirect?.url || ""}`;
+    const key = (r) => `${r.id}|${r.condition.urlFilter}|${r.action.redirect?.extensionPath || r.action.redirect?.url || ""}`;
     const aKeys = a.map(key).sort();
     const bKeys = b.map(key).sort();
     return aKeys.every((k, i) => k === bKeys[i]);
