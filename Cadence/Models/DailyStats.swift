@@ -86,10 +86,12 @@ struct DailyStats: Codable, Equatable {
         return totalSittingSeconds / totalStandingSeconds
     }
 
-    /// Minutes logged for a specific typeId, computed from session log
+    /// Minutes logged for a specific typeId, computed from session log.
+    /// Meet sessions roll up into "focus" since they're recorded as focus-mode time.
     func minutes(for typeId: String) -> Int {
+        let categories: Set<String> = typeId == "focus" ? ["focus", "meeting"] : [typeId]
         let seconds = sessionLog
-            .filter { $0.category == typeId }
+            .filter { categories.contains($0.category) }
             .reduce(0.0) { $0 + $1.durationSeconds }
         return Int(seconds / 60)
     }
