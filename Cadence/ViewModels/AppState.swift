@@ -670,7 +670,9 @@ final class AppState {
         completedStandingSeconds = sitStandManager.isActive ? sitStandManager.totalStandingSeconds : 0
         sitStandManager.pause()
         timerEngine.stop()
-        // Keep activeSession for elapsed/category display
+        // Keep activeSession for elapsed/category display. Its `elapsed`
+        // keeps climbing (overtime) while the completion screen waits, and is
+        // recorded against this session when the user finally moves on.
         menuBarIcon = "clock.fill"
         menuBarTimerText = nil
         isSessionComplete = true

@@ -186,17 +186,24 @@ struct ActiveTimerView: View {
 
             Spacer()
 
-            // 00:00 countdown
-            Text("00:00")
-                .font(.system(size: Constants.UI.countdownFontSize, weight: .light, design: .rounded))
-                .monospacedDigit()
-                .foregroundColor(.secondary)
+            // Overtime counter — keeps climbing while this finished session
+            // stays active, so you can see how far past the plan you've run.
+            TimelineView(.periodic(from: .now, by: 1)) { _ in
+                let overtime = state.activeSession?.overtime ?? 0
+                VStack(spacing: 6) {
+                    Text(overtime > 0 ? "+\(TimeFormatting.mmss(overtime))" : "00:00")
+                        .font(.system(size: Constants.UI.countdownFontSize, weight: .light, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundColor(overtime > 0 ? .orange : .secondary)
 
-            // Elapsed time
-            if let session = state.activeSession {
-                Text("\(TimeFormatting.shortDuration(session.totalDuration)) elapsed")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    if let session = state.activeSession {
+                        Text(overtime > 0
+                             ? "\(TimeFormatting.shortDuration(session.totalDuration)) planned · running over"
+                             : "\(TimeFormatting.shortDuration(session.totalDuration)) elapsed")
+                            .font(.subheadline)
+                            .foregroundStyle(overtime > 0 ? .orange : .secondary)
+                    }
+                }
             }
 
             // Full progress bar
@@ -208,18 +215,11 @@ struct ActiveTimerView: View {
             // Auto mode: show what's next
             if state.isAutoModeRunning, let schedule = state.daySchedule {
                 let upcoming = schedule.entries.dropFirst(schedule.currentIndex + 1).first
-                if let next = upcoming, next.source == .generated {
-                    let nextConfig = state.sessionTypeStore.config(for: next.typeId)
-                    HStack(spacing: 6) {
-                        Text("Next up:")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                        Image(systemName: nextConfig?.icon ?? "clock")
-                            .font(.subheadline)
-                            .foregroundStyle(nextConfig?.color ?? .blue)
-                        Text("\(nextConfig?.name ?? next.typeId.capitalized) (\(next.durationMinutes)m)")
-                            .font(.subheadline.weight(.medium))
-                    }
+                if let next = upcoming {
+                    NextSessionCard(
+                        entry: next,
+                        config: state.sessionTypeStore.config(for: next.typeId)
+                    )
                     .padding(.bottom, 4)
                 }
 
@@ -376,6 +376,72 @@ struct ActiveTimerView: View {
         }
         .frame(maxHeight: .infinity, alignment: .top)
         .padding(40)
+    }
+}
+
+// MARK: - Next session card (shown on the completion screen)
+
+private struct NextSessionCard: View {
+    let entry: ScheduleEntry
+    let config: SessionTypeConfig?
+
+    private var isCalendarEvent: Bool { entry.source == .calendarEvent }
+
+    private var accentColor: Color {
+        if isCalendarEvent { return .secondary }
+        return config?.color ?? .blue
+    }
+
+    private var icon: String {
+        if isCalendarEvent { return "calendar" }
+        return config?.icon ?? "clock"
+    }
+
+    private var title: String {
+        if isCalendarEvent { return entry.eventTitle ?? "Meeting" }
+        return config?.name ?? entry.typeId.capitalized
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(accentColor)
+                .frame(width: 3, height: 40)
+
+            Image(systemName: icon)
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(accentColor)
+                .frame(width: 24)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Next up")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .textCase(.uppercase)
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+            }
+
+            Spacer()
+
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(TimeFormatting.eventTime(entry.startTime))
+                    .font(.subheadline.weight(.medium).monospacedDigit())
+                Text(TimeFormatting.durationLabel(minutes: entry.durationMinutes))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity)
+        .background(accentColor.opacity(0.08))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(accentColor.opacity(0.25), lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 10))
     }
 }
 
