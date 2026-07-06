@@ -25,6 +25,10 @@ enum Constants {
 
     enum UI {
         static let mainContentWidth: CGFloat = 380
+        /// Max width for the middle column so its content (headers + body)
+        /// stays legible and centered instead of stretching on wide windows.
+        /// = mainContentWidth + the 40pt horizontal padding each side.
+        static let mainColumnMaxWidth: CGFloat = 460
         static let statsColumnWidth: CGFloat = 340
         static let leftPanelWidth: CGFloat = 340
         static let totalWidth: CGFloat = 720

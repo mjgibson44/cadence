@@ -15,6 +15,12 @@ struct Session {
         Date().timeIntervalSince(startDate)
     }
 
+    /// Time accrued past the planned duration. Grows while a completed
+    /// session sits on the completion screen before the user moves on.
+    var overtime: TimeInterval {
+        max(0, elapsed - totalDuration)
+    }
+
     var isComplete: Bool {
         remaining <= 0
     }

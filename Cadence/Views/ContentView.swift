@@ -15,6 +15,7 @@ struct ContentView: View {
             } else {
                 HStack(spacing: 0) {
                     middleColumn
+                        .frame(maxWidth: Constants.UI.mainColumnMaxWidth)
                         .frame(maxWidth: .infinity)
 
                     if showsRightPanel {
