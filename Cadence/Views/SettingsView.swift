@@ -315,9 +315,17 @@ private struct BlockedSitesSection: View {
                 .foregroundStyle(.secondary)
                 .padding(.bottom, 2)
 
-            Text("These sites redirect to a blocked page in Chrome while a session of an enabled type is active. Install the bundled Chrome extension once: open chrome://extensions, turn on Developer mode, and Load unpacked from the chrome-extension folder.")
+            Text("These sites redirect to a blocked page while a session of an enabled type is active.")
                 .font(.caption)
                 .foregroundStyle(.tertiary)
+
+            SafariAccessRow(blocker: blocker)
+                .padding(.top, 8)
+
+            Text("Chrome needs the bundled extension, installed once: open chrome://extensions, turn on Developer mode, and Load unpacked from the chrome-extension folder.")
+                .font(.caption)
+                .foregroundStyle(.tertiary)
+                .padding(.top, 8)
 
             Text("Block during these session types")
                 .font(.caption.weight(.medium))
@@ -402,6 +410,58 @@ private struct BlockedSitesSection: View {
         newSite = ""
         inputFocused = true
         blocker.addSite(site)
+    }
+}
+
+/// Safari blocking rides on Apple Events, so it needs the one-time Automation
+/// grant. Without it the blocklist silently does nothing in Safari.
+private struct SafariAccessRow: View {
+    @Bindable var blocker: WebsiteBlocker
+
+    private var icon: (name: String, color: Color) {
+        switch blocker.safariAccess {
+        case .granted: ("checkmark.circle.fill", .green)
+        case .denied: ("exclamationmark.triangle.fill", .orange)
+        default: ("safari", .secondary)
+        }
+    }
+
+    private var message: String {
+        switch blocker.safariAccess {
+        case .granted: "Safari blocking is ready."
+        case .denied: "Cadence isn't allowed to control Safari. Turn it on in Privacy & Security → Automation."
+        case .notDetermined: "Safari needs a one-time permission to let Cadence redirect blocked tabs."
+        case .safariNotRunning: "Open Safari to finish setting up Safari blocking."
+        case .unknown: "Checking Safari access…"
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon.name)
+                .font(.caption)
+                .foregroundStyle(icon.color)
+                .frame(width: 16)
+
+            Text(message)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Spacer(minLength: 8)
+
+            if blocker.safariAccess == .notDetermined || blocker.safariAccess == .denied {
+                Button(blocker.safariAccess == .denied ? "Open Settings" : "Allow") {
+                    blocker.requestSafariAccess()
+                }
+                .controlSize(.small)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color.secondary.opacity(0.05))
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .task { blocker.refreshSafariAccess() }
     }
 }
 
