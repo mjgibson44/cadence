@@ -26,6 +26,7 @@
 		46770CB79EF5382A5CC900D0 /* DailyStatsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F4FEE746EC50805236F4880 /* DailyStatsTests.swift */; };
 		54149D3FF899499BC7ABDF65 /* SFSymbolPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F3F7B81D9ADADEB4DC4836C /* SFSymbolPicker.swift */; };
 		577428E367E79C1F57DE2557 /* SitStandIndicator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F1D4B51C466FE077F212230 /* SitStandIndicator.swift */; };
+		5AB3596FFD4720B1D2AB7ADF /* BlockedPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = F235C13BE6D6DDF0819B84B0 /* BlockedPage.swift */; };
 		5B96A4DFF4E7CBFADC555E3D /* IdleNudger.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCD11A038136A50E0BF9F6E7 /* IdleNudger.swift */; };
 		67739EC916563838A7E8DE2F /* DayPlanView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F8D2C3B7E9611D11A75C436 /* DayPlanView.swift */; };
 		71E98F985B9580BBB46A94D0 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0ABCCA99066E21571EF867D4 /* SettingsView.swift */; };
@@ -38,10 +39,12 @@
 		90D6330066B633299B6E5E4D /* DailyStats.swift in Sources */ = {isa = PBXBuildFile; fileRef = B524CDB3FE409EEF79857068 /* DailyStats.swift */; };
 		966CB544F6E6F97E475377B9 /* NextEventBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44F5D8E7CAF3CA9FAAD7BDC6 /* NextEventBanner.swift */; };
 		A29BC4F28AEDB056A113EADD /* CountdownDisplay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D6E3DB2C397CFA564F064E6 /* CountdownDisplay.swift */; };
+		B61F96EAAFAD2CF4D24E8BBC /* SafariBlocker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A7AC646D946EE237E048CE8 /* SafariBlocker.swift */; };
 		BA08A787B60C1E71F5C21392 /* SitStandPhase.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2F74E02B3D74F0CFDB756D5 /* SitStandPhase.swift */; };
 		BC7ADE22FC61A2812C0E4B9E /* SessionTypeConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC368D745473CBFEA0B3C7FF /* SessionTypeConfig.swift */; };
 		C22F8A6B8B72E9B832B34776 /* SitStandManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC28EF1A32D75BD08DE1DF78 /* SitStandManager.swift */; };
 		CBCA49ECFF47CE2C950248C1 /* CalendarService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EC08D80DD8285CABA23E7B5 /* CalendarService.swift */; };
+		D0EBE6DF11208D54FE56E4FE /* SafariBlockingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B256F497B89B297684179769 /* SafariBlockingTests.swift */; };
 		D63CD09C6F1C708B1711BAA9 /* DurationButton.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5E6FBC6B7A90F81470516CD /* DurationButton.swift */; };
 		D7A5AD657A1CD389790E23FA /* SessionTypeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CC8D21DD2BDDC9A946871D3 /* SessionTypeStore.swift */; };
 		D8D977D917C2649538F00298 /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DBC9461449E356EBAA95526 /* NotificationService.swift */; };
@@ -91,6 +94,7 @@
 		72F6777DAF248CCAB89CF68E /* MusicLauncher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicLauncher.swift; sourceTree = "<group>"; };
 		72FF55E16B03D2449DCAD218 /* CadenceApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CadenceApp.swift; sourceTree = "<group>"; };
 		74618D4064B6930EC9ED6F5E /* AppState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppState.swift; sourceTree = "<group>"; };
+		7A7AC646D946EE237E048CE8 /* SafariBlocker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SafariBlocker.swift; sourceTree = "<group>"; };
 		7F4FEE746EC50805236F4880 /* DailyStatsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyStatsTests.swift; sourceTree = "<group>"; };
 		83A3FB4E99F4DEEFD4332733 /* CustomDurationInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CustomDurationInput.swift; sourceTree = "<group>"; };
 		97C2F6A01B6447E3D22CF4FC /* UntilTimeInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UntilTimeInput.swift; sourceTree = "<group>"; };
@@ -99,6 +103,7 @@
 		A1E292AE5AC4C1EAFC07727D /* PosturePromptView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PosturePromptView.swift; sourceTree = "<group>"; };
 		A749C288E5597F383050F5CC /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		AFD76045DE8F1E42D6E4846C /* TimerEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimerEngine.swift; sourceTree = "<group>"; };
+		B256F497B89B297684179769 /* SafariBlockingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SafariBlockingTests.swift; sourceTree = "<group>"; };
 		B36998469E388B5F6C622407 /* TimeFormattingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeFormattingTests.swift; sourceTree = "<group>"; };
 		B524CDB3FE409EEF79857068 /* DailyStats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyStats.swift; sourceTree = "<group>"; };
 		BCD11A038136A50E0BF9F6E7 /* IdleNudger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IdleNudger.swift; sourceTree = "<group>"; };
@@ -109,6 +114,7 @@
 		DC368D745473CBFEA0B3C7FF /* SessionTypeConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionTypeConfig.swift; sourceTree = "<group>"; };
 		DFC8D1F131FE7AFD0E71F251 /* SessionType.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionType.swift; sourceTree = "<group>"; };
 		E2F74E02B3D74F0CFDB756D5 /* SitStandPhase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SitStandPhase.swift; sourceTree = "<group>"; };
+		F235C13BE6D6DDF0819B84B0 /* BlockedPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BlockedPage.swift; sourceTree = "<group>"; };
 		F5E6FBC6B7A90F81470516CD /* DurationButton.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DurationButton.swift; sourceTree = "<group>"; };
 		FC28EF1A32D75BD08DE1DF78 /* SitStandManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SitStandManager.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -118,6 +124,7 @@
 			isa = PBXGroup;
 			children = (
 				7F4FEE746EC50805236F4880 /* DailyStatsTests.swift */,
+				B256F497B89B297684179769 /* SafariBlockingTests.swift */,
 				9A46B0A1AB9A6FB763E07734 /* SitStandManagerTests.swift */,
 				B36998469E388B5F6C622407 /* TimeFormattingTests.swift */,
 				CD9795C02A317516C7D092C1 /* TimerEngineTests.swift */,
@@ -209,10 +216,12 @@
 		C44473C867EA22AD5CDA9820 /* Services */ = {
 			isa = PBXGroup;
 			children = (
+				F235C13BE6D6DDF0819B84B0 /* BlockedPage.swift */,
 				0EC08D80DD8285CABA23E7B5 /* CalendarService.swift */,
 				BCD11A038136A50E0BF9F6E7 /* IdleNudger.swift */,
 				72F6777DAF248CCAB89CF68E /* MusicLauncher.swift */,
 				5DBC9461449E356EBAA95526 /* NotificationService.swift */,
+				7A7AC646D946EE237E048CE8 /* SafariBlocker.swift */,
 				36D9D4F05C7AF488168DB542 /* ScheduleGenerator.swift */,
 				4CC8D21DD2BDDC9A946871D3 /* SessionTypeStore.swift */,
 				FC28EF1A32D75BD08DE1DF78 /* SitStandManager.swift */,
@@ -333,6 +342,7 @@
 			files = (
 				E767AB217B0B2BFAAD128228 /* ActiveTimerView.swift in Sources */,
 				0EDD53322DA3A28D43C613A3 /* AppState.swift in Sources */,
+				5AB3596FFD4720B1D2AB7ADF /* BlockedPage.swift in Sources */,
 				F361147639679D8B17064F4F /* CadenceApp.swift in Sources */,
 				CBCA49ECFF47CE2C950248C1 /* CalendarService.swift in Sources */,
 				8D17B452AAF2C05151CD1B6C /* Constants.swift in Sources */,
@@ -351,6 +361,7 @@
 				D8D977D917C2649538F00298 /* NotificationService.swift in Sources */,
 				E010EB608D9F7C268A489CC2 /* PosturePromptView.swift in Sources */,
 				54149D3FF899499BC7ABDF65 /* SFSymbolPicker.swift in Sources */,
+				B61F96EAAFAD2CF4D24E8BBC /* SafariBlocker.swift in Sources */,
 				801F551C8A1B4FC976E0197A /* ScheduleGenerator.swift in Sources */,
 				2531905D75109FA9AFFA6A3E /* Session.swift in Sources */,
 				ECE051E955FE99714DD8CEDB /* SessionToggle.swift in Sources */,
@@ -378,6 +389,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				46770CB79EF5382A5CC900D0 /* DailyStatsTests.swift in Sources */,
+				D0EBE6DF11208D54FE56E4FE /* SafariBlockingTests.swift in Sources */,
 				175515EC9CC88436FB2D1E66 /* SitStandManagerTests.swift in Sources */,
 				79DF5FDF9E424E13F1E70FE2 /* TimeFormattingTests.swift in Sources */,
 				906DDC225781F9EEFAF926B2 /* TimerEngineTests.swift in Sources */,
