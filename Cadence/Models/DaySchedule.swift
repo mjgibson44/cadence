@@ -8,6 +8,9 @@ struct ScheduleEntry: Identifiable, Codable, Equatable {
     var source: EntrySource
     /// Calendar event title (only for .calendarEvent entries)
     var eventTitle: String?
+    /// Stable EventKit identifier (only for .calendarEvent entries). Older
+    /// persisted schedules decode this as nil.
+    var calendarEventIdentifier: String? = nil
 
     var durationSeconds: TimeInterval { endTime.timeIntervalSince(startTime) }
     var durationMinutes: Int { Int(durationSeconds / 60) }

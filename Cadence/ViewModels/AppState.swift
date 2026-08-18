@@ -73,7 +73,7 @@ final class AppState {
     var forceManualScreen: Bool = false
 
     // MARK: - Appearance
-    var appearanceMode: AppearanceMode = .light {
+    var appearanceMode: AppearanceMode = .dark {
         didSet {
             UserDefaults.standard.set(appearanceMode.rawValue, forKey: "appearanceMode")
         }

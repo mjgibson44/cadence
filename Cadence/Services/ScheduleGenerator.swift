@@ -38,7 +38,8 @@ enum ScheduleGenerator {
                     startTime: max(event.startDate, roundedStart),
                     endTime: min(event.endDate, endTime),
                     source: .calendarEvent,
-                    eventTitle: event.title
+                    eventTitle: event.title,
+                    calendarEventIdentifier: event.eventIdentifier
                 )
             }
 

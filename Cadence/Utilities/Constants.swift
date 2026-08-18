@@ -36,6 +36,9 @@ enum Constants {
         static let popoverMinHeight: CGFloat = 600
         static let durationButtonHeight: CGFloat = 36
         static let countdownFontSize: CGFloat = 56
+        static let radialClockMinWidth: CGFloat = 640
+        static let radialClockMinHeight: CGFloat = 660
+        static let radialClockDefaultSize: CGFloat = 760
     }
 
     enum Stats {
