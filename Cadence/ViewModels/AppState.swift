@@ -20,6 +20,31 @@ enum AppearanceMode: String, Codable, CaseIterable {
     }
 }
 
+/// How Cadence drives your day.
+/// - `manual`: you pick every session yourself.
+/// - `hybrid`: you start sessions yourself, but when one ends Cadence suggests
+///   the next session type (what auto mode would pick) alongside Extend.
+/// - `auto`: Cadence generates and runs your whole day.
+enum DayMode: String, Codable, CaseIterable {
+    case manual, hybrid, auto
+
+    var label: String {
+        switch self {
+        case .manual: "Manual"
+        case .hybrid: "Hybrid"
+        case .auto: "Auto"
+        }
+    }
+
+    var detail: String {
+        switch self {
+        case .manual: "You choose every session."
+        case .hybrid: "You start sessions; Cadence suggests what’s next when one ends."
+        case .auto: "Cadence plans and runs your whole day."
+        }
+    }
+}
+
 @Observable
 final class AppState {
     // MARK: - Navigation
@@ -54,16 +79,31 @@ final class AppState {
     let idleNudger = IdleNudger()
     private let notificationService = NotificationService.shared
 
-    // MARK: - Auto Mode
-    var autoModeEnabled: Bool = false {
-        didSet { UserDefaults.standard.set(autoModeEnabled, forKey: "cadence.autoMode") }
+    // MARK: - Day mode
+    var dayMode: DayMode = .hybrid {
+        didSet { UserDefaults.standard.set(dayMode.rawValue, forKey: "cadence.dayMode") }
     }
+
+    /// Full auto: Cadence generates and runs the entire day. Gates the
+    /// whole-day generation/scheduling behaviour throughout the app.
+    var autoModeEnabled: Bool { dayMode == .auto }
+    /// Hybrid: manual starts, but suggest the next session when one ends.
+    var isHybridMode: Bool { dayMode == .hybrid }
     var autoModeEndHour: Int = Constants.AutoMode.defaultEndOfDayHour {
         didSet { UserDefaults.standard.set(autoModeEndHour, forKey: "cadence.autoMode.endHour") }
     }
     var autoModeEndMinute: Int = Constants.AutoMode.defaultEndOfDayMinute {
         didSet { UserDefaults.standard.set(autoModeEndMinute, forKey: "cadence.autoMode.endMinute") }
     }
+    // MARK: - Work day — the base window the radial clock spans (it stretches
+    // to fit any session that starts earlier or runs later).
+    var workdayStartMinutes: Int = Constants.Day.defaultWorkdayStartMinutes {
+        didSet { UserDefaults.standard.set(workdayStartMinutes, forKey: "cadence.workday.startMinutes") }
+    }
+    var workdayEndMinutes: Int = Constants.Day.defaultWorkdayEndMinutes {
+        didSet { UserDefaults.standard.set(workdayEndMinutes, forKey: "cadence.workday.endMinutes") }
+    }
+
     var daySchedule: DaySchedule?
     var isAutoModeRunning: Bool = false
     /// Set when auto mode is parked on a calendar event between sessions.
@@ -73,7 +113,7 @@ final class AppState {
     var forceManualScreen: Bool = false
 
     // MARK: - Appearance
-    var appearanceMode: AppearanceMode = .light {
+    var appearanceMode: AppearanceMode = .dark {
         didSet {
             UserDefaults.standard.set(appearanceMode.rawValue, forKey: "appearanceMode")
         }
@@ -102,18 +142,24 @@ final class AppState {
            let mode = AppearanceMode(rawValue: raw) {
             appearanceMode = mode
         }
-        // Default to auto mode on for new installs; preserve explicit
-        // user choice if the key has ever been written.
-        if UserDefaults.standard.object(forKey: "cadence.autoMode") == nil {
-            autoModeEnabled = true
-            UserDefaults.standard.set(true, forKey: "cadence.autoMode")
+        // Day mode: default to hybrid for new installs. Migrate the old
+        // auto-mode bool for anyone upgrading (true → auto, false → manual).
+        if let raw = UserDefaults.standard.string(forKey: "cadence.dayMode"),
+           let mode = DayMode(rawValue: raw) {
+            dayMode = mode
+        } else if UserDefaults.standard.object(forKey: "cadence.autoMode") != nil {
+            dayMode = UserDefaults.standard.bool(forKey: "cadence.autoMode") ? .auto : .manual
         } else {
-            autoModeEnabled = UserDefaults.standard.bool(forKey: "cadence.autoMode")
+            dayMode = .hybrid
         }
         let storedHour = UserDefaults.standard.object(forKey: "cadence.autoMode.endHour")
         autoModeEndHour = storedHour != nil ? UserDefaults.standard.integer(forKey: "cadence.autoMode.endHour") : Constants.AutoMode.defaultEndOfDayHour
         let storedMinute = UserDefaults.standard.object(forKey: "cadence.autoMode.endMinute")
         autoModeEndMinute = storedMinute != nil ? UserDefaults.standard.integer(forKey: "cadence.autoMode.endMinute") : Constants.AutoMode.defaultEndOfDayMinute
+        let storedStart = UserDefaults.standard.object(forKey: "cadence.workday.startMinutes")
+        workdayStartMinutes = storedStart != nil ? UserDefaults.standard.integer(forKey: "cadence.workday.startMinutes") : Constants.Day.defaultWorkdayStartMinutes
+        let storedEnd = UserDefaults.standard.object(forKey: "cadence.workday.endMinutes")
+        workdayEndMinutes = storedEnd != nil ? UserDefaults.standard.integer(forKey: "cadence.workday.endMinutes") : Constants.Day.defaultWorkdayEndMinutes
         setupCallbacks()
         statsStore.pruneShortSessions(maxSeconds: 120, sessionTypeStore: sessionTypeStore)
         idleNudger.attach(to: self)
@@ -749,6 +795,68 @@ final class AppState {
         dismissCompletion()
     }
 
+    // MARK: - Hybrid mode suggestions
+
+    /// The session type Cadence recommends starting next — the same intent auto
+    /// mode uses: alternate focus and breaks, slot lunch around midday, and only
+    /// suggest types that still have daily-goal time remaining. Used by hybrid
+    /// mode to prompt the next session when one finishes (and on the idle card).
+    func suggestedNextSession() -> (config: SessionTypeConfig, minutes: Int)? {
+        statsStore.ensureToday()
+        let stats = statsStore.today
+        let types = sessionTypeStore.orderedTypes
+        func remaining(_ config: SessionTypeConfig) -> Int {
+            max(0, config.dailyGoalMinutes - stats.minutes(for: config.id))
+        }
+
+        let lastConfig = activeSession.flatMap { sessionTypeStore.config(for: $0.typeId) }
+        let lastWasFocus = lastConfig?.mode == .focus
+
+        // Lunch around midday, once we've just wrapped a focus block.
+        let hour = Calendar.current.component(.hour, from: Date())
+        if lastWasFocus, hour >= 11, hour < 14,
+           let lunch = types.first(where: { $0.id == "lunch" }), remaining(lunch) > 0 {
+            return (lunch, min(remaining(lunch), Constants.AutoMode.lunchDurationMinutes))
+        }
+
+        // After focus, suggest a break — preferring the type with the most
+        // daily goal still outstanding so the day stays balanced.
+        if lastWasFocus {
+            let breaks = types.filter { $0.mode == .break && $0.id != "lunch" }
+            let pick = breaks.filter { remaining($0) > 0 }.max { remaining($0) < remaining($1) }
+                ?? breaks.first
+            if let pick { return (pick, 10) }
+        }
+
+        // Otherwise (idle, or coming off a break) suggest focus.
+        if let focus = types.first(where: { $0.mode == .focus }) {
+            return (focus, Constants.AutoMode.focusBlockMinutes)
+        }
+        if let any = types.first { return (any, 15) }
+        return nil
+    }
+
+    /// Records the finished session and immediately starts the suggested next
+    /// one. Falls back to the manual picker if there's nothing to suggest.
+    func startSuggestedSession() {
+        guard let suggestion = suggestedNextSession() else {
+            dismissCompletionToManual()
+            return
+        }
+        if let session = activeSession {
+            recordSession(session: session, elapsed: session.elapsed)
+        }
+        _ = sitStandManager.stop()
+        isSessionComplete = false
+        isExtending = false
+        completedStandingSeconds = 0
+        activeSession = nil
+
+        selectedTypeId = suggestion.config.id
+        selectPreset(suggestion.minutes)
+        startSession()
+    }
+
     // MARK: - Auto Mode
 
     func generateDaySchedule() {
@@ -762,6 +870,19 @@ final class AppState {
             endOfDayHour: autoModeEndHour,
             endOfDayMinute: autoModeEndMinute
         )
+    }
+
+    /// Switches day mode and applies the associated behaviour: entering auto
+    /// builds today's schedule; leaving auto stops any running auto day.
+    func setDayMode(_ mode: DayMode) {
+        guard mode != dayMode else { return }
+        let wasAuto = autoModeEnabled
+        dayMode = mode
+        if mode == .auto {
+            generateDaySchedule()
+        } else if wasAuto && isAutoModeRunning {
+            stopAutoMode()
+        }
     }
 
     func startDay() {
@@ -915,9 +1036,11 @@ final class AppState {
     private func recordSession(session: Session, elapsed: TimeInterval) {
         // Drop trivially short sessions so they don't clutter the day's log.
         guard elapsed > 120 else { return }
-        let standingTime = sitStandManager.totalStandingSeconds > 0 ? sitStandManager.totalStandingSeconds : completedStandingSeconds
         switch session.mode {
         case .focus:
+            // The sit/stand timer is shared across focus / meeting-focus sessions,
+            // so record only the standing accrued during this session.
+            let standingTime = sitStandManager.consumeStandingForRecord()
             statsStore.recordFocusSession(durationSeconds: elapsed, standingSeconds: standingTime, typeId: session.typeId, startDate: session.startDate)
         case .break:
             statsStore.recordBreakSession(durationSeconds: elapsed, typeId: session.typeId, startDate: session.startDate)

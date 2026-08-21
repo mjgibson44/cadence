@@ -18,7 +18,7 @@ struct CadenceApp: App {
                 }
         }
         .windowStyle(.titleBar)
-        .defaultSize(width: Constants.UI.totalWidthWithLeftPanel, height: 520)
+        .defaultSize(width: Constants.UI.radialClockDefaultSize, height: Constants.UI.radialClockDefaultSize)
 
         MenuBarExtra {
             if appState.timerEngine.isRunning, let session = appState.activeSession {

@@ -31,17 +31,25 @@ struct SettingsView: View {
                     .buttonStyle(.plain)
                     .onHover { isCloseHovered = $0 }
                 }
-                    // Auto Mode section
+                    // Day Mode section
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Auto Mode")
+                        Text("Day Mode")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
                             .padding(.bottom, 2)
 
-                        Toggle("Enable Auto Mode", isOn: $state.autoModeEnabled)
-                            .toggleStyle(.switch)
+                        Picker("", selection: Binding(
+                            get: { state.dayMode },
+                            set: { state.setDayMode($0) }
+                        )) {
+                            ForEach(DayMode.allCases, id: \.self) { mode in
+                                Text(mode.label).tag(mode)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
 
-                        Text("Automatically generates and runs a daily schedule based on your goals and calendar.")
+                        Text(state.dayMode.detail)
                             .font(.caption)
                             .foregroundStyle(.tertiary)
 
@@ -76,6 +84,40 @@ struct SettingsView: View {
                         }
                         .pickerStyle(.segmented)
                         .labelsHidden()
+                    }
+
+                    // Work Day section
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Work Day")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.bottom, 2)
+
+                        HStack(spacing: 24) {
+                            HStack(spacing: 8) {
+                                Image(systemName: "sun.max.fill")
+                                    .foregroundStyle(.orange)
+                                Text("Start")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                DatePicker("", selection: workdayStartBinding, displayedComponents: .hourAndMinute)
+                                    .labelsHidden()
+                            }
+
+                            HStack(spacing: 8) {
+                                Image(systemName: "moon.fill")
+                                    .foregroundStyle(.indigo)
+                                Text("End")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                DatePicker("", selection: workdayEndBinding, displayedComponents: .hourAndMinute)
+                                    .labelsHidden()
+                            }
+                        }
+
+                        Text("The window the radial clock spans. It stretches automatically if a session starts earlier or runs later.")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
                     }
 
                     // Session Types section
@@ -210,6 +252,36 @@ struct SettingsView: View {
         } message: {
             Text("This session type will be removed from settings and the starting screen. Historical stats will still display.")
         }
+    }
+
+    // MARK: - Wake/sleep bindings
+
+    private var workdayStartBinding: Binding<Date> {
+        minutesBinding(get: { state.workdayStartMinutes }, set: { state.workdayStartMinutes = $0 })
+    }
+
+    private var workdayEndBinding: Binding<Date> {
+        minutesBinding(get: { state.workdayEndMinutes }, set: { state.workdayEndMinutes = $0 })
+    }
+
+    /// Bridges an "minutes from midnight" Int to the `Date` a `DatePicker`
+    /// wants, keeping only the hour/minute components.
+    private func minutesBinding(get: @escaping () -> Int, set: @escaping (Int) -> Void) -> Binding<Date> {
+        Binding(
+            get: {
+                let minutes = get()
+                return Calendar.current.date(
+                    bySettingHour: minutes / 60,
+                    minute: minutes % 60,
+                    second: 0,
+                    of: Date()
+                ) ?? Date()
+            },
+            set: { newDate in
+                let parts = Calendar.current.dateComponents([.hour, .minute], from: newDate)
+                set((parts.hour ?? 0) * 60 + (parts.minute ?? 0))
+            }
+        )
     }
 }
 

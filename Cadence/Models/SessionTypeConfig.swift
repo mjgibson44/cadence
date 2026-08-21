@@ -71,17 +71,18 @@ struct SessionTypeConfig: Codable, Identifiable, Equatable {
     }
 
     static let defaultTypes: [SessionTypeConfig] = [
-        SessionTypeConfig(id: "focus", name: "Focus", icon: "display", colorName: .blue, mode: .focus, sitStandEnabled: true, dailyGoalMinutes: 300, sortOrder: 0),
-        SessionTypeConfig(id: "active", name: "Active", icon: "figure.walk", colorName: .green, mode: .break, dailyGoalMinutes: 30, sortOrder: 1),
-        SessionTypeConfig(id: "stretch", name: "Stretch", icon: "figure.cooldown", colorName: .purple, mode: .break, dailyGoalMinutes: 10, sortOrder: 2),
-        SessionTypeConfig(id: "relax", name: "Relax", icon: "figure.mind.and.body", colorName: .orange, mode: .break, dailyGoalMinutes: 10, sortOrder: 3),
-        SessionTypeConfig(id: "lunch", name: "Lunch", icon: "fork.knife", colorName: .yellow, mode: .break, dailyGoalMinutes: 60, sortOrder: 4),
-        SessionTypeConfig(id: "break", name: "Break", icon: "pause.fill", colorName: .brown, mode: .break, dailyGoalMinutes: 0, sortOrder: 5),
+        SessionTypeConfig(id: "focus", name: "Focus", icon: "cursorarrow", colorName: .blue, mode: .focus, sitStandEnabled: true, dailyGoalMinutes: 300, sortOrder: 0),
+        SessionTypeConfig(id: "meeting_focus", name: "Meeting Focus", icon: "video.fill", colorName: .cyan, mode: .focus, sitStandEnabled: true, dailyGoalMinutes: 0, sortOrder: 1),
+        SessionTypeConfig(id: "active", name: "Active", icon: "figure.walk", colorName: .green, mode: .break, dailyGoalMinutes: 30, sortOrder: 2),
+        SessionTypeConfig(id: "stretch", name: "Stretch", icon: "figure.cooldown", colorName: .purple, mode: .break, dailyGoalMinutes: 10, sortOrder: 3),
+        SessionTypeConfig(id: "relax", name: "Relax", icon: "figure.mind.and.body", colorName: .orange, mode: .break, dailyGoalMinutes: 10, sortOrder: 4),
+        SessionTypeConfig(id: "lunch", name: "Lunch", icon: "fork.knife", colorName: .yellow, mode: .break, dailyGoalMinutes: 60, sortOrder: 5),
+        SessionTypeConfig(id: "break", name: "Break", icon: "pause.fill", colorName: .brown, mode: .break, dailyGoalMinutes: 0, sortOrder: 6),
     ]
 
     /// Legacy lookup for resolving old session log entries whose type may have been deleted
     static let legacyDefaults: [String: (name: String, icon: String, color: NamedColor)] = [
-        "focus": ("Focus", "display", .blue),
+        "focus": ("Focus", "cursorarrow", .blue),
         "meeting": ("Meet", "person.2", .cyan),
         "music": ("Music", "music.note", .pink),
         "active": ("Active", "figure.walk", .green),

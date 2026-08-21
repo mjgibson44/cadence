@@ -2,61 +2,32 @@ import SwiftUI
 
 struct ContentView: View {
     @Bindable var state: AppState
-    @AppStorage("cadence.rightPanelVisible") private var rightPanelVisible: Bool = true
-
-    private var showsRightPanel: Bool {
-        rightPanelVisible && (state.currentScreen == .starting || state.currentScreen == .active)
-    }
 
     var body: some View {
-        Group {
-            if state.currentScreen == .settings {
+        RadialClockView(state: state)
+            .frame(minWidth: Constants.UI.radialClockMinWidth, minHeight: Constants.UI.radialClockMinHeight)
+            .sheet(isPresented: settingsPresented) {
                 SettingsView(state: state)
-            } else {
-                HStack(spacing: 0) {
-                    middleColumn
-                        .frame(maxWidth: Constants.UI.mainColumnMaxWidth)
-                        .frame(maxWidth: .infinity)
-
-                    if showsRightPanel {
-                        StatsColumn(state: state)
-                            .frame(width: Constants.UI.statsColumnWidth)
-                            .transition(.move(edge: .trailing).combined(with: .opacity))
-                    }
-                }
-                .animation(.easeInOut(duration: 0.2), value: showsRightPanel)
+                    .frame(minWidth: 620, minHeight: 680)
             }
-        }
-        .frame(minWidth: Constants.UI.mainContentWidth + 60, minHeight: Constants.UI.popoverMinHeight)
-        .background(Color(nsColor: .textBackgroundColor))
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            state.statsStore.ensureToday()
-        }
+            .onAppear {
+                state.onAppear()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                state.statsStore.ensureToday()
+                state.calendarService.refreshNextEvent()
+            }
     }
 
-    private var middleColumn: some View {
-        // Middle area fills available width. Each view is responsible for
-        // letting its header span full width while keeping body content
-        // visually constrained.
-        Group {
-            switch state.currentScreen {
-            case .starting:
-                StartingView(state: state)
-            case .active:
-                ActiveTimerView(state: state)
-            case .posturePrompt:
-                PosturePromptView(
-                    suggestedPhase: state.suggestedPosture,
-                    currentPhase: state.sitStandManager.currentPhase,
-                    onAccept: { state.acceptPostureSwitch() },
-                    onDismiss: { state.dismissPosturePrompt() }
-                )
-            case .idleNudge:
-                IdleNudgeView(state: state)
-            case .settings:
-                EmptyView()
+    private var settingsPresented: Binding<Bool> {
+        Binding(
+            get: { state.currentScreen == .settings },
+            set: { isPresented in
+                if !isPresented && state.currentScreen == .settings {
+                    state.currentScreen = state.activeSession == nil ? .starting : .active
+                }
             }
-        }
+        )
     }
 }
 

@@ -17,6 +17,11 @@ final class SitStandManager {
     /// Accumulated phase time carried over between sessions
     private var carryOverPhaseElapsed: TimeInterval = 0
 
+    /// Standing seconds already written to stats. The running totals below are a
+    /// single shared timer across every sit/stand session (focus + meeting
+    /// focus), so each session records only its own increment.
+    private var lastRecordedStandingSeconds: TimeInterval = 0
+
     /// Tracks which calendar day the carry-over state belongs to
     private var lastActiveDate: Date = Date()
 
@@ -31,12 +36,8 @@ final class SitStandManager {
     func start() {
         ensureDay()
         isActive = true
-        // Reset per-session totals
-        sittingAccumulated = 0
-        standingAccumulated = 0
-        totalSittingSeconds = 0
-        totalStandingSeconds = 0
-        // Resume current phase — don't reset currentPhase or carryOverPhaseElapsed
+        // Continue the shared daily timer — the sitting/standing totals and the
+        // phase carry across sessions (reset only on a new day, in ensureDay()).
         currentPhaseElapsed = carryOverPhaseElapsed
         phaseStartDate = Date()
         shouldPromptSwitch = false
@@ -68,15 +69,21 @@ final class SitStandManager {
         finalizeCurrentPhase()
         let standing = totalStandingSeconds
         isActive = false
-        // Preserve phase and elapsed for next session
+        // Preserve phase, elapsed, and the running totals for the next session;
+        // this is one continuous daily timer, not per-session.
         carryOverPhaseElapsed = currentPhaseElapsed
         phaseStartDate = nil
-        totalSittingSeconds = 0
-        totalStandingSeconds = 0
-        sittingAccumulated = 0
-        standingAccumulated = 0
         shouldPromptSwitch = false
         return standing
+    }
+
+    /// Standing time accrued since the last call, advancing the marker. Lets
+    /// each focus/meeting-focus session record only its own standing increment
+    /// while the displayed totals stay shared and continuous.
+    func consumeStandingForRecord() -> TimeInterval {
+        let delta = max(0, totalStandingSeconds - lastRecordedStandingSeconds)
+        lastRecordedStandingSeconds = totalStandingSeconds
+        return delta
     }
 
     func toggle() {
@@ -141,6 +148,12 @@ final class SitStandManager {
             carryOverPhaseElapsed = 0
             currentPhaseElapsed = 0
             promptFiredForCurrentPhase = false
+            // New day resets the shared running totals.
+            sittingAccumulated = 0
+            standingAccumulated = 0
+            totalSittingSeconds = 0
+            totalStandingSeconds = 0
+            lastRecordedStandingSeconds = 0
         }
     }
 

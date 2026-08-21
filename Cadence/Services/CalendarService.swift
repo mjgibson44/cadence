@@ -10,6 +10,11 @@ final class CalendarService {
     private(set) var minutesUntilNextEvent: Int?
     private(set) var minutesUntilCurrentEventEnds: Int?
     private(set) var minutesUntilEndOfEvent: Int?
+    /// Complete local-day snapshots used by the radial clock. Timed events
+    /// include past entries; all-day entries are kept separate because they
+    /// should be visible without blocking auto-mode scheduling.
+    private(set) var timedEventsToday: [EKEvent] = []
+    private(set) var allDayEventsToday: [EKEvent] = []
 
     private let store = EKEventStore()
     private var refreshTimer: Timer?
@@ -48,11 +53,15 @@ final class CalendarService {
         guard hasAccess else { return }
 
         let now = Date()
-        let endOfDay = Calendar.current.date(bySettingHour: 23, minute: 59, second: 59, of: now) ?? now.addingTimeInterval(24 * 3600)
-        let predicate = store.predicateForEvents(withStart: now, end: endOfDay, calendars: selectedCalendarsFilter())
-        let events = store.events(matching: predicate)
-            .filter { !$0.isAllDay }
+        let calendar = Calendar.current
+        let startOfDay = calendar.startOfDay(for: now)
+        let endOfDay = calendar.date(byAdding: .day, value: 1, to: startOfDay) ?? now.addingTimeInterval(24 * 3600)
+        let predicate = store.predicateForEvents(withStart: startOfDay, end: endOfDay, calendars: selectedCalendarsFilter())
+        let allEvents = store.events(matching: predicate)
             .sorted { $0.startDate < $1.startDate }
+        timedEventsToday = allEvents.filter { !$0.isAllDay }
+        allDayEventsToday = allEvents.filter(\.isAllDay)
+        let events = timedEventsToday.filter { $0.endDate > now }
 
         // Detect changes to the upcoming-events set for callers (auto mode).
         let signature = events
@@ -134,15 +143,15 @@ final class CalendarService {
         return seconds > 60 ? seconds : nil
     }
 
-    /// Returns all non-all-day events from now to end of day, sorted by start time
+    /// Returns all non-all-day events from now to end of day, sorted by start time.
+    /// The full-day snapshot remains available in `timedEventsToday` for the clock.
     func fetchAllEventsToday() -> [EKEvent] {
         guard hasAccess else { return [] }
         let now = Date()
-        let endOfDay = Calendar.current.date(bySettingHour: 23, minute: 59, second: 59, of: now) ?? now.addingTimeInterval(24 * 3600)
-        let predicate = store.predicateForEvents(withStart: now, end: endOfDay, calendars: selectedCalendarsFilter())
-        return store.events(matching: predicate)
-            .filter { !$0.isAllDay }
-            .sorted { $0.startDate < $1.startDate }
+        if timedEventsToday.isEmpty {
+            refreshNextEvent()
+        }
+        return timedEventsToday.filter { $0.endDate > now }
     }
 
     // MARK: - Calendar selection
