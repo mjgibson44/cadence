@@ -1,54 +1,64 @@
 import CoreGraphics
 import Foundation
 
-struct ClockArcSpan: Equatable {
-    var start: Double
-    var end: Double
-}
+/// Maps wall-clock time onto a "work day" dial. The day window
+/// (start → end) is wrapped around the ring starting at the top and advancing
+/// clockwise, leaving a small gap near the top for off-hours. The window is
+/// usually the configured work day, but it stretches to cover any session that
+/// starts earlier or runs later.
+///
+/// Circle fractions are measured with 0 at the top of the face and increase
+/// clockwise, so `fraction == 0` is the day start (sun) and
+/// `fraction == 1 - gapFraction` is the day end (moon).
+struct ClockDial {
+    /// Minutes from midnight the shown day window starts.
+    let startMinutes: Int
+    /// Minutes from midnight the shown day window ends.
+    let endMinutes: Int
+    /// Portion of the full circle reserved for the off-hours gap at the top.
+    var gapFraction: Double = Constants.Day.offHoursGapFraction
 
-enum ClockGeometry {
-    /// Maps local wall-clock time onto a conceptual 24-hour face. Midnight is
-    /// fraction 0 (bottom), noon is 0.5 (top), and time advances clockwise.
-    static func fraction(of date: Date, on day: Date, calendar: Calendar = .current) -> Double {
-        let dayStart = calendar.startOfDay(for: day)
-        let nextDay = calendar.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart.addingTimeInterval(86_400)
-        if date <= dayStart { return 0 }
-        if date >= nextDay { return 1 }
+    /// Length of the day window in minutes (never zero).
+    var spanMinutes: Double { max(1, Double(endMinutes - startMinutes)) }
 
-        let parts = calendar.dateComponents([.hour, .minute, .second, .nanosecond], from: date)
-        let seconds = Double(parts.hour ?? 0) * 3_600
-            + Double(parts.minute ?? 0) * 60
-            + Double(parts.second ?? 0)
-            + Double(parts.nanosecond ?? 0) / 1_000_000_000
-        return min(1, max(0, seconds / 86_400))
+    /// Fraction of the circle the day window occupies.
+    var activeSpan: Double { 1 - gapFraction }
+
+    /// Circle fraction for a time of day, or nil when the time falls in the
+    /// off-hours gap (outside the day window).
+    func fraction(for date: Date, calendar: Calendar = .current) -> Double? {
+        fraction(forMinute: Self.minuteOfDay(date, calendar: calendar))
     }
 
-    static func span(
-        from start: Date,
-        to end: Date,
-        on day: Date,
-        minimumFraction: Double = 0,
-        calendar: Calendar = .current
-    ) -> ClockArcSpan? {
-        guard end > start else { return nil }
-        let dayStart = calendar.startOfDay(for: day)
-        let nextDay = calendar.date(byAdding: .day, value: 1, to: dayStart) ?? dayStart.addingTimeInterval(86_400)
-        guard end > dayStart, start < nextDay else { return nil }
-
-        var startFraction = fraction(of: max(start, dayStart), on: day, calendar: calendar)
-        var endFraction = fraction(of: min(end, nextDay), on: day, calendar: calendar)
-        let minimum = max(0, minimumFraction)
-        if endFraction - startFraction < minimum {
-            endFraction = min(1, startFraction + minimum)
-            if endFraction - startFraction < minimum {
-                startFraction = max(0, endFraction - minimum)
-            }
-        }
-        return ClockArcSpan(start: startFraction, end: endFraction)
+    func fraction(forMinute minute: Double) -> Double? {
+        guard minute >= Double(startMinutes), minute <= Double(endMinutes) else { return nil }
+        return progress(minute) * activeSpan
     }
 
+    /// Like `fraction(forMinute:)` but clamps out-of-window times to the nearest
+    /// edge so event arcs that spill past the window still render.
+    func clampedFraction(forMinute minute: Double) -> Double {
+        let clamped = min(max(minute, Double(startMinutes)), Double(endMinutes))
+        return progress(clamped) * activeSpan
+    }
+
+    /// Whether an event spanning [startMinute, endMinute] touches the day window.
+    func intersectsDay(startMinute: Double, endMinute: Double) -> Bool {
+        endMinute > Double(startMinutes) && startMinute < Double(endMinutes)
+    }
+
+    private func progress(_ minute: Double) -> Double {
+        (minute - Double(startMinutes)) / spanMinutes
+    }
+
+    static func minuteOfDay(_ date: Date, calendar: Calendar = .current) -> Double {
+        let p = calendar.dateComponents([.hour, .minute, .second], from: date)
+        return Double(p.hour ?? 0) * 60 + Double(p.minute ?? 0) + Double(p.second ?? 0) / 60
+    }
+
+    /// Point on the dial for a circle fraction (0 = top, increasing clockwise).
     static func point(fraction: Double, radius: CGFloat, center: CGPoint) -> CGPoint {
-        let angle = fraction * 2 * Double.pi + Double.pi / 2
+        let angle = fraction * 2 * Double.pi - Double.pi / 2
         return CGPoint(
             x: center.x + CGFloat(cos(angle)) * radius,
             y: center.y + CGFloat(sin(angle)) * radius

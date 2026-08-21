@@ -30,6 +30,7 @@ final class WebsiteBlocker {
 
     private static let defaultsKey = "cadence.blockedSites"
     private static let blockingTypesKey = "cadence.blockingTypeIds"
+    private static let meetingFocusBlockingMigrationKey = "cadence.blockingMeetingFocusMigrated"
     private let server: LocalControlServer
     private let safari = SafariBlocker(redirectBase: WebsiteBlocker.blockedPageURL)
 
@@ -37,12 +38,19 @@ final class WebsiteBlocker {
         blockedSites = UserDefaults.standard.stringArray(forKey: Self.defaultsKey) ?? []
         let needsDefaultBlockingTypes = UserDefaults.standard.object(forKey: Self.blockingTypesKey) == nil
         if needsDefaultBlockingTypes {
-            blockingTypeIds = ["focus", "meeting"]
+            blockingTypeIds = ["focus", "meeting", "meeting_focus"]
         } else {
             blockingTypeIds = Set(UserDefaults.standard.stringArray(forKey: Self.blockingTypesKey) ?? [])
         }
         server = LocalControlServer(port: Self.port)
-        if needsDefaultBlockingTypes {
+        // One-time migration: Meeting Focus blocks websites by default, just
+        // like Focus, for anyone upgrading from before it existed.
+        if !needsDefaultBlockingTypes,
+           !UserDefaults.standard.bool(forKey: Self.meetingFocusBlockingMigrationKey) {
+            blockingTypeIds.insert("meeting_focus")
+        }
+        UserDefaults.standard.set(true, forKey: Self.meetingFocusBlockingMigrationKey)
+        if needsDefaultBlockingTypes || blockingTypeIds.contains("meeting_focus") {
             UserDefaults.standard.set(Array(blockingTypeIds), forKey: Self.blockingTypesKey)
         }
         server.stateProvider = { [weak self] in

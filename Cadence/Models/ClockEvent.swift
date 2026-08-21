@@ -25,10 +25,19 @@ struct ClockEvent: Identifiable {
     let color: Color
     let kind: ClockEventKind
     let scheduleEntryID: UUID?
+    /// Whether this is a focus / meeting-focus session (drives the arc colour).
+    var isFocus: Bool = false
 
     var durationMinutes: Int {
         max(1, Int(endTime.timeIntervalSince(startTime) / 60))
     }
+}
+
+/// Session typeIds treated as "focus" for the two-colour clock ring.
+private let focusTypeIds: Set<String> = ["focus", "meeting_focus", "meeting"]
+
+func isFocusType(typeId: String, config: SessionTypeConfig?) -> Bool {
+    config?.mode == .focus || focusTypeIds.contains(typeId)
 }
 
 struct ClockAllDayEvent: Identifiable {
@@ -63,7 +72,8 @@ enum ClockTimeline {
                 endTime: min(logged.endDate, dayEnd),
                 color: config?.color ?? fallback?.color.color ?? .secondary,
                 kind: .completed,
-                scheduleEntryID: nil
+                scheduleEntryID: nil,
+                isFocus: isFocusType(typeId: logged.category, config: config)
             ))
         }
 
@@ -105,7 +115,8 @@ enum ClockTimeline {
                     endTime: min(entry.endTime, dayEnd),
                     color: config?.color ?? .blue,
                     kind: .planned,
-                    scheduleEntryID: entry.id
+                    scheduleEntryID: entry.id,
+                    isFocus: isFocusType(typeId: entry.typeId, config: config)
                 ))
             }
         }
@@ -116,16 +127,18 @@ enum ClockTimeline {
             let title = session.typeId == "meeting"
                 ? state.waitingForEvent?.eventTitle ?? "Meeting"
                 : config?.name ?? legacy?.name ?? session.typeId.capitalized
-            let projectedEnd = now.addingTimeInterval(state.timerEngine.remaining)
+            // Grow the arc with elapsed time: it starts as a dot at the session
+            // start and extends only to "now", not the projected end time.
             result.append(ClockEvent(
                 id: "active-\(Int(session.startDate.timeIntervalSince1970))",
                 title: title,
                 icon: session.typeId == "meeting" ? "calendar" : config?.icon ?? legacy?.icon ?? "clock",
                 startTime: max(session.startDate, dayStart),
-                endTime: min(projectedEnd, dayEnd),
+                endTime: min(now, dayEnd),
                 color: config?.color ?? legacy?.color.color ?? .cyan,
                 kind: .active,
-                scheduleEntryID: nil
+                scheduleEntryID: nil,
+                isFocus: isFocusType(typeId: session.typeId, config: config)
             ))
         }
 

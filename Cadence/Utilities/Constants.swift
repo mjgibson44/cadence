@@ -36,9 +36,13 @@ enum Constants {
         static let popoverMinHeight: CGFloat = 600
         static let durationButtonHeight: CGFloat = 36
         static let countdownFontSize: CGFloat = 56
-        static let radialClockMinWidth: CGFloat = 640
-        static let radialClockMinHeight: CGFloat = 660
+        static let radialClockMinWidth: CGFloat = 380
+        static let radialClockMinHeight: CGFloat = 600
         static let radialClockDefaultSize: CGFloat = 760
+        /// Below this width the clock switches to the stacked "mobile" layout
+        /// (clock on top, session/event details beneath). Also what an eventual
+        /// iOS build would use for phone-width screens.
+        static let compactLayoutWidth: CGFloat = 560
     }
 
     enum Stats {
@@ -50,6 +54,14 @@ enum Constants {
         static let focusMinutes: Int = 300        // 5 hours
         static let totalBreakMinutes: Int = 50
         static let sitStandRatio: Double = 5.0    // 5:1 sit:stand
+    }
+
+    enum Day {
+        static let defaultWorkdayStartMinutes: Int = 9 * 60   // 9:00 AM
+        static let defaultWorkdayEndMinutes: Int = 18 * 60    // 6:00 PM
+        /// Small gap at the top of the ring between the day-end (moon) and
+        /// day-start (sun) markers; the rest of the circle is the work day.
+        static let offHoursGapFraction: Double = 0.05
     }
 
     enum AutoMode {

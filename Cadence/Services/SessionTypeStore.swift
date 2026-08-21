@@ -17,11 +17,17 @@ final class SessionTypeStore {
 
     private static let lunchMigrationKey = "cadence.lunchTypeMigrated"
     private static let breakMigrationKey = "cadence.breakTypeMigrated"
+    private static let meetingFocusMigrationKey = "cadence.meetingFocusTypeMigrated"
+    private static let meetingFocusSitStandMigrationKey = "cadence.meetingFocusSitStandMigrated"
+    private static let focusCursorIconMigrationKey = "cadence.focusCursorIconMigrated"
 
     init() {
         load()
         migrateLunchType()
         migrateBreakType()
+        migrateMeetingFocusType()
+        migrateMeetingFocusSitStand()
+        migrateFocusCursorIcon()
     }
 
     // MARK: - Lookup
@@ -120,6 +126,50 @@ final class SessionTypeStore {
             dailyGoalMinutes: 0,
             sortOrder: maxOrder + 1
         ))
+    }
+
+    /// One-time migration: add the Meeting Focus session type if missing.
+    private func migrateMeetingFocusType() {
+        guard !UserDefaults.standard.bool(forKey: Self.meetingFocusMigrationKey) else { return }
+        UserDefaults.standard.set(true, forKey: Self.meetingFocusMigrationKey)
+
+        guard !types.contains(where: { $0.id == "meeting_focus" }) else { return }
+        // Slot it right after Focus so it reads as a focus variant.
+        let focusOrder = types.first(where: { $0.id == "focus" })?.sortOrder ?? 0
+        for index in types.indices where types[index].sortOrder > focusOrder {
+            types[index].sortOrder += 1
+        }
+        types.append(SessionTypeConfig(
+            id: "meeting_focus",
+            name: "Meeting Focus",
+            icon: "video.fill",
+            colorName: .cyan,
+            mode: .focus,
+            sitStandEnabled: true,
+            dailyGoalMinutes: 0,
+            sortOrder: focusOrder + 1
+        ))
+    }
+
+    /// One-time migration: Meeting Focus tracks sit/stand like Focus. Corrects
+    /// the type for anyone who got an earlier version where it was disabled.
+    private func migrateMeetingFocusSitStand() {
+        guard !UserDefaults.standard.bool(forKey: Self.meetingFocusSitStandMigrationKey) else { return }
+        UserDefaults.standard.set(true, forKey: Self.meetingFocusSitStandMigrationKey)
+
+        if let index = types.firstIndex(where: { $0.id == "meeting_focus" }), !types[index].sitStandEnabled {
+            types[index].sitStandEnabled = true
+        }
+    }
+
+    /// One-time migration: the Focus icon changed from a display to a cursor.
+    private func migrateFocusCursorIcon() {
+        guard !UserDefaults.standard.bool(forKey: Self.focusCursorIconMigrationKey) else { return }
+        UserDefaults.standard.set(true, forKey: Self.focusCursorIconMigrationKey)
+
+        if let index = types.firstIndex(where: { $0.id == "focus" }), types[index].icon == "display" {
+            types[index].icon = "cursorarrow"
+        }
     }
 
     /// One-time migration: pull existing MusicSettings into SessionTypeConfig
