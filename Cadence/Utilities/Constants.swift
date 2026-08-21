@@ -59,16 +59,17 @@ enum Constants {
     enum Day {
         static let defaultWorkdayStartMinutes: Int = 9 * 60   // 9:00 AM
         static let defaultWorkdayEndMinutes: Int = 18 * 60    // 6:00 PM
-        /// Small gap at the top of the ring between the day-end (moon) and
-        /// day-start (sun) markers; the rest of the circle is the work day.
-        static let offHoursGapFraction: Double = 0.05
+        static let defaultWakeMinutes: Int = 7 * 60           // 7:00 AM
+        static let defaultSleepMinutes: Int = 22 * 60         // 10:00 PM
     }
 
-    enum AutoMode {
-        static let defaultEndOfDayHour: Int = 18
-        static let defaultEndOfDayMinute: Int = 0
+    enum Suggestions {
         static let focusBlockMinutes: Int = 50    // matches sit duration
+        static let breakMinutes: Int = 10
         static let lunchDurationMinutes: Int = 60
-        static let lunchTargetHour: Int = 12      // try to schedule lunch around noon
+        /// Lunch is only suggested inside this window (minutes from midnight):
+        /// "close to noon" through the end of the 12–1 hour.
+        static let lunchWindowStartMinutes: Int = 11 * 60 + 30
+        static let lunchWindowEndMinutes: Int = 13 * 60
     }
 }

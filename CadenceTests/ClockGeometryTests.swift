@@ -9,27 +9,23 @@ final class ClockGeometryTests: XCTestCase {
         return calendar
     }
 
-    func testCardinalTimesMapToExpectedClockFractions() {
-        let day = date(hour: 0)
+    func testFixedDialCardinalPositions() {
+        // Fixed 24-hour dial: noon at top (0), 6pm east (0.25), midnight south
+        // (0.5), 6am west (0.75).
+        let dial = ClockDial()
 
-        XCTAssertEqual(ClockGeometry.fraction(of: date(hour: 0), on: day, calendar: calendar), 0, accuracy: 0.000_001)
-        XCTAssertEqual(ClockGeometry.fraction(of: date(hour: 6), on: day, calendar: calendar), 0.25, accuracy: 0.000_001)
-        XCTAssertEqual(ClockGeometry.fraction(of: date(hour: 12), on: day, calendar: calendar), 0.5, accuracy: 0.000_001)
-        XCTAssertEqual(ClockGeometry.fraction(of: date(hour: 18), on: day, calendar: calendar), 0.75, accuracy: 0.000_001)
+        XCTAssertEqual(dial.fraction(forMinute: Double(12 * 60)), 0, accuracy: 0.000_001)
+        XCTAssertEqual(dial.fraction(forMinute: Double(18 * 60)), 0.25, accuracy: 0.000_001)
+        XCTAssertEqual(dial.fraction(forMinute: 0), 0.5, accuracy: 0.000_001)
+        XCTAssertEqual(dial.fraction(forMinute: Double(24 * 60)), 0.5, accuracy: 0.000_001)
+        XCTAssertEqual(dial.fraction(forMinute: Double(6 * 60)), 0.75, accuracy: 0.000_001)
     }
 
-    func testArcSpanClampsToDayAndAppliesMinimumVisibleLength() throws {
-        let day = date(hour: 0)
-        let span = try XCTUnwrap(ClockGeometry.span(
-            from: date(hour: 23, minute: 59),
-            to: calendar.date(byAdding: .day, value: 1, to: date(hour: 0))!,
-            on: day,
-            minimumFraction: 5.0 / 1_440.0,
-            calendar: calendar
-        ))
-
-        XCTAssertEqual(span.end, 1, accuracy: 0.000_001)
-        XCTAssertEqual(span.end - span.start, 5.0 / 1_440.0, accuracy: 0.000_001)
+    func testFixedDialMapsDatesRegardlessOfWorkday() {
+        let dial = ClockDial()
+        XCTAssertEqual(dial.fraction(for: date(hour: 12), calendar: calendar), 0, accuracy: 0.000_001)
+        XCTAssertEqual(dial.fraction(for: date(hour: 15), calendar: calendar), 0.125, accuracy: 0.000_001)
+        XCTAssertEqual(dial.fraction(for: date(hour: 9), calendar: calendar), 0.875, accuracy: 0.000_001)
     }
 
     func testCalendarAndCadenceEventsUseSeparateLanes() {
@@ -42,23 +38,21 @@ final class ClockGeometryTests: XCTestCase {
             startTime: start,
             endTime: end,
             color: .cyan,
-            kind: .calendar,
-            scheduleEntryID: nil
+            kind: .calendar
         )
-        let plannedEvent = ClockEvent(
-            id: "planned",
+        let sessionEvent = ClockEvent(
+            id: "session",
             title: "Focus",
             icon: "display",
             startTime: start,
             endTime: end,
             color: .blue,
-            kind: .planned,
-            scheduleEntryID: nil
+            kind: .completed
         )
 
-        let layouts = ClockTimeline.layouts(for: [calendarEvent, plannedEvent])
+        let layouts = ClockTimeline.layouts(for: [calendarEvent, sessionEvent])
         XCTAssertEqual(layouts.first(where: { $0.id == "calendar" })?.lane, 0)
-        XCTAssertEqual(layouts.first(where: { $0.id == "planned" })?.lane, 2)
+        XCTAssertEqual(layouts.first(where: { $0.id == "session" })?.lane, 2)
     }
 
     private func date(hour: Int, minute: Int = 0) -> Date {

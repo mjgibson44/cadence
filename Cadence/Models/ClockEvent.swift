@@ -2,14 +2,12 @@ import SwiftUI
 
 enum ClockEventKind: Equatable {
     case calendar
-    case planned
     case completed
     case active
 
     var accessibilityLabel: String {
         switch self {
         case .calendar: "Calendar event"
-        case .planned: "Planned session"
         case .completed: "Completed session"
         case .active: "Active session"
         }
@@ -24,7 +22,6 @@ struct ClockEvent: Identifiable {
     let endTime: Date
     let color: Color
     let kind: ClockEventKind
-    let scheduleEntryID: UUID?
     /// Whether this is a focus / meeting-focus session (drives the arc colour).
     var isFocus: Bool = false
 
@@ -72,22 +69,13 @@ enum ClockTimeline {
                 endTime: min(logged.endDate, dayEnd),
                 color: config?.color ?? fallback?.color.color ?? .secondary,
                 kind: .completed,
-                scheduleEntryID: nil,
                 isFocus: isFocusType(typeId: logged.category, config: config)
             ))
         }
 
-        let activeCalendarIdentifier = state.activeSession?.typeId == "meeting"
-            ? state.waitingForEvent?.calendarEventIdentifier
-            : nil
-
         for event in state.calendarService.timedEventsToday
         where event.endDate > dayStart && event.startDate < dayEnd {
             let eventIdentifier = event.eventIdentifier ?? event.calendarItemIdentifier
-            guard eventIdentifier != activeCalendarIdentifier else { continue }
-            let scheduleEntryID = state.daySchedule?.entries.first {
-                $0.source == .calendarEvent && $0.calendarEventIdentifier == eventIdentifier
-            }?.id
             result.append(ClockEvent(
                 id: "calendar-\(eventIdentifier)",
                 title: event.title?.isEmpty == false ? event.title! : "Calendar event",
@@ -95,49 +83,23 @@ enum ClockTimeline {
                 startTime: max(event.startDate, dayStart),
                 endTime: min(event.endDate, dayEnd),
                 color: Color(cgColor: event.calendar.cgColor),
-                kind: .calendar,
-                scheduleEntryID: scheduleEntryID
+                kind: .calendar
             ))
-        }
-
-        if let schedule = state.daySchedule {
-            for (index, entry) in schedule.entries.enumerated()
-            where entry.source == .generated && entry.endTime > now && entry.startTime < dayEnd {
-                if state.activeSession != nil && state.isAutoModeRunning && index == schedule.currentIndex {
-                    continue
-                }
-                let config = state.sessionTypeStore.config(for: entry.typeId)
-                result.append(ClockEvent(
-                    id: "planned-\(entry.id.uuidString)",
-                    title: config?.name ?? entry.typeId.capitalized,
-                    icon: config?.icon ?? "clock",
-                    startTime: max(entry.startTime, dayStart),
-                    endTime: min(entry.endTime, dayEnd),
-                    color: config?.color ?? .blue,
-                    kind: .planned,
-                    scheduleEntryID: entry.id,
-                    isFocus: isFocusType(typeId: entry.typeId, config: config)
-                ))
-            }
         }
 
         if let session = state.activeSession {
             let config = state.sessionTypeStore.config(for: session.typeId)
             let legacy = SessionTypeConfig.legacyDefaults[session.typeId]
-            let title = session.typeId == "meeting"
-                ? state.waitingForEvent?.eventTitle ?? "Meeting"
-                : config?.name ?? legacy?.name ?? session.typeId.capitalized
             // Grow the arc with elapsed time: it starts as a dot at the session
             // start and extends only to "now", not the projected end time.
             result.append(ClockEvent(
                 id: "active-\(Int(session.startDate.timeIntervalSince1970))",
-                title: title,
-                icon: session.typeId == "meeting" ? "calendar" : config?.icon ?? legacy?.icon ?? "clock",
+                title: config?.name ?? legacy?.name ?? session.typeId.capitalized,
+                icon: config?.icon ?? legacy?.icon ?? "clock",
                 startTime: max(session.startDate, dayStart),
                 endTime: min(now, dayEnd),
                 color: config?.color ?? legacy?.color.color ?? .cyan,
                 kind: .active,
-                scheduleEntryID: nil,
                 isFocus: isFocusType(typeId: session.typeId, config: config)
             ))
         }

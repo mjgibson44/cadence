@@ -4,24 +4,42 @@ struct ContentView: View {
     @Bindable var state: AppState
 
     var body: some View {
-        RadialClockView(state: state)
-            .frame(minWidth: Constants.UI.radialClockMinWidth, minHeight: Constants.UI.radialClockMinHeight)
-            .sheet(isPresented: settingsPresented) {
-                SettingsView(state: state)
-                    .frame(minWidth: 620, minHeight: 680)
-            }
-            .onAppear {
-                state.onAppear()
-            }
-            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                state.statsStore.ensureToday()
-                state.calendarService.refreshNextEvent()
-            }
+        GeometryReader { geo in
+            let compact = geo.size.width < Constants.UI.compactLayoutWidth
+
+            RadialClockView(state: state)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // On small screens Settings takes over the whole window rather
+                // than appearing as a cramped modal sheet.
+                .overlay {
+                    if compact && state.currentScreen == .settings {
+                        SettingsView(state: state)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            .background(Color(nsColor: .windowBackgroundColor).ignoresSafeArea())
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .sheet(isPresented: settingsSheetPresented(compact: compact)) {
+                    SettingsView(state: state)
+                        .frame(minWidth: 620, minHeight: 680)
+                }
+        }
+        .frame(minWidth: Constants.UI.radialClockMinWidth, minHeight: Constants.UI.radialClockMinHeight)
+        .animation(.easeInOut(duration: 0.2), value: state.currentScreen)
+        .onAppear {
+            state.onAppear()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            state.statsStore.ensureToday()
+            state.calendarService.refreshNextEvent()
+        }
     }
 
-    private var settingsPresented: Binding<Bool> {
+    /// The sheet only drives Settings on larger windows; small ones use the
+    /// full-screen overlay above.
+    private func settingsSheetPresented(compact: Bool) -> Binding<Bool> {
         Binding(
-            get: { state.currentScreen == .settings },
+            get: { !compact && state.currentScreen == .settings },
             set: { isPresented in
                 if !isPresented && state.currentScreen == .settings {
                     state.currentScreen = state.activeSession == nil ? .starting : .active
