@@ -5,13 +5,12 @@ struct RadialClockView: View {
     @Bindable var state: AppState
     @State private var selectedEventID: String?
     @State private var showingNewSession = false
-    @State private var editingEntryID: UUID?
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { timeline in
             let events = ClockTimeline.events(for: state, at: timeline.date)
             let selectedEvent = events.first { $0.id == selectedEventID }
-            let dial = dayDial(events: events)
+            let dial = ClockDial()
 
             GeometryReader { outer in
                 let isCompact = outer.size.width < Constants.UI.compactLayoutWidth
@@ -39,39 +38,21 @@ struct RadialClockView: View {
             }
             .frame(width: 500)
         }
-        .sheet(isPresented: Binding(
-            get: { editingEntryID != nil },
-            set: { if !$0 { editingEntryID = nil } }
-        )) {
-            if let id = editingEntryID,
-               let entry = state.daySchedule?.entries.first(where: { $0.id == id }) {
-                RadialScheduleEntryEditor(state: state, entry: entry) {
-                    editingEntryID = nil
-                    selectedEventID = nil
-                }
-                .frame(width: 430)
-            }
-        }
     }
 
-    // MARK: - Day window
-
-    /// The dial spans the configured work day, stretched to include any session
-    /// or event that starts before it or ends after it.
-    private func dayDial(events: [ClockEvent]) -> ClockDial {
-        var start = state.workdayStartMinutes
-        var end = state.workdayEndMinutes
-        for event in events {
-            let eventStart = Int(ClockDial.minuteOfDay(event.startTime).rounded(.down))
-            let eventEnd = Int(ClockDial.minuteOfDay(event.endTime).rounded(.up))
-            if eventEnd > eventStart {
-                start = min(start, eventStart)
-                end = max(end, eventEnd)
-            }
-        }
-        start = max(0, start)
-        end = min(24 * 60, max(end, start + 60))
-        return ClockDial(startMinutes: start, endMinutes: end)
+    /// The four fixed points of the day drawn on the dial: work start/end on
+    /// the outer ring, wake/sleep on the inner ring.
+    private var dayMarkers: [DayMarker] {
+        [
+            DayMarker(id: "workStart", symbol: "briefcase.fill", tint: .secondary,
+                      minute: state.workdayStartMinutes, radiusFraction: ClockLayout.markerRadiusFraction),
+            DayMarker(id: "workEnd", symbol: "house.fill", tint: .secondary,
+                      minute: state.workdayEndMinutes, radiusFraction: ClockLayout.markerRadiusFraction),
+            DayMarker(id: "wake", symbol: "sun.max.fill", tint: .orange,
+                      minute: state.wakeMinutes, radiusFraction: ClockLayout.markerRadiusFraction),
+            DayMarker(id: "sleep", symbol: "moon.fill", tint: .indigo,
+                      minute: state.sleepMinutes, radiusFraction: ClockLayout.markerRadiusFraction),
+        ]
     }
 
     // MARK: - Layouts
@@ -84,7 +65,7 @@ struct RadialClockView: View {
     ) -> some View {
         let diameter = max(420, min(proxy.size.width - 32, proxy.size.height - 20))
         return ZStack {
-            ClockFace(date: date, diameter: diameter, dial: dial)
+            ClockFace(date: date, diameter: diameter, dial: dial, markers: dayMarkers)
 
             ClockEventArcs(
                 events: events, date: date, diameter: diameter, dial: dial,
@@ -95,49 +76,54 @@ struct RadialClockView: View {
                 state: state, date: date, events: events,
                 selectedEvent: selectedEvent, diameter: diameter,
                 onCloseSelection: { selectedEventID = nil },
-                onNewSession: { showingNewSession = true },
-                onEditEntry: { editingEntryID = $0 }
+                onNewSession: { showingNewSession = true }
             )
         }
         .frame(width: diameter, height: diameter)
         .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
     }
 
-    /// Narrow / mobile layout: the clock sits at the top (with the time in its
-    /// center) and the session/event details stack in a scroll view beneath it.
+    /// Narrow / mobile layout: the clock and the session/event details stack
+    /// vertically and the whole page scrolls as one.
     private func compactLayout(
         proxy: GeometryProxy, dial: ClockDial, date: Date,
         events: [ClockEvent], selectedEvent: ClockEvent?
     ) -> some View {
-        let diameter = min(proxy.size.width - 24, proxy.size.height * 0.5)
+        // Prioritise filling the width on small screens — the page scrolls, so
+        // height isn't a constraint. The small margin keeps the sun/moon icons
+        // off the edge.
+        let diameter = proxy.size.width - 8
         let nextEvent = events.first { $0.kind != .completed && $0.kind != .active && $0.startTime > date }
 
-        return VStack(spacing: 14) {
-            ZStack {
-                ClockFace(date: date, diameter: diameter, dial: dial)
-                ClockEventArcs(
-                    events: events, date: date, diameter: diameter, dial: dial,
-                    selectedEventID: $selectedEventID
-                )
-                Text(date.formatted(.dateTime.hour().minute()))
-                    .font(.system(size: min(38, diameter * 0.12), weight: .light, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(.primary)
-            }
-            .frame(width: diameter, height: diameter)
-            .padding(.top, 6)
+        return ScrollView {
+            VStack(spacing: 14) {
+                ZStack {
+                    ClockFace(date: date, diameter: diameter, dial: dial, markers: dayMarkers)
+                    ClockEventArcs(
+                        events: events, date: date, diameter: diameter, dial: dial,
+                        selectedEventID: $selectedEventID
+                    )
+                    Text(date.formatted(.dateTime.hour().minute()))
+                        .font(.system(size: min(38, diameter * 0.12), weight: .light, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(.primary)
+                }
+                .frame(width: diameter, height: diameter)
+                .padding(.top, 6)
 
-            ScrollView {
                 VStack(spacing: 11) {
                     ClockSessionCard(
                         state: state, selectedEvent: selectedEvent, nextEvent: nextEvent,
                         onCloseSelection: { selectedEventID = nil },
-                        onNewSession: { showingNewSession = true },
-                        onEditEntry: { editingEntryID = $0 }
+                        onNewSession: { showingNewSession = true }
                     )
 
-                    if selectedEvent == nil, state.activeSession != nil, let nextEvent {
-                        ClockUpcomingRow(event: nextEvent)
+                    if let suggestion = activeUpNextSuggestion(state, selectedEvent: selectedEvent) {
+                        ClockUpNextCard(state: state, suggestion: suggestion)
+                    }
+
+                    if let upcoming = upcomingRowEvent(state, selectedEvent: selectedEvent, nextEvent: nextEvent) {
+                        ClockUpcomingRow(event: upcoming)
                     }
                 }
                 .frame(maxWidth: 440)
@@ -147,6 +133,7 @@ struct RadialClockView: View {
                 .animation(.easeInOut(duration: 0.18), value: selectedEvent?.id)
                 .animation(.easeInOut(duration: 0.18), value: state.currentScreen)
             }
+            .frame(maxWidth: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
@@ -172,16 +159,6 @@ struct RadialClockView: View {
 
                 Spacer()
 
-                if state.autoModeEnabled {
-                    Button {
-                        state.generateDaySchedule()
-                        selectedEventID = nil
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                    }
-                    .help("Regenerate today's schedule")
-                }
-
                 Button {
                     state.currentScreen = .settings
                 } label: {
@@ -193,45 +170,6 @@ struct RadialClockView: View {
         }
         .padding(.horizontal, 20)
         .frame(height: 46)
-    }
-
-    // MARK: - Manual / Hybrid / Auto mode toggle
-
-    private var modeToggle: some View {
-        HStack(spacing: 2) {
-            ForEach(DayMode.allCases, id: \.self) { mode in
-                modeSegment(mode: mode)
-            }
-        }
-        .padding(2)
-        .background(Color.secondary.opacity(0.08))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .overlay {
-            RoundedRectangle(cornerRadius: 8)
-                .strokeBorder(Color.secondary.opacity(0.15))
-        }
-    }
-
-    private func modeSegment(mode: DayMode) -> some View {
-        let active = state.dayMode == mode
-        return Button {
-            setMode(mode)
-        } label: {
-            Text(mode.label)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(active ? Color.primary : Color.secondary)
-                .frame(height: 26)
-                .padding(.horizontal, 10)
-                .background(active ? Color.secondary.opacity(0.18) : Color.clear)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-        }
-        .buttonStyle(.plain)
-        .help(mode.detail)
-    }
-
-    private func setMode(_ mode: DayMode) {
-        state.setDayMode(mode)
-        selectedEventID = nil
     }
 
     @Environment(\.colorScheme) private var colorScheme
@@ -283,83 +221,109 @@ private struct ClockSelectionButtonStyle: ButtonStyle {
 
 private enum ClockLayout {
     /// Radius (as a fraction of diameter) of the ring Cadence sessions ride on.
-    /// Kept close to the outer tick ring so the gap doesn't balloon on medium
-    /// screens.
-    static let eventRadiusFraction: CGFloat = 0.41
-    /// Radius of the outer tick ring, current-time dot, and sun/moon endpoints.
-    static let outerRadiusFraction: CGFloat = 0.47
-    /// Radius the hour numbers sit at — in the tick band so each hour number
-    /// reads as replacing the tick it stands in for.
-    static let hourNumberRadiusFraction: CGFloat = 0.462
+    static let eventRadiusFraction: CGFloat = 0.36
+    /// Radius the hour numbers sit at.
+    static let hourNumberRadiusFraction: CGFloat = 0.42
+    /// Radius of the day markers (work/home, sun/moon), the hour/minute dots, and
+    /// the current-time line's outer tip — a ring just outside the numbers.
+    static let markerRadiusFraction: CGFloat = 0.475
+}
+
+/// A fixed point of the day drawn as an icon on the dial (work-day start/end,
+/// wake, sleep).
+private struct DayMarker: Identifiable {
+    let id: String
+    let symbol: String
+    let tint: Color
+    let minute: Int
+    let radiusFraction: CGFloat
 }
 
 private struct ClockFace: View {
     let date: Date
     let diameter: CGFloat
     let dial: ClockDial
+    let markers: [DayMarker]
+
+    /// Small dials get decluttered: only the 12/3/6/9 numbers are shown (the
+    /// rest become a prominent dot) and the minute dots thin out to every 30m.
+    private var isCompact: Bool { diameter < 480 }
+
+    /// Which hours get a numeral. On small dials only every 3 hours (12/3/6/9);
+    /// on large dials every hour.
+    private var labelledHours: [Int] {
+        isCompact ? stride(from: 0, through: 21, by: 3).map { $0 * 60 }
+                  : stride(from: 0, through: 23, by: 1).map { $0 * 60 }
+    }
 
     var body: some View {
         ZStack {
             Canvas { context, size in
                 let center = CGPoint(x: size.width / 2, y: size.height / 2)
-                let outerRadius = diameter * ClockLayout.outerRadiusFraction
+                // Dots (and the current-time line's tip) share the outer marker
+                // ring (sun/moon/work/home), just outside the hour numbers.
+                let dotRingRadius = diameter * ClockLayout.markerRadiusFraction
+                let dotRadius: CGFloat = min(3.5, max(1.6, diameter * 0.0024))
 
-                // Quarter-hour marks on the absolute :15/:30/:45 grid so they
-                // line up with the hour numbers — small dots on the number ring.
-                // Whole hours show a number (see HourMarker) in place of a dot.
-                let dotRadius: CGFloat = 1.6
-                let dotRingRadius = diameter * ClockLayout.hourNumberRadiusFraction
-                var minute = Int(ceil(Double(dial.startMinutes) / 15) * 15)
-                while minute <= dial.endMinutes {
-                    if minute % 60 != 0 {
-                        let fraction = dial.clampedFraction(forMinute: Double(minute))
-                        let p = ClockDial.point(fraction: fraction, radius: dotRingRadius, center: center)
-                        context.fill(
-                            Path(ellipseIn: CGRect(
-                                x: p.x - dotRadius, y: p.y - dotRadius,
-                                width: dotRadius * 2, height: dotRadius * 2
-                            )),
-                            with: .color(Color.secondary.opacity(0.16))
-                        )
+                func dot(atMinute minute: Int, radius: CGFloat, opacity: Double) {
+                    let p = dial.point(fraction: dial.fraction(forMinute: Double(minute)), radius: dotRingRadius, center: center)
+                    context.fill(
+                        Path(ellipseIn: CGRect(x: p.x - radius, y: p.y - radius, width: radius * 2, height: radius * 2)),
+                        with: .color(Color.secondary.opacity(opacity))
+                    )
+                }
+
+                // Minute dots: every 15m on large dials, every 30m on small ones
+                // to keep them from looking busy. Skip whole hours (hour dots
+                // take those).
+                let minuteStep = isCompact ? 30 : 15
+                for minute in stride(from: 0, to: 24 * 60, by: minuteStep) where minute % 60 != 0 {
+                    dot(atMinute: minute, radius: dotRadius * 0.85, opacity: 0.3)
+                }
+
+                // A larger, brighter dot on every hour — unless a day marker icon
+                // already sits there, in which case the icon stands in for it.
+                let markerMinutes = markers.map(\.minute)
+                for hour in 0..<24 {
+                    let minute = hour * 60
+                    let hasIcon = markerMinutes.contains { abs($0 - minute) <= 25 }
+                    if !hasIcon {
+                        dot(atMinute: minute, radius: dotRadius * 1.55, opacity: 0.5)
                     }
-                    minute += 15
                 }
 
                 // Current time marked by a thick white radial line bridging the
-                // event circle and the number/tick ring (only while within the day).
-                if let nowFraction = dial.fraction(for: date) {
-                    let lineInner = diameter * ClockLayout.eventRadiusFraction + 10
-                    let outer = ClockDial.point(fraction: nowFraction, radius: outerRadius, center: center)
-                    let inner = ClockDial.point(fraction: nowFraction, radius: lineInner, center: center)
-                    var line = Path()
-                    line.move(to: inner)
-                    line.addLine(to: outer)
-                    context.stroke(line, with: .color(.white), style: StrokeStyle(lineWidth: 4, lineCap: .round))
-                }
+                // event circle and the outer marker/dot ring.
+                let nowFraction = dial.fraction(for: date)
+                let lineInner = diameter * ClockLayout.eventRadiusFraction + 18
+                let outer = dial.point(fraction: nowFraction, radius: dotRingRadius, center: center)
+                let inner = dial.point(fraction: nowFraction, radius: lineInner, center: center)
+                var line = Path()
+                line.move(to: inner)
+                line.addLine(to: outer)
+                context.stroke(line, with: .color(.white), style: StrokeStyle(lineWidth: 4, lineCap: .round))
             }
 
-            // Hour numbers strictly inside the day window (endpoints get sun/moon).
-            ForEach(hourMarks, id: \.self) { minute in
-                HourMarker(minute: minute, dial: dial, diameter: diameter)
+            // Hour numbers.
+            ForEach(labelledHours, id: \.self) { minute in
+                HourMarker(minute: minute, dial: dial, diameter: diameter, compact: isCompact)
             }
 
-            // Sun at day start, moon at day end — sitting either side of the
-            // small off-hours gap at the top of the ring.
-            DialEndpointIcon(symbol: "sun.max.fill", tint: .orange, fraction: 0, diameter: diameter)
-            DialEndpointIcon(symbol: "moon.fill", tint: .indigo, fraction: dial.activeSpan, diameter: diameter)
+            // Day-structure markers: work-day start/end on the outer ring, and
+            // wake/sleep on their own inner ring.
+            ForEach(markers) { marker in
+                DialEndpointIcon(
+                    symbol: marker.symbol,
+                    tint: marker.tint,
+                    fraction: dial.fraction(forMinute: Double(marker.minute)),
+                    radiusFraction: marker.radiusFraction,
+                    dial: dial,
+                    diameter: diameter
+                )
+            }
         }
         .frame(width: diameter, height: diameter)
         .accessibilityHidden(true)
-    }
-
-    /// Whole-hour minute marks strictly inside the day window.
-    private var hourMarks: [Int] {
-        let firstHour = Int(ceil(Double(dial.startMinutes) / 60))
-        let lastHour = Int(floor(Double(dial.endMinutes) / 60))
-        guard firstHour <= lastHour else { return [] }
-        return (firstHour...lastHour).map { $0 * 60 }.filter {
-            $0 != dial.startMinutes && $0 != dial.endMinutes
-        }
     }
 }
 
@@ -367,25 +331,57 @@ private struct HourMarker: View {
     let minute: Int
     let dial: ClockDial
     let diameter: CGFloat
+    var compact: Bool = false
+    @Environment(\.colorScheme) private var colorScheme
 
     private var displayHour: Int {
         let normalized = (minute / 60) % 12
         return normalized == 0 ? 12 : normalized
     }
 
+    /// The cardinal hours (12 & 6, i.e. midnight/noon and 6am/6pm) get emphasis
+    /// and an AM/PM label.
+    private var isCardinal: Bool { (minute / 60) % 6 == 0 }
+
+    private var meridiem: String { (minute / 60) % 24 < 12 ? "AM" : "PM" }
+
+    /// Numbers stay legible on small dials and grow on very large ones. Small
+    /// dials show fewer numbers, so they can afford to be a bit larger.
+    static func fontSize(for diameter: CGFloat, compact: Bool) -> CGFloat {
+        compact ? min(30, max(20, diameter * 0.05))
+                : min(30, max(14, diameter * 0.02))
+    }
+
+    // A background pill matching the clock colour so the current-time line
+    // doesn't cut through the digits.
+    private var haloColor: Color {
+        colorScheme == .dark ? Color(white: 0.05) : Color(nsColor: .windowBackgroundColor)
+    }
+
     var body: some View {
         let center = CGPoint(x: diameter / 2, y: diameter / 2)
-        let point = ClockDial.point(
-            fraction: dial.fraction(forMinute: Double(minute)) ?? 0,
+        let point = dial.point(
+            fraction: dial.fraction(forMinute: Double(minute)),
             radius: diameter * ClockLayout.hourNumberRadiusFraction,
             center: center
         )
+        let fontSize = Self.fontSize(for: diameter, compact: compact)
 
-        Text("\(displayHour)")
-            .font(.system(size: 14, weight: .regular, design: .rounded))
-            .foregroundStyle(.secondary)
-            .monospacedDigit()
-            .position(point)
+        VStack(spacing: 0) {
+            Text("\(displayHour)")
+                .font(.system(size: isCardinal ? fontSize : fontSize * 0.8, weight: isCardinal ? .bold : .regular, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(isCardinal ? Color.primary : Color.secondary)
+            if isCardinal {
+                Text(meridiem)
+                    .font(.system(size: fontSize * 0.42, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, fontSize * 0.32)
+        .padding(.vertical, fontSize * 0.12)
+        .background(Capsule().fill(haloColor))
+        .position(point)
     }
 }
 
@@ -393,17 +389,19 @@ private struct DialEndpointIcon: View {
     let symbol: String
     let tint: Color
     let fraction: Double
+    var radiusFraction: CGFloat = ClockLayout.markerRadiusFraction
+    let dial: ClockDial
     let diameter: CGFloat
 
     var body: some View {
         let center = CGPoint(x: diameter / 2, y: diameter / 2)
-        let point = ClockDial.point(
+        let point = dial.point(
             fraction: fraction,
-            radius: diameter * ClockLayout.outerRadiusFraction,
+            radius: diameter * radiusFraction,
             center: center
         )
         Image(systemName: symbol)
-            .font(.system(size: 17, weight: .medium))
+            .font(.system(size: min(22, max(13, diameter * 0.016)), weight: .medium))
             .foregroundStyle(tint)
             .position(point)
             .accessibilityHidden(true)
@@ -417,7 +415,15 @@ private struct ClockEventArcs: View {
     let dial: ClockDial
     @Binding var selectedEventID: String?
 
-    private var radius: CGFloat { diameter * ClockLayout.eventRadiusFraction }
+    private var radius: CGFloat {
+        // On large dials the fractional radius sits comfortably inside the hour
+        // numbers. The numbers (~14pt) and arc stroke (~12pt) are fixed sizes,
+        // though, so on small dials that gap collapses — cap the radius a fixed
+        // distance inside the number ring so the arc never crowds the numbers.
+        let numberRing = diameter * ClockLayout.hourNumberRadiusFraction
+        let maxRadius = numberRing - 20
+        return min(diameter * ClockLayout.eventRadiusFraction, maxRadius)
+    }
 
     var body: some View {
         ZStack {
@@ -431,55 +437,77 @@ private struct ClockEventArcs: View {
 
     private struct EventArc {
         let event: ClockEvent
+        /// Ring fraction of the start, normalised to `[0, 1)`.
         let start: Double
+        /// Ring fraction of the end; may exceed 1 when the session wraps past
+        /// the top (noon), in which case drawing splits it into two segments.
         let end: Double
         /// Whether each edge is free (no neighbour abutting it) and can be rounded.
         let roundStart: Bool
         let roundEnd: Bool
     }
 
-    /// Each event mapped to its *true* time position on the ring. Every arc lines
-    /// up with the hour markers and the current-time dot. Edges that abut a
-    /// neighbour are left flat so sessions touch exactly; free edges get rounded.
+    /// Each event mapped to its *true* time position on the fixed 24-hour ring.
+    /// Edges that abut a neighbour are left flat so sessions touch exactly; free
+    /// edges get rounded. Sessions crossing noon wrap across the top.
     private var arcs: [EventArc] {
-        struct Raw { let event: ClockEvent; let startMin: Double; let endMin: Double; let start: Double; let end: Double }
-        let raws: [Raw] = events
+        struct Raw { let event: ClockEvent; var startMin: Double; var endMin: Double }
+        var raws: [Raw] = events
             .filter { $0.kind != .calendar }
             .compactMap { event in
                 let startMin = ClockDial.minuteOfDay(event.startTime)
                 var endMin = ClockDial.minuteOfDay(event.endTime)
                 if endMin <= startMin { endMin = startMin + 1 }
-                guard dial.intersectsDay(startMinute: startMin, endMinute: endMin) else { return nil }
-                let start = dial.clampedFraction(forMinute: startMin)
-                let end = dial.clampedFraction(forMinute: endMin)
-                guard end > start else { return nil }
-                return Raw(event: event, startMin: startMin, endMin: endMin, start: start, end: end)
+                return Raw(event: event, startMin: startMin, endMin: endMin)
             }
+            .sorted { $0.startMin < $1.startMin }
 
-        // A corner only stays square when another session butts against it on the
-        // *outer* side (before a start, after an end) or overlaps it. That keeps
-        // internal junctions of a chain flat while still rounding the far ends —
-        // we only fall back to straight when there's genuinely no room to round.
-        let roundTolerance = Double(30 / (radius * 2 * .pi))
-        func startBumped(_ b: Raw) -> Bool {
-            raws.contains { o in
-                o.event.id != b.event.id
-                    && o.start <= b.start
-                    && o.end >= b.start - roundTolerance
+        // Close small gaps (≤ 5 min) between back-to-back sessions so the ring
+        // reads as continuous instead of choppy — snap the two arcs to meet at
+        // the gap's midpoint.
+        let maxGapMinutes = 5.0
+        for i in raws.indices.dropLast() {
+            let gap = raws[i + 1].startMin - raws[i].endMin
+            if gap > 0, gap <= maxGapMinutes {
+                let mid = (raws[i].endMin + raws[i + 1].startMin) / 2
+                raws[i].endMin = mid
+                raws[i + 1].startMin = mid
             }
+        }
+
+        // Rounding + seam decisions are made in minute space so they're immune to
+        // the fraction wrap at the top of the dial. A corner stays square when a
+        // neighbour butts against it (keeping internal junctions of a chain flat)
+        // and same-coloured neighbours overlap slightly so they read as one arc.
+        let toleranceMinutes = Double(30 / (radius * 2 * .pi)) * 24 * 60
+        let seamOverlap = Double(6 / (radius * 2 * .pi))
+        func startBumped(_ b: Raw) -> Bool {
+            raws.contains { $0.event.id != b.event.id && $0.startMin <= b.startMin && $0.endMin >= b.startMin - toleranceMinutes }
         }
         func endBumped(_ b: Raw) -> Bool {
-            raws.contains { o in
-                o.event.id != b.event.id
-                    && o.end >= b.end
-                    && o.start <= b.end + roundTolerance
-            }
+            raws.contains { $0.event.id != b.event.id && $0.endMin >= b.endMin && $0.startMin <= b.endMin + toleranceMinutes }
         }
-        return raws.map { raw in
-            EventArc(
+        func touches(_ a: Raw, _ b: Raw) -> Bool { abs(a.endMin - b.startMin) < 0.5 }
+
+        return raws.enumerated().map { index, raw in
+            let mergesStart = index > 0
+                && touches(raws[index - 1], raw)
+                && raws[index - 1].event.isFocus == raw.event.isFocus
+            let mergesEnd = index < raws.count - 1
+                && touches(raw, raws[index + 1])
+                && raws[index + 1].event.isFocus == raw.event.isFocus
+
+            var start = dial.fraction(forMinute: raw.startMin)
+            var end = dial.fraction(forMinute: raw.endMin)
+            if end <= start { end += 1 } // wraps across the top (noon)
+            if mergesStart { start -= seamOverlap }
+            if mergesEnd { end += seamOverlap }
+            if start < 0 { start += 1; end += 1 } // keep start in [0, 1)
+
+            return EventArc(
                 event: raw.event,
-                start: raw.start,
-                end: raw.end,
+                start: start,
+                end: end,
                 roundStart: !startBumped(raw),
                 roundEnd: !endBumped(raw)
             )
@@ -488,13 +516,18 @@ private struct ClockEventArcs: View {
 
     private func eventArc(_ arc: EventArc) -> some View {
         let event = arc.event
-        let start = arc.start
-        let end = arc.end
         let selected = selectedEventID == event.id
         let lineWidth: CGFloat = selected ? 16 : 12
         // Two-colour ring: amber for focus / meeting focus, purple for everything else.
         let color = event.isFocus ? Color.eventFocus : Color.eventOther
         let center = CGPoint(x: radius, y: radius)
+        // A session that crosses noon wraps past the top and is drawn as two
+        // segments; everything else is a single segment.
+        let segments: [(Double, Double)] = arc.end <= 1
+            ? [(arc.start, arc.end)]
+            : [(arc.start, 1), (0, arc.end - 1)]
+        let capStart = arc.start
+        let capEnd = arc.end > 1 ? arc.end - 1 : arc.end
 
         return Button {
             withAnimation(.easeInOut(duration: 0.16)) {
@@ -502,22 +535,24 @@ private struct ClockEventArcs: View {
             }
         } label: {
             ZStack {
-                // Base arc with flat ends at the exact time boundaries.
-                Circle()
-                    .trim(from: start, to: end)
-                    .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .butt))
-                    .rotationEffect(.degrees(-90))
+                // Base arc(s) with flat ends at the exact time boundaries.
+                ForEach(Array(segments.enumerated()), id: \.offset) { _, seg in
+                    Circle()
+                        .trim(from: seg.0, to: seg.1)
+                        .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .butt))
+                        .rotationEffect(.degrees(-90))
+                }
 
                 // Round only the free ends, by capping them with a disc.
                 if arc.roundStart {
                     Circle().fill(color)
                         .frame(width: lineWidth, height: lineWidth)
-                        .position(ClockDial.point(fraction: start, radius: radius, center: center))
+                        .position(dial.point(fraction: capStart, radius: radius, center: center))
                 }
                 if arc.roundEnd {
                     Circle().fill(color)
                         .frame(width: lineWidth, height: lineWidth)
-                        .position(ClockDial.point(fraction: end, radius: radius, center: center))
+                        .position(dial.point(fraction: capEnd, radius: radius, center: center))
                 }
             }
             .frame(width: radius * 2, height: radius * 2)
@@ -526,7 +561,7 @@ private struct ClockEventArcs: View {
         .buttonStyle(.plain)
         .contentShape(
             Circle()
-                .trim(from: start, to: end)
+                .trim(from: segments[0].0, to: segments[0].1)
                 .rotation(.degrees(-90))
                 .stroke(lineWidth: max(24, lineWidth))
         )
@@ -543,6 +578,12 @@ private extension Color {
     static let eventOther = Color(red: 144 / 255, green: 73 / 255, blue: 212 / 255)
 }
 
+/// The clock-face colour for a session type: amber for focus / meeting-focus,
+/// purple for everything else — matching the two-colour session ring.
+private func clockColor(for config: SessionTypeConfig) -> Color {
+    isFocusType(typeId: config.id, config: config) ? .eventFocus : .eventOther
+}
+
 private struct ClockCenterPanel: View {
     @Bindable var state: AppState
     let date: Date
@@ -551,7 +592,6 @@ private struct ClockCenterPanel: View {
     let diameter: CGFloat
     let onCloseSelection: () -> Void
     let onNewSession: () -> Void
-    let onEditEntry: (UUID) -> Void
 
     private var nextEvent: ClockEvent? {
         events.first { $0.kind != .completed && $0.kind != .active && $0.startTime > date }
@@ -569,14 +609,15 @@ private struct ClockCenterPanel: View {
                 selectedEvent: selectedEvent,
                 nextEvent: nextEvent,
                 onCloseSelection: onCloseSelection,
-                onNewSession: onNewSession,
-                onEditEntry: onEditEntry
+                onNewSession: onNewSession
             )
 
-            if selectedEvent == nil,
-               state.activeSession != nil,
-               let nextEvent {
-                ClockUpcomingRow(event: nextEvent)
+            if let suggestion = activeUpNextSuggestion(state, selectedEvent: selectedEvent) {
+                ClockUpNextCard(state: state, suggestion: suggestion)
+            }
+
+            if let upcoming = upcomingRowEvent(state, selectedEvent: selectedEvent, nextEvent: nextEvent) {
+                ClockUpcomingRow(event: upcoming)
             }
         }
         .frame(width: min(370, diameter * 0.55))
@@ -593,7 +634,6 @@ private struct ClockSessionCard: View {
     let nextEvent: ClockEvent?
     let onCloseSelection: () -> Void
     let onNewSession: () -> Void
-    let onEditEntry: (UUID) -> Void
 
     @ViewBuilder
     var body: some View {
@@ -604,18 +644,17 @@ private struct ClockSessionCard: View {
         } else if state.isExtending {
             ClockExtensionCard(state: state)
         } else if state.isSessionComplete {
-            ClockCompletionCard(state: state)
+            ClockCompletionCard(state: state, onNewSession: onNewSession)
         } else if let selectedEvent {
             ClockSelectedEventCard(
                 state: state,
                 event: selectedEvent,
-                onClose: onCloseSelection,
-                onEditEntry: onEditEntry
+                onClose: onCloseSelection
             )
         } else if state.activeSession != nil {
             ClockActiveSessionCard(state: state)
         } else {
-            ClockIdleCard(state: state, nextEvent: nextEvent, onNewSession: onNewSession)
+            ClockIdleCard(state: state, onNewSession: onNewSession)
         }
     }
 }
@@ -627,17 +666,15 @@ private struct ClockActiveSessionCard: View {
         state.activeSession.flatMap { state.sessionTypeStore.config(for: $0.typeId) }
     }
 
-    private var isMeeting: Bool { state.activeSession?.typeId == "meeting" }
-
+    // Match the arc colour used on the clock (see ClockEventArcs), which keys
+    // off whether the session is a focus type rather than its config colour.
     private var color: Color {
-        config?.color ?? (state.activeSession?.typeId == "meeting" ? .cyan : .blue)
+        guard let session = state.activeSession else { return .eventOther }
+        return isFocusType(typeId: session.typeId, config: config) ? .eventFocus : .eventOther
     }
 
     private var title: String {
         guard let session = state.activeSession else { return "Session" }
-        if session.typeId == "meeting" {
-            return state.waitingForEvent?.eventTitle ?? "Meeting"
-        }
         return config?.name ?? session.typeId.capitalized
     }
 
@@ -648,23 +685,32 @@ private struct ClockActiveSessionCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 7) {
-                Circle()
-                    .fill(color)
-                    .frame(width: 8, height: 8)
-                Text(state.timerEngine.isPaused ? "PAUSED" : "NOW")
-                    .font(.caption2.weight(.bold))
-                    .tracking(1.2)
-                    .foregroundStyle(color)
-                Spacer()
-                Text(state.timerEngine.isPaused ? TimeFormatting.mmss(state.timerEngine.remaining) : "ends in \(TimeFormatting.mmss(state.timerEngine.remaining))")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(title)
+                    .font(.title3.weight(.semibold))
+                    .lineLimit(1)
 
-            Text(title)
-                .font(.title3.weight(.semibold))
-                .lineLimit(1)
+                Spacer()
+
+                HStack(spacing: 8) {
+                    Text(state.timerEngine.isPaused ? "paused · \(TimeFormatting.mmss(state.timerEngine.remaining))" : "ends in \(TimeFormatting.mmss(state.timerEngine.remaining))")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+
+                    if showSitStand {
+                        Divider().frame(height: 12)
+
+                        HStack(spacing: 4) {
+                            Text(state.sitStandManager.phaseRemaining > 0 ? TimeFormatting.mmss(state.sitStandManager.phaseRemaining) : "Done")
+                                .font(.caption.monospacedDigit())
+                            Text(state.sitStandManager.currentPhase == .sit ? "until stand" : "until sit")
+                                .font(.caption)
+                        }
+                        .foregroundStyle(.secondary)
+                    }
+                }
+                .fixedSize()
+            }
 
             ProgressView(value: progress)
                 .tint(color)
@@ -681,13 +727,11 @@ private struct ClockActiveSessionCard: View {
                 }
 
                 if showSitStand {
-                    Button("Switch") {
+                    Button {
                         state.sitStandManager.toggle()
+                    } label: {
+                        Label("Switch", systemImage: state.sitStandManager.currentPhase.next.icon)
                     }
-                }
-
-                Button("Break") {
-                    state.takeBreak()
                 }
 
                 Button("End", role: .destructive) {
@@ -696,45 +740,12 @@ private struct ClockActiveSessionCard: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
-
-            // Sit/stand data in a single compact row to save vertical space.
-            if showSitStand {
-                sitStandStats
-            }
         }
         .clockCard()
     }
 
     private var showSitStand: Bool {
-        (config?.sitStandEnabled == true || isMeeting) && state.sitStandManager.isActive
-    }
-
-    private var sitStandStats: some View {
-        let manager = state.sitStandManager
-        return HStack(spacing: 12) {
-            HStack(spacing: 4) {
-                Text(manager.phaseRemaining > 0 ? TimeFormatting.mmss(manager.phaseRemaining) : "Done")
-                    .font(.caption.weight(.semibold).monospacedDigit())
-                Text(manager.currentPhase == .sit ? "until stand" : "until sit")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-
-            Divider().frame(height: 12)
-
-            HStack(spacing: 4) {
-                Image(systemName: "chair.fill").font(.caption2)
-                Text(TimeFormatting.mmss(manager.totalSittingSeconds)).font(.caption.monospacedDigit())
-            }
-            .foregroundStyle(manager.currentPhase == .sit ? .primary : .secondary)
-
-            HStack(spacing: 4) {
-                Image(systemName: "figure.stand").font(.caption2)
-                Text(TimeFormatting.mmss(manager.totalStandingSeconds)).font(.caption.monospacedDigit())
-            }
-            .foregroundColor(manager.currentPhase == .stand ? .green : .green.opacity(0.5))
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        config?.sitStandEnabled == true && state.sitStandManager.isActive
     }
 }
 
@@ -742,7 +753,6 @@ private struct ClockSelectedEventCard: View {
     @Bindable var state: AppState
     let event: ClockEvent
     let onClose: () -> Void
-    let onEditEntry: (UUID) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -773,30 +783,6 @@ private struct ClockSelectedEventCard: View {
             Text("\(event.startTime.formatted(date: .omitted, time: .shortened))–\(event.endTime.formatted(date: .omitted, time: .shortened))  ·  \(event.durationMinutes)m")
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
-
-            if let entryID = event.scheduleEntryID {
-                HStack(spacing: 6) {
-                    if event.kind == .planned {
-                        Button("Edit") {
-                            onEditEntry(entryID)
-                        }
-                        .buttonStyle(.bordered)
-                    }
-
-                    if state.isAutoModeRunning && event.endTime > Date() {
-                        Button("Start now") {
-                            if event.kind == .calendar {
-                                state.startCalendarEventEarly(entryID)
-                            } else {
-                                state.startScheduledEntry(entryID)
-                            }
-                            onClose()
-                        }
-                        .buttonStyle(.borderedProminent)
-                    }
-                }
-                .controlSize(.small)
-            }
         }
         .clockCard()
     }
@@ -804,50 +790,37 @@ private struct ClockSelectedEventCard: View {
 
 private struct ClockIdleCard: View {
     @Bindable var state: AppState
-    let nextEvent: ClockEvent?
     let onNewSession: () -> Void
 
+    private var suggestion: SessionSuggestion? { state.suggestedNextSession() }
+
     var body: some View {
-        VStack(spacing: 10) {
-            Image(systemName: idleIcon)
+        let suggestion = self.suggestion
+        return VStack(spacing: 10) {
+            Image(systemName: "wand.and.stars")
                 .font(.system(size: 23))
                 .foregroundStyle(.secondary)
 
-            Text(title)
+            Text("Ready when you are")
                 .font(.headline)
 
-            if let nextEvent {
-                Text("Next: \(nextEvent.title) at \(nextEvent.startTime.formatted(date: .omitted, time: .shortened))")
+            // Why this suggestion — e.g. "It's been 45 min since your last break".
+            if let reason = suggestion?.reason {
+                Text(reason)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
 
             HStack(spacing: 7) {
-                if state.autoModeEnabled {
-                    if let schedule = state.daySchedule,
-                       !schedule.entries.isEmpty,
-                       !state.isAutoModeRunning {
-                        Button("Start Day") {
-                            state.startDay()
-                        }
-                        .buttonStyle(.borderedProminent)
-                    } else if state.daySchedule?.entries.isEmpty != false {
-                        Button("Generate Day") {
-                            state.generateDaySchedule()
-                        }
-                        .buttonStyle(.borderedProminent)
-                    }
-                    Button("New Session", action: onNewSession)
-                        .buttonStyle(.bordered)
-                } else if state.isHybridMode, let suggestion = state.suggestedNextSession() {
+                if let suggestion {
                     Button {
                         state.startSuggestedSession()
                     } label: {
-                        Label("Start \(suggestion.config.name)", systemImage: suggestion.config.icon)
+                        Label("Start \(suggestion.config.name) · \(suggestion.minutes)m", systemImage: suggestion.config.icon)
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(suggestion.config.color)
+                    .tint(clockColor(for: suggestion.config))
                     Button("New Session", action: onNewSession)
                         .buttonStyle(.bordered)
                 } else {
@@ -856,30 +829,71 @@ private struct ClockIdleCard: View {
                 }
             }
             .controlSize(.small)
-
-            if state.isAutoModeRunning {
-                Button("Stop Day", role: .destructive) {
-                    state.stopAutoMode()
-                }
-                .buttonStyle(.plain)
-                .font(.caption)
-            }
         }
         .frame(maxWidth: .infinity)
         .clockCard()
     }
+}
 
-    private var idleIcon: String {
-        if state.autoModeEnabled { return "calendar.badge.clock" }
-        if state.isHybridMode { return "wand.and.stars" }
-        return "timer"
+/// The next calendar event to show as its own card beneath the primary (idle
+/// or active) card, or nil when it shouldn't appear: during transient
+/// prompts/overlays, when an event is selected, or when the active session is a
+/// Meeting Focus already running through that event.
+private func upcomingRowEvent(_ state: AppState, selectedEvent: ClockEvent?, nextEvent: ClockEvent?) -> ClockEvent? {
+    guard selectedEvent == nil,
+          state.currentScreen == .starting || state.currentScreen == .active,
+          !state.isExtending,
+          !state.isSessionComplete,
+          let nextEvent else { return nil }
+    if let session = state.activeSession,
+       session.typeId == "meeting_focus",
+       nextEvent.startTime < session.targetEndDate {
+        return nil
     }
+    return nextEvent
+}
 
-    private var title: String {
-        if state.isAutoModeRunning { return "Your day is running" }
-        if state.autoModeEnabled && state.daySchedule?.entries.isEmpty == false { return "Your day is ready" }
-        if state.isHybridMode { return "Ready when you are" }
-        return "No session running"
+/// The "up next" suggestion to show beneath the active session card, or nil
+/// when the active card isn't what's currently on screen.
+private func activeUpNextSuggestion(_ state: AppState, selectedEvent: ClockEvent?) -> SessionSuggestion? {
+    guard state.currentScreen == .active,
+          !state.isSessionComplete,
+          !state.isExtending,
+          selectedEvent == nil,
+          state.activeSession != nil else { return nil }
+    return state.suggestedNextSession()
+}
+
+/// What Cadence recommends after the active session — a standalone card
+/// beneath it with an action to switch to that session now.
+private struct ClockUpNextCard: View {
+    @Bindable var state: AppState
+    let suggestion: SessionSuggestion
+
+    var body: some View {
+        HStack(spacing: 9) {
+            Circle()
+                .fill(clockColor(for: suggestion.config))
+                .frame(width: 7, height: 7)
+            Text("Up Next")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text("\(suggestion.config.name) · \(suggestion.minutes)m")
+                .font(.caption.weight(.medium))
+                .lineLimit(1)
+
+            Spacer()
+
+            Button {
+                state.startSuggestedSession()
+            } label: {
+                Label("Start", systemImage: "play.fill")
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .help("End this session and start \(suggestion.config.name) now")
+        }
+        .clockCard(padding: 10)
     }
 }
 
@@ -933,6 +947,7 @@ private struct ClockAllDaySection: View {
 
 private struct ClockCompletionCard: View {
     @Bindable var state: AppState
+    let onNewSession: () -> Void
 
     var body: some View {
         VStack(spacing: 10) {
@@ -946,32 +961,45 @@ private struct ClockCompletionCard: View {
                     .foregroundStyle(session.overtime > 0 ? .orange : .secondary)
             }
 
-            if state.isHybridMode, let suggestion = state.suggestedNextSession() {
-                hybridActions(suggestion: suggestion)
+            if let suggestion = state.suggestedNextSession() {
+                suggestedActions(suggestion: suggestion)
             } else {
-                standardActions
+                fallbackActions
             }
         }
         .frame(maxWidth: .infinity)
         .clockCard()
     }
 
-    private func hybridActions(suggestion: (config: SessionTypeConfig, minutes: Int)) -> some View {
-        VStack(spacing: 7) {
+    private func suggestedActions(suggestion: SessionSuggestion) -> some View {
+        VStack(spacing: 12) {
+            // Why this suggestion — e.g. "It's been 45 min since your last break".
+            if let reason = suggestion.reason {
+                Text(reason)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
             Button {
                 state.startSuggestedSession()
             } label: {
                 Label("Start \(suggestion.config.name) · \(suggestion.minutes)m", systemImage: suggestion.config.icon)
+                    .font(.headline)
                     .frame(maxWidth: .infinity)
+                    .frame(height: 40)
             }
             .buttonStyle(.borderedProminent)
-            .tint(suggestion.config.color)
+            .tint(clockColor(for: suggestion.config))
 
-            HStack(spacing: 7) {
+            HStack(spacing: 12) {
                 Button("Extend") { state.showExtendScreen() }
                     .buttonStyle(.bordered)
-                Button("Pick Session") { state.dismissCompletionToManual() }
-                    .buttonStyle(.bordered)
+                Button("Pick Session") {
+                    state.dismissCompletion()
+                    onNewSession()
+                }
+                .buttonStyle(.bordered)
                 Button("Done") { state.dismissCompletion() }
                     .buttonStyle(.bordered)
             }
@@ -979,9 +1007,9 @@ private struct ClockCompletionCard: View {
         }
     }
 
-    private var standardActions: some View {
+    private var fallbackActions: some View {
         HStack(spacing: 7) {
-            Button(state.isAutoModeRunning ? "Start Next" : "Finish") {
+            Button("Finish") {
                 state.dismissCompletion()
             }
             .buttonStyle(.borderedProminent)
@@ -990,13 +1018,6 @@ private struct ClockCompletionCard: View {
                 state.showExtendScreen()
             }
             .buttonStyle(.bordered)
-
-            if state.isAutoModeRunning {
-                Button("New Session") {
-                    state.dismissCompletionToManual()
-                }
-                .buttonStyle(.bordered)
-            }
         }
         .controlSize(.small)
     }
@@ -1224,7 +1245,7 @@ private struct RadialSessionSetupView: View {
                             Label(config.name, systemImage: config.icon)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .buttonStyle(ClockSelectionButtonStyle(selected: state.selectedTypeId == config.id, tint: config.color))
+                        .buttonStyle(ClockSelectionButtonStyle(selected: state.selectedTypeId == config.id, tint: clockColor(for: config)))
                     }
                 }
             }
@@ -1239,12 +1260,20 @@ private struct RadialSessionSetupView: View {
                     .frame(height: 32)
             }
             .buttonStyle(.borderedProminent)
+            .tint(startButtonColor)
             .disabled(state.resolvedDuration() <= 0)
         }
         .padding(28)
         .onAppear {
-            applyMeetingDefaultIfNeeded()
-            customFocused = false
+            // Default to the 45-minute preset unless a meeting default applies.
+            if !applyMeetingDefaultIfNeeded() {
+                state.selectPreset(45)
+            }
+            // The Custom text field would otherwise grab first-responder focus
+            // when the sheet opens, making it look like the active choice and
+            // forcing a first click on another option to merely resign this
+            // field. Clear focus once the window finishes activating.
+            DispatchQueue.main.async { customFocused = false }
         }
         // Selecting a preset / "until" option should drop focus out of Custom
         // so it stops showing a text cursor.
@@ -1255,12 +1284,15 @@ private struct RadialSessionSetupView: View {
 
     /// When a meeting is in progress (or starts within 5 minutes), default the
     /// new session to run "until end of meeting" as a Meeting Focus session.
-    private func applyMeetingDefaultIfNeeded() {
+    /// Returns `true` when the meeting default was applied.
+    @discardableResult
+    private func applyMeetingDefaultIfNeeded() -> Bool {
         guard state.calendarService.currentOrImminentEvent != nil,
               state.calendarService.untilEndOfEvent != nil,
-              state.calendarService.durationUntilEndOfEvent != nil else { return }
+              state.calendarService.durationUntilEndOfEvent != nil else { return false }
         state.enterUntilEndOfEvent()
         state.selectedTypeId = "meeting_focus"
+        return true
     }
 
     private func sectionLabel(_ text: String) -> some View {
@@ -1268,6 +1300,12 @@ private struct RadialSessionSetupView: View {
             .font(.caption2.weight(.bold))
             .tracking(1.4)
             .foregroundStyle(.secondary)
+    }
+
+    /// Start button takes the clock colour of the selected session type.
+    private var startButtonColor: Color {
+        guard let config = state.sessionTypeStore.config(for: state.selectedTypeId) else { return .accentColor }
+        return clockColor(for: config)
     }
 
     /// Custom minutes is the active duration when no preset / "until" option is.
@@ -1304,53 +1342,5 @@ private struct SelectionInputChrome: ViewModifier {
                 RoundedRectangle(cornerRadius: 7)
                     .strokeBorder(active ? Color.accentColor.opacity(0.9) : Color.secondary.opacity(0.2))
             }
-    }
-}
-
-private struct RadialScheduleEntryEditor: View {
-    @Bindable var state: AppState
-    let entry: ScheduleEntry
-    let onDone: () -> Void
-    @State private var typeID = ""
-    @State private var start = Date()
-    @State private var end = Date()
-    @State private var didLoad = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            Text("Edit Scheduled Session")
-                .font(.title2.weight(.semibold))
-
-            Picker("Session type", selection: $typeID) {
-                ForEach(state.sessionTypeStore.orderedTypes) { config in
-                    Label(config.name, systemImage: config.icon).tag(config.id)
-                }
-            }
-
-            HStack(spacing: 10) {
-                DatePicker("Starts", selection: $start, displayedComponents: .hourAndMinute)
-                DatePicker("Ends", selection: $end, displayedComponents: .hourAndMinute)
-            }
-
-            HStack {
-                Button("Cancel", action: onDone)
-                    .buttonStyle(.bordered)
-                Spacer()
-                Button("Save") {
-                    state.updateScheduleEntry(id: entry.id, typeId: typeID, start: start, end: end)
-                    onDone()
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(end <= start)
-            }
-        }
-        .padding(28)
-        .onAppear {
-            guard !didLoad else { return }
-            typeID = entry.typeId
-            start = entry.startTime
-            end = entry.endTime
-            didLoad = true
-        }
     }
 }

@@ -9,67 +9,13 @@ struct SettingsView: View {
     @State private var isCloseHovered = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 48) {
-                // Header
-                HStack {
-                    Text("Settings")
-                        .font(.title3.weight(.semibold))
+        VStack(spacing: 0) {
+            // Fixed header so the title and close button are always reachable,
+            // even after scrolling deep into settings.
+            settingsHeader
 
-                    Spacer()
-
-                    Button {
-                        state.currentScreen = state.activeSession != nil ? .active : .starting
-                    } label: {
-                        Image(systemName: "xmark")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 28, height: 28)
-                            .background(isCloseHovered ? Color.secondary.opacity(0.1) : Color.clear)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                    }
-                    .buttonStyle(.plain)
-                    .onHover { isCloseHovered = $0 }
-                }
-                    // Day Mode section
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Day Mode")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                            .padding(.bottom, 2)
-
-                        Picker("", selection: Binding(
-                            get: { state.dayMode },
-                            set: { state.setDayMode($0) }
-                        )) {
-                            ForEach(DayMode.allCases, id: \.self) { mode in
-                                Text(mode.label).tag(mode)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-
-                        Text(state.dayMode.detail)
-                            .font(.caption)
-                            .foregroundStyle(.tertiary)
-
-                        if state.autoModeEnabled {
-                            HStack(spacing: 8) {
-                                Text("End of day")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-
-                                Picker("Hour", selection: $state.autoModeEndHour) {
-                                    ForEach(6..<23) { hour in
-                                        Text("\(hour > 12 ? hour - 12 : hour):00 \(hour >= 12 ? "PM" : "AM")").tag(hour)
-                                    }
-                                }
-                                .labelsHidden()
-                                .frame(width: 110)
-                            }
-                        }
-                    }
-
+            ScrollView {
+                VStack(alignment: .leading, spacing: 48) {
                     // Appearance section
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Appearance")
@@ -95,8 +41,8 @@ struct SettingsView: View {
 
                         HStack(spacing: 24) {
                             HStack(spacing: 8) {
-                                Image(systemName: "sun.max.fill")
-                                    .foregroundStyle(.orange)
+                                Image(systemName: "briefcase.fill")
+                                    .foregroundStyle(.secondary)
                                 Text("Start")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
@@ -105,8 +51,8 @@ struct SettingsView: View {
                             }
 
                             HStack(spacing: 8) {
-                                Image(systemName: "moon.fill")
-                                    .foregroundStyle(.indigo)
+                                Image(systemName: "house.fill")
+                                    .foregroundStyle(.secondary)
                                 Text("End")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
@@ -115,7 +61,41 @@ struct SettingsView: View {
                             }
                         }
 
-                        Text("The window the radial clock spans. It stretches automatically if a session starts earlier or runs later.")
+                        Text("Marked on the clock with the briefcase and house icons.")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                    }
+
+                    // Sleep section
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Sleep")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.bottom, 2)
+
+                        HStack(spacing: 24) {
+                            HStack(spacing: 8) {
+                                Image(systemName: "sun.max.fill")
+                                    .foregroundStyle(.orange)
+                                Text("Wake")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                DatePicker("", selection: wakeBinding, displayedComponents: .hourAndMinute)
+                                    .labelsHidden()
+                            }
+
+                            HStack(spacing: 8) {
+                                Image(systemName: "moon.fill")
+                                    .foregroundStyle(.indigo)
+                                Text("Sleep")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                DatePicker("", selection: sleepBinding, displayedComponents: .hourAndMinute)
+                                    .labelsHidden()
+                            }
+                        }
+
+                        Text("When you plan to wake and sleep — shown as the sun and moon on the clock.")
                             .font(.caption)
                             .foregroundStyle(.tertiary)
                     }
@@ -213,12 +193,14 @@ struct SettingsView: View {
 
                     // Lifetime stats section
                     StatsGrid(title: "Lifetime", stats: state.statsStore.lifetime, sessionTypeStore: state.sessionTypeStore, showGoals: false)
+                }
+                .frame(maxWidth: 460)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 40)
             }
-            .frame(maxWidth: 460)
-            .frame(maxWidth: .infinity, alignment: .center)
-            .padding(.horizontal, 24)
-            .padding(.vertical, 40)
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .alert("Reset Today's Stats", isPresented: $showResetTodayConfirm) {
             Button("Cancel", role: .cancel) {}
             Button("Reset", role: .destructive) {
@@ -254,6 +236,37 @@ struct SettingsView: View {
         }
     }
 
+    // MARK: - Header
+
+    private var settingsHeader: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("Settings")
+                    .font(.title3.weight(.semibold))
+
+                Spacer()
+
+                Button {
+                    state.currentScreen = state.activeSession != nil ? .active : .starting
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 28, height: 28)
+                        .background(isCloseHovered ? Color.secondary.opacity(0.1) : Color.clear)
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                }
+                .buttonStyle(.plain)
+                .onHover { isCloseHovered = $0 }
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 16)
+
+            Divider()
+        }
+        .background(.bar)
+    }
+
     // MARK: - Wake/sleep bindings
 
     private var workdayStartBinding: Binding<Date> {
@@ -262,6 +275,14 @@ struct SettingsView: View {
 
     private var workdayEndBinding: Binding<Date> {
         minutesBinding(get: { state.workdayEndMinutes }, set: { state.workdayEndMinutes = $0 })
+    }
+
+    private var wakeBinding: Binding<Date> {
+        minutesBinding(get: { state.wakeMinutes }, set: { state.wakeMinutes = $0 })
+    }
+
+    private var sleepBinding: Binding<Date> {
+        minutesBinding(get: { state.sleepMinutes }, set: { state.sleepMinutes = $0 })
     }
 
     /// Bridges an "minutes from midnight" Int to the `Date` a `DatePicker`

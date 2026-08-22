@@ -57,7 +57,7 @@ final class SitStandManagerTests: XCTestCase {
     }
 
     func testSitStandConfig() {
-        XCTAssertEqual(Constants.SitStand.sitDuration, 2400) // 40 * 60
-        XCTAssertEqual(Constants.SitStand.standDuration, 900) // 15 * 60
+        XCTAssertEqual(Constants.SitStand.sitDuration, 3000) // 50 * 60
+        XCTAssertEqual(Constants.SitStand.standDuration, 600) // 10 * 60
     }
 }
