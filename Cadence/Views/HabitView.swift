@@ -462,13 +462,14 @@ struct HabitDayList: View {
         .frame(width: cellWidth, height: cellWidth)
         .overlay(alignment: .top) {
             if connectedAbove {
-                // A hair taller than the gap so it overlaps into the cell:
-                // butting them exactly left a 1px seam wherever the cell's
-                // edge landed on a fractional pixel.
+                // Overlaps a point into the cells at *both* ends. Butting
+                // shapes exactly leaves a 1px seam wherever an edge lands on a
+                // fractional pixel; overlapping only the lower end (as this
+                // first did) just moved the seam to the top.
                 Rectangle()
                     .fill(color)
-                    .frame(width: cellWidth, height: gapAbove + 1)
-                    .offset(y: -gapAbove)
+                    .frame(width: cellWidth, height: gapAbove + 2)
+                    .offset(y: -gapAbove - 1)
             }
         }
         // Brightening (rather than a color swap) marks the hovered column on
