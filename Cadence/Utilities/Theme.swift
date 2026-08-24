@@ -47,6 +47,11 @@ enum Theme {
     // Accent (buttons, selection, habit fills)
     static let accent = Color(hex: 0xD9A03C)
 
+    // Summary status bands: on target / off target / well off target.
+    static let statusGood = Color(hex: 0x3DC24B)
+    static let statusWarn = Color(hex: 0xD0982F)
+    static let statusBad = Color(hex: 0xDB4747)
+
     // Session type palette (matches the block-colour reference)
     static let typeBlue = Color(hex: 0x3D5BC4)
     static let typeGold = Color(hex: 0xD0982F)
@@ -106,6 +111,30 @@ struct TypeIcon: View {
                 .font(.system(size: size * 0.9, weight: .semibold))
                 .frame(width: size, height: size)
         }
+    }
+}
+
+/// Bare icon button — the gear, the sheets' close X, the delete-row X. The
+/// icon sits alone until hovered, when a chip-colored square fades in behind
+/// it so the whole target reads as clickable.
+struct IconButton: View {
+    let symbol: String
+    var size: CGFloat = 17
+    /// The hover square's edge; also the button's hit target.
+    var box: CGFloat = 28
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            TypeIcon(symbol: symbol, size: size)
+                .foregroundStyle(isHovered ? Theme.textPrimary : Theme.textSecondary)
+                .frame(width: box, height: box)
+                .background(isHovered ? Theme.chip : .clear)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
     }
 }
 
@@ -193,6 +222,9 @@ struct SheetFooter: View {
     let primaryLabel: String
     var primaryEnabled: Bool = true
     var showArrow: Bool = false
+    /// The primary button's fill — session sheets pass the selected type's
+    /// color so the footer matches the chips above it.
+    var tint: Color = Theme.accent
     let onCancel: () -> Void
     let onPrimary: () -> Void
 
@@ -217,7 +249,7 @@ struct SheetFooter: View {
                 }
                 .foregroundStyle(Theme.onFill)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Theme.accent)
+                .background(tint)
                 .opacity(primaryEnabled ? 1 : 0.4)
             }
             .buttonStyle(.plain)

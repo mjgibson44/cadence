@@ -9,9 +9,10 @@ final class SnapshotRenderTests: XCTestCase {
 
     private let size = CGSize(width: 480, height: 940)
 
-    private func render<Content: View>(_ view: Content, name: String) {
+    private func render<Content: View>(_ view: Content, name: String, canvas: CGSize? = nil) {
+        let canvas = canvas ?? size
         let renderer = ImageRenderer(content: view
-            .frame(width: size.width, height: size.height)
+            .frame(width: canvas.width, height: canvas.height)
             .background(Theme.background)
             .environment(\.colorScheme, .dark)
         )
@@ -87,6 +88,42 @@ final class SnapshotRenderTests: XCTestCase {
         return AppState(statsStore: stats, habitStore: habits, sleepStore: sleep)
     }
 
+    /// The idle reminder standing in for the Day view's idle row, at a width
+    /// too narrow for its buttons to share the row and at one wide enough.
+    func testRenderIdleNudge() {
+        let state = seededState()
+        state.showIdleNudge()
+        render(RootView(state: state), name: "1b-day-idle-nudge")
+        render(RootView(state: state), name: "1c-day-idle-nudge-wide",
+               canvas: CGSize(width: 900, height: 720))
+    }
+
+    /// The active-session container, with its progress bar on the top row.
+    /// Goes through the persisted-session key (the only way in — AppState owns
+    /// `activeSession`), and puts back whatever was there afterwards.
+    func testRenderActiveSession() {
+        let key = "cadence.activeSession"
+        let defaults = UserDefaults.standard
+        let previous = defaults.data(forKey: key)
+        defer {
+            if let previous {
+                defaults.set(previous, forKey: key)
+            } else {
+                defaults.removeObject(forKey: key)
+            }
+        }
+        let start = Date().addingTimeInterval(-28 * 60)
+        let session = Session(typeId: "focus", mode: .focus, totalDuration: 45 * 60,
+                             startDate: start, targetEndDate: start.addingTimeInterval(45 * 60))
+        defaults.set(try! JSONEncoder().encode(session), forKey: key)
+
+        let state = seededState()
+        XCTAssertNotNil(state.activeSession)
+        render(RootView(state: state), name: "1d-day-active-session")
+        render(RootView(state: state), name: "1e-day-active-session-wide",
+               canvas: CGSize(width: 900, height: 720))
+    }
+
     func testRenderAllModes() {
         let state = seededState()
 
@@ -105,6 +142,11 @@ final class SnapshotRenderTests: XCTestCase {
         state.mode = .day
         state.activePanel = .newSession
         render(RootView(state: state), name: "5-new-session")
+
+        // The panel's chips and footer follow the selected type's color.
+        state.selectedTypeId = "break"
+        render(RootView(state: state), name: "5b-new-session-break")
+        state.selectedTypeId = "focus"
 
         state.activePanel = .settings
         render(RootView(state: state), name: "6-settings")

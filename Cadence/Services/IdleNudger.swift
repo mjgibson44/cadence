@@ -12,12 +12,6 @@ final class IdleNudger {
     private var timer: Timer?
     private var lastNudgeAt: Date?
     private(set) var lastSessionActivityAt: Date = Date()
-    private var suppressedUntil: Date? = {
-        if let ts = UserDefaults.standard.object(forKey: "cadence.idleSuppressedUntil") as? Double {
-            return Date(timeIntervalSince1970: ts)
-        }
-        return nil
-    }()
 
     private static let tickInterval: TimeInterval = 60
     private static let nudgeCooldown: TimeInterval = 10 * 60
@@ -49,21 +43,14 @@ final class IdleNudger {
         lastSessionActivityAt = Date()
     }
 
-    /// Silence nudges through midnight tonight (user ended their work day).
-    func suppressUntilTomorrow() {
-        let cal = Calendar.current
-        let tomorrow = cal.date(byAdding: .day, value: 1, to: Date()) ?? Date()
-        let startOfTomorrow = cal.startOfDay(for: tomorrow)
-        suppressedUntil = startOfTomorrow
-        UserDefaults.standard.set(startOfTomorrow.timeIntervalSince1970, forKey: "cadence.idleSuppressedUntil")
-    }
-
     private func tick() {
         guard let appState else { return }
+        // The timer keeps running while nudges are off so flipping the
+        // setting back on needs no restart.
+        guard appState.idleNudgesEnabled else { return }
         guard appState.activeSession == nil else { return }
 
         let now = Date()
-        if let until = suppressedUntil, now < until { return }
         guard Self.isWorkingHours(now: now) else { return }
         guard now.timeIntervalSince(lastSessionActivityAt) > Self.sessionFreeThreshold else { return }
         if let last = lastNudgeAt, now.timeIntervalSince(last) < Self.nudgeCooldown { return }
@@ -105,6 +92,5 @@ final class IdleNudger {
     func start() {}
     func stop() {}
     func noteSessionActivity() { lastSessionActivityAt = Date() }
-    func suppressUntilTomorrow() {}
 }
 #endif
