@@ -168,3 +168,57 @@ final class StoreMergeTests: XCTestCase {
         XCTAssertEqual(store.allDays.first { $0.date == dateKey }?.sessionLog.count, 1)
     }
 }
+
+/// The wire format is the thing most likely to silently destroy data, so it's
+/// pinned here: compact output, and old files still decoding correctly.
+final class MergeableEncodingTests: XCTestCase {
+
+    func testCompactRoundTrip() throws {
+        let record = Mergeable("hello", modified: Date(timeIntervalSince1970: 1_700_000_000))
+        let data = try JSONEncoder().encode(record)
+        let json = String(data: data, encoding: .utf8)!
+        XCTAssertTrue(json.contains("\"v\""), "value should use the short key")
+        XCTAssertTrue(json.contains("\"m\""), "modified should use the short key")
+        XCTAssertFalse(json.contains("isDeleted"), "a live record shouldn't store the flag")
+
+        let decoded = try JSONDecoder().decode(Mergeable<String>.self, from: data)
+        XCTAssertEqual(decoded, record)
+    }
+
+    func testTombstoneOmitsItsValue() throws {
+        let data = try JSONEncoder().encode(Mergeable<String>.tombstone())
+        let json = String(data: data, encoding: .utf8)!
+        XCTAssertFalse(json.contains("\"v\""), "a tombstone's value is meaningless")
+        XCTAssertTrue(json.contains("\"d\":true"))
+        XCTAssertTrue(try JSONDecoder().decode(Mergeable<String>.self, from: data).isDeleted)
+    }
+
+    /// Files written before the compact encoding must still load — and with
+    /// the right date, since the old format counted from 2001, not 1970.
+    func testLegacyFormatStillDecodes() throws {
+        let legacy = #"{"value":true,"modified":809301153.324407,"isDeleted":false}"#
+        let decoded = try JSONDecoder().decode(Mergeable<Bool>.self, from: Data(legacy.utf8))
+        XCTAssertEqual(decoded.value, true)
+        XCTAssertFalse(decoded.isDeleted)
+        XCTAssertEqual(decoded.modified,
+                       Date(timeIntervalSinceReferenceDate: 809301153.324407))
+        // Sanity: that's 2026, not 1995.
+        XCTAssertGreaterThan(Calendar.current.component(.year, from: decoded.modified), 2020)
+    }
+
+    func testLegacyTombstoneStillDecodes() throws {
+        let legacy = #"{"value":null,"modified":809301153.0,"isDeleted":true}"#
+        let decoded = try JSONDecoder().decode(Mergeable<Bool>.self, from: Data(legacy.utf8))
+        XCTAssertTrue(decoded.isDeleted)
+        XCTAssertNil(decoded.resolved)
+    }
+
+    /// The regression that rounding the timestamp introduced: two edits in the
+    /// same second must still order correctly.
+    func testSubSecondEditsStillOrder() throws {
+        let earlier = Mergeable("a", modified: Date(timeIntervalSince1970: 1_700_000_000.100))
+        let later = Mergeable("b", modified: Date(timeIntervalSince1970: 1_700_000_000.400))
+        let merged = Merge.maps(local: ["k": earlier], remote: ["k": later])
+        XCTAssertEqual(merged["k"]?.resolved, "b", "the newer edit must win within the same second")
+    }
+}

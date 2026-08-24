@@ -226,9 +226,19 @@ final class NoSyncTransport: SyncTransport {
 }
 
 extension SyncService {
-    /// Cloud-backed when iCloud is usable, inert otherwise.
+    /// True while running under XCTest. The test host shares the app's bundle
+    /// and iCloud identity, so a test that reaches the real transport uploads
+    /// its fixtures to the user's account — which is exactly how ~70 fake
+    /// habits once appeared on real devices. Never sync from tests.
+    static var isRunningTests: Bool {
+        NSClassFromString("XCTestCase") != nil
+            || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    }
+
+    /// Cloud-backed when iCloud is usable, inert otherwise (and always inert
+    /// under tests).
     static func makeDefault() -> SyncService {
-        SyncService(transport: CloudKeyValueTransport.isAvailable
+        SyncService(transport: CloudKeyValueTransport.isAvailable && !isRunningTests
             ? CloudKeyValueTransport()
             : NoSyncTransport())
     }
