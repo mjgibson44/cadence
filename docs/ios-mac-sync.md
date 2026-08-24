@@ -128,7 +128,7 @@ against `FakeTransport` (in-memory, no account or network):
   local edit, type switching.
 
 Whole suite: `xcodebuild -project Cadence.xcodeproj -scheme Cadence \
-  -configuration Debug -destination 'platform=macOS' test` (127 tests).
+  -configuration Debug -destination 'platform=macOS' test` (132 tests).
 
 iOS: `xcodebuild -project Cadence.xcodeproj -target CadenceiOS \
   -sdk iphonesimulator -configuration Debug build`.
@@ -150,15 +150,22 @@ pulls. If sync ever looks one-directional again, check those first.
    (15-minute slots across two windows) and already needs a tight-gap fallback
    on narrow widths — see `SleepLayout.metrics`. Expect this to need real work,
    possibly a phone-specific layout.
-2. **Watch the KVS 1MB ceiling.** Habits and sleep are negligible; the session
-   log grows daily (~36KB after a few months). `SyncService.isNearCapacity`
-   flags at 700KB and Settings shows a warning. The fix when it matters is
-   sharding the log by month or pruning old days — not a rewrite.
-3. **Blocked websites and Summary preferences still don't sync.** Session
+2. **Tombstones dominate `habits.json`** (1,873 of them, ~160 KB) after
+   cleaning up test pollution. They must outlive any offline gap or deleted
+   habits resurrect, so `Merge.compacted` keeps them 90 days; the file shrinks
+   to ~12 KB once they age out. Don't shorten that window casually.
+3. **Verify CloudKit end-to-end.** The transport compiles, signs and its
+   container registers, but the merge tests all run against `FakeTransport` —
+   nothing here proves records actually round-trip through Apple's service.
+   Settings → Sync now shows the active backend and the transport's last
+   report (`uploaded N record(s)`, `not signed into iCloud`, `offline`, …);
+   that's the fastest way to tell. Falling back is one line:
+   `SyncService.backend = .keyValue`.
+4. **Blocked websites and Summary preferences still don't sync.** Session
    types now do (2026-08-24). Blocked sites are Mac-only behaviour so syncing
    them is cosmetic; the Summary view toggles are arguably per-device UI state
    and were left local on purpose. Revisit if that feels wrong in use.
-4. **Habit reordering is a genuine conflict.** `sortOrder` integers merge badly
+5. **Habit reordering is a genuine conflict.** `sortOrder` integers merge badly
    if both devices reorder. Last-write-wins per habit is what happens today;
    fractional ordering would be the fix if it becomes annoying.
 

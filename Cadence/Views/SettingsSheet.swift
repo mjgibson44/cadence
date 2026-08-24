@@ -209,7 +209,7 @@ struct SettingsContent: View {
                 .padding(.bottom, 16)
 
             HStack {
-                Text(state.syncService.isCloudEnabled ? "iCloud" : "iCloud unavailable")
+                Text(state.syncService.backendName)
                     .font(.system(size: 18))
                     .foregroundStyle(Theme.textPrimary)
                 Spacer(minLength: 8)
@@ -217,6 +217,11 @@ struct SettingsContent: View {
                     .font(.system(size: 15))
                     .foregroundStyle(Theme.textSecondary)
                     .scalableTitle()
+            }
+            if let status = state.syncService.lastStatus {
+                Text(status)
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.textSecondary)
             }
             if state.syncService.isNearCapacity {
                 Text("Synced history is approaching iCloud's size limit.")

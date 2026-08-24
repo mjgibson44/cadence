@@ -76,6 +76,10 @@ final class SyncService {
 
     private(set) var lastSyncedAt: Date?
     private(set) var isNearCapacity = false
+    /// Human-readable backend name and the transport's last report, shown in
+    /// Settings so failures are visible instead of silent.
+    private(set) var backendName = "Local only"
+    private(set) var lastStatus: String?
 
     /// Called when another device starts, changes, or ends the live session.
     /// `nil` means "no session running there now".
@@ -97,6 +101,16 @@ final class SyncService {
 
     init(transport: SyncTransport) {
         self.transport = transport
+        switch transport {
+        case is NoSyncTransport: backendName = "Local only"
+        case is CloudKeyValueTransport: backendName = "iCloud (key-value)"
+        default: backendName = "iCloud (CloudKit)"
+        }
+        #if canImport(CloudKit)
+        (transport as? CloudKitTransport)?.onStatus = { [weak self] message in
+            self?.lastStatus = message
+        }
+        #endif
     }
 
     func attach(
@@ -235,12 +249,39 @@ extension SyncService {
             || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
     }
 
+    /// Which backend to sync through.
+    enum Backend: String {
+        /// iCloud key-value storage: simple, instant, capped at 1MB total.
+        case keyValue
+        /// CloudKit: no practical size limit, at the cost of a container,
+        /// asynchronous fetches and push subscriptions.
+        case cloudKit
+    }
+
+    private static let backendKey = "cadence.sync.backend"
+
+    /// Defaults to CloudKit, since the session log grows without bound and
+    /// would eventually hit the KVS ceiling. Override for a device you'd
+    /// rather keep on key-value storage.
+    static var backend: Backend {
+        get {
+            (UserDefaults.standard.string(forKey: backendKey)).flatMap(Backend.init) ?? .cloudKit
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: backendKey) }
+    }
+
     /// Cloud-backed when iCloud is usable, inert otherwise (and always inert
     /// under tests).
     static func makeDefault() -> SyncService {
-        SyncService(transport: CloudKeyValueTransport.isAvailable && !isRunningTests
-            ? CloudKeyValueTransport()
-            : NoSyncTransport())
+        guard CloudKeyValueTransport.isAvailable, !isRunningTests else {
+            return SyncService(transport: NoSyncTransport())
+        }
+        #if canImport(CloudKit)
+        if backend == .cloudKit {
+            return SyncService(transport: CloudKitTransport())
+        }
+        #endif
+        return SyncService(transport: CloudKeyValueTransport())
     }
 
     var isCloudEnabled: Bool { CloudKeyValueTransport.isAvailable }

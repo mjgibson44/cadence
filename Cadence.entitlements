@@ -4,9 +4,19 @@
 <dict>
     <key>com.apple.security.app-sandbox</key>
     <false/>
-    <!-- Key-value storage only. The team prefix makes this unique without a
-         CloudKit container, which KVS sync does not need. -->
+    <!-- Key-value storage: unique via the team prefix, no container needed. -->
     <key>com.apple.developer.ubiquity-kvstore-identifier</key>
     <string>$(TeamIdentifierPrefix)$(CFBundleIdentifier)</string>
+    <!-- CloudKit: for the session log, which outgrows the 1MB KVS cap. -->
+    <key>com.apple.developer.icloud-services</key>
+    <array>
+        <string>CloudKit</string>
+    </array>
+    <key>com.apple.developer.icloud-container-identifiers</key>
+    <array>
+        <string>iCloud.com.mjgibson44.cadence</string>
+    </array>
+    <key>aps-environment</key>
+    <string>development</string>
 </dict>
 </plist>
