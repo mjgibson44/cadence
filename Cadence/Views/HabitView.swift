@@ -9,12 +9,23 @@ enum HabitLayout {
     static let labelGap: CGFloat = 12
     static let dividerHeight: CGFloat = 28
 
-    /// Cell size: never larger than the Day grid's rendered cell (`maxCell`);
-    /// shrinks below that only when there are too many habits to fit.
+    /// Columns never shrink below this — past it the cells stop being
+    /// tappable and the streak numbers stop being readable. With many habits
+    /// the grid pans horizontally instead of squeezing.
+    static let minCellWidth: CGFloat = 22
+
+    /// Cell size: never larger than the Day grid's rendered cell (`maxCell`),
+    /// never smaller than `minCellWidth`.
     static func cellWidth(available: CGFloat, habitCount: Int, maxCell: CGFloat) -> CGFloat {
         let count = max(habitCount, 1)
         let fitWidth = (available - labelWidth - labelGap - CGFloat(count - 1) * colGap) / CGFloat(count)
-        return min(maxCell, max(8, fitWidth))
+        return min(maxCell, max(minCellWidth, fitWidth))
+    }
+
+    /// Width the habit columns need at this cell size.
+    static func columnsWidth(cellWidth: CGFloat, habitCount: Int) -> CGFloat {
+        let count = max(habitCount, 1)
+        return CGFloat(count) * cellWidth + CGFloat(count - 1) * colGap
     }
 }
 
@@ -23,6 +34,9 @@ enum HabitLayout {
 struct HabitGridRow<Label: View, Cell: View>: View {
     let habits: [Habit]
     let cellWidth: CGFloat
+    /// Shared horizontal pan. The label column is outside it, so dates stay
+    /// visible while the habit columns slide.
+    var columnOffset: CGFloat = 0
     @ViewBuilder let cell: (Habit) -> Cell
     @ViewBuilder let label: () -> Label
 
@@ -36,7 +50,9 @@ struct HabitGridRow<Label: View, Cell: View>: View {
                         .frame(width: cellWidth)
                 }
             }
-            Spacer(minLength: 0)
+            .offset(x: columnOffset)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .clipped()
         }
         .padding(.horizontal, 20)
     }
@@ -50,6 +66,9 @@ struct HabitView: View {
     @State private var hoveredHabitId: String?
     /// Non-nil while the entry list is expanded, holding the date it edits.
     @State private var entryDate: Date?
+    /// How far the habit columns are panned when they don't all fit.
+    @State private var columnOffset: CGFloat = 0
+    @State private var panStart: CGFloat = 0
 
     var body: some View {
         let habits = state.habitStore.enabledHabits
@@ -63,24 +82,27 @@ struct HabitView: View {
             // consistent row heights for a given window size.
             let dayCell = DayGridLayout.matchingCell(pageWidth: geo.size.width)
             let cellWidth = HabitLayout.cellWidth(available: geo.size.width - 40, habitCount: habits.count, maxCell: dayCell)
+            // How much the columns overflow the space left of the labels.
+            let visibleColumns = geo.size.width - 40 - HabitLayout.labelWidth - HabitLayout.labelGap
+            let overflow = max(0, HabitLayout.columnsWidth(cellWidth: cellWidth, habitCount: habits.count) - visibleColumns)
 
             VStack(alignment: .leading, spacing: 0) {
                 if habits.isEmpty {
                     emptyState
                 } else {
                     VStack(alignment: .leading, spacing: 0) {
-                        HabitHeaderRow(habits: habits, cellWidth: cellWidth, hoveredHabitId: hoveredHabitId)
+                        HabitHeaderRow(columnOffset: columnOffset, habits: habits, cellWidth: cellWidth, hoveredHabitId: hoveredHabitId)
                             .padding(.top, 24)
                             .padding(.bottom, 14)
                         Rectangle().fill(Theme.divider).frame(height: 1)
 
-                        HabitStreakRow(store: state.habitStore, habits: habits, cellWidth: cellWidth, hoveredHabitId: hoveredHabitId)
+                        HabitStreakRow(columnOffset: columnOffset, store: state.habitStore, habits: habits, cellWidth: cellWidth, hoveredHabitId: hoveredHabitId)
                             .padding(.top, 16)
                             .padding(.bottom, 24)
 
                         ScrollViewReader { proxy in
                             ScrollView {
-                                HabitDayList(store: state.habitStore, rows: scrollRows, habits: habits, cellWidth: cellWidth, hoveredHabitId: hoveredHabitId)
+                                HabitDayList(columnOffset: columnOffset, store: state.habitStore, rows: scrollRows, habits: habits, cellWidth: cellWidth, hoveredHabitId: hoveredHabitId)
                                     .padding(.bottom, 16)
                             }
                             .onAppear {
@@ -92,7 +114,7 @@ struct HabitView: View {
 
                         if let todayRow {
                             Rectangle().fill(Theme.divider).frame(height: 1)
-                            HabitDayList(store: state.habitStore, rows: [todayRow], habits: habits,
+                            HabitDayList(columnOffset: columnOffset, store: state.habitStore, rows: [todayRow], habits: habits,
                                          cellWidth: cellWidth, hoveredHabitId: hoveredHabitId, pinnedToday: true)
                                 .padding(.top, 16)
                                 .padding(.bottom, 14)
@@ -112,6 +134,22 @@ struct HabitView: View {
                         }
                     }
                     .frame(width: geo.size.width, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .gesture(
+                        overflow > 0
+                        ? DragGesture(minimumDistance: 8)
+                            .onChanged { value in
+                                columnOffset = min(0, max(-overflow, panStart + value.translation.width))
+                            }
+                            .onEnded { _ in panStart = columnOffset }
+                        : nil
+                    )
+                    .onChange(of: overflow) {
+                        // Fewer habits, or a wider window: don't leave the
+                        // grid scrolled past its new end.
+                        columnOffset = min(0, max(-overflow, columnOffset))
+                        panStart = columnOffset
+                    }
                     .onContinuousHover(coordinateSpace: .local) { phase in
                         switch phase {
                         case .active(let location):
@@ -136,7 +174,7 @@ struct HabitView: View {
         let start: CGFloat = 20 + HabitLayout.labelWidth + HabitLayout.labelGap
         let step = cellWidth + HabitLayout.colGap
         guard x >= start else { return nil }
-        let index = Int((x - start) / step)
+        let index = Int((x - start - columnOffset) / step)
         guard index >= 0, index < habits.count else { return nil }
         return habits[index].id
     }
@@ -161,6 +199,8 @@ struct HabitView: View {
                 date: entryDate,
                 onPickDate: { self.entryDate = $0 }
             )
+            // A long list may take the whole page; the grid above compresses.
+            .layoutPriority(1)
         } else {
             statusRow(habits: habits)
         }
@@ -209,15 +249,22 @@ struct HabitEntryList: View {
                 Spacer(minLength: 8)
             }
 
-            LazyVGrid(
-                columns: [GridItem(.flexible(), spacing: 28), GridItem(.flexible())],
-                alignment: .leading,
-                spacing: 10
-            ) {
-                ForEach(state.habitStore.enabledHabits) { habit in
-                    habitRow(habit)
+            // Scrolls rather than growing without bound: with a long habit
+            // list this container would otherwise push the grid off-screen.
+            ScrollView {
+                LazyVGrid(
+                    columns: [GridItem(.flexible(), spacing: 28), GridItem(.flexible())],
+                    alignment: .leading,
+                    spacing: 10
+                ) {
+                    ForEach(state.habitStore.enabledHabits) { habit in
+                        habitRow(habit)
+                    }
                 }
+                .padding(.bottom, 4)
             }
+            // Takes what it needs, up to the room it's given.
+            .frame(maxHeight: .infinity)
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 20)
@@ -272,6 +319,8 @@ struct HabitEntryList: View {
 
 /// Rotated habit names with their icons.
 struct HabitHeaderRow: View {
+    /// Shared horizontal pan; see HabitGridRow.
+    var columnOffset: CGFloat = 0
     let habits: [Habit]
     let cellWidth: CGFloat
     var hoveredHabitId: String?
@@ -279,7 +328,7 @@ struct HabitHeaderRow: View {
     private let nameHeight: CGFloat = 100
 
     var body: some View {
-        HabitGridRow(habits: habits, cellWidth: cellWidth) { habit in
+        HabitGridRow(habits: habits, cellWidth: cellWidth, columnOffset: columnOffset) { habit in
             VStack(spacing: 10) {
                 Text(habit.name)
                     .font(.system(size: 15, weight: .semibold))
@@ -304,13 +353,15 @@ struct HabitHeaderRow: View {
 
 /// Current streak count per habit.
 struct HabitStreakRow: View {
+    /// Shared horizontal pan; see HabitGridRow.
+    var columnOffset: CGFloat = 0
     let store: HabitStore
     let habits: [Habit]
     let cellWidth: CGFloat
     var hoveredHabitId: String?
 
     var body: some View {
-        HabitGridRow(habits: habits, cellWidth: cellWidth) { habit in
+        HabitGridRow(habits: habits, cellWidth: cellWidth, columnOffset: columnOffset) { habit in
             let streak = store.streak(for: habit.id)
             RoundedRectangle(cornerRadius: Theme.radius)
                 .fill(streak > 0 ? habit.color : Theme.cellEmpty)
@@ -333,6 +384,8 @@ struct HabitStreakRow: View {
 
 /// The day rows — kept ScrollView-free so snapshots can render it.
 struct HabitDayList: View {
+    /// Shared horizontal pan; see HabitGridRow.
+    var columnOffset: CGFloat = 0
     let store: HabitStore
     let rows: [DayRow]
     let habits: [Habit]
@@ -365,7 +418,7 @@ struct HabitDayList: View {
         let gapAbove = row.isFirstOfMonth
             ? HabitLayout.rowGap * 2 + HabitLayout.dividerHeight
             : HabitLayout.rowGap
-        return HabitGridRow(habits: habits, cellWidth: cellWidth) { habit in
+        return HabitGridRow(habits: habits, cellWidth: cellWidth, columnOffset: columnOffset) { habit in
             let completed = store.isCompleted(habit.id, on: row.key)
             let connectedAbove = completed && previous.map {
                 store.isCompleted(habit.id, on: $0.key)
