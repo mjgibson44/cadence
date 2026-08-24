@@ -73,7 +73,7 @@ final class AppState {
     let sitStandManager = SitStandManager()
     let calendarService = CalendarService()
     let statsStore: StatsStore
-    let sessionTypeStore = SessionTypeStore()
+    let sessionTypeStore: SessionTypeStore
     let websiteBlocker = WebsiteBlocker()
     let habitStore: HabitStore
     let sleepStore: SleepStore
@@ -105,13 +105,16 @@ final class AppState {
         statsStore: StatsStore = StatsStore(),
         habitStore: HabitStore = HabitStore(),
         sleepStore: SleepStore = SleepStore(),
+        sessionTypeStore: SessionTypeStore = SessionTypeStore(),
         syncService: SyncService? = nil
     ) {
         self.statsStore = statsStore
         self.habitStore = habitStore
         self.sleepStore = sleepStore
+        self.sessionTypeStore = sessionTypeStore
         self.syncService = syncService ?? SyncService.makeDefault()
-        self.syncService.attach(habitStore: habitStore, sleepStore: sleepStore, statsStore: statsStore)
+        self.syncService.attach(habitStore: habitStore, sleepStore: sleepStore,
+                                statsStore: statsStore, sessionTypeStore: sessionTypeStore)
         self.syncService.onRemoteLiveSession = { [weak self] session in
             self?.adoptRemoteSession(session)
         }

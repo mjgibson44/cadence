@@ -64,6 +64,9 @@ final class SyncService {
         static let habits = "cadence.sync.habits"
         static let sleep = "cadence.sync.sleep"
         static let sessions = "cadence.sync.sessions"
+        /// Session type definitions — synced because session records reference
+        /// them by id, so a type missing on one device renders as unknown.
+        static let sessionTypes = "cadence.sync.sessionTypes"
         /// The single in-flight session (or a tombstone when idle).
         static let liveSession = "cadence.sync.liveSession"
     }
@@ -85,6 +88,7 @@ final class SyncService {
     private weak var habitStore: HabitStore?
     private weak var sleepStore: SleepStore?
     private weak var statsStore: StatsStore?
+    private weak var sessionTypeStore: SessionTypeStore?
     /// Guards against the upload we just made bouncing back as a "change".
     private var isApplyingRemote = false
     /// Coalesces bursts of edits (dragging across sleep cells, ticking several
@@ -95,10 +99,16 @@ final class SyncService {
         self.transport = transport
     }
 
-    func attach(habitStore: HabitStore, sleepStore: SleepStore, statsStore: StatsStore) {
+    func attach(
+        habitStore: HabitStore,
+        sleepStore: SleepStore,
+        statsStore: StatsStore,
+        sessionTypeStore: SessionTypeStore? = nil
+    ) {
         self.habitStore = habitStore
         self.sleepStore = sleepStore
         self.statsStore = statsStore
+        self.sessionTypeStore = sessionTypeStore
         transport.onExternalChange = { [weak self] keys in
             self?.pullRemoteChanges(keys: keys)
         }
@@ -108,6 +118,7 @@ final class SyncService {
         habitStore.onChange = announce
         sleepStore.onChange = announce
         statsStore.onChange = announce
+        sessionTypeStore?.onChange = announce
     }
 
     /// Uploads shortly after an edit, collapsing rapid successive edits into a
@@ -125,7 +136,8 @@ final class SyncService {
     /// Merge anything waiting, then publish our union. Safe to call often —
     /// merges are idempotent.
     func sync() {
-        pullRemoteChanges(keys: [Key.habits, Key.sleep, Key.sessions, Key.liveSession])
+        pullRemoteChanges(keys: [Key.habits, Key.sleep, Key.sessions,
+                                 Key.sessionTypes, Key.liveSession])
         push()
     }
 
@@ -171,6 +183,10 @@ final class SyncService {
             transport.set(data, forKey: Key.sessions)
             total += data.count
         }
+        if let data = sessionTypeStore?.syncPayload() {
+            transport.set(data, forKey: Key.sessionTypes)
+            total += data.count
+        }
         transport.synchronize()
         isNearCapacity = total > Self.capacityWarningBytes
         lastSyncedAt = Date()
@@ -189,6 +205,9 @@ final class SyncService {
         }
         if keys.contains(Key.sessions), let data = transport.data(forKey: Key.sessions) {
             statsStore?.merge(remoteData: data)
+        }
+        if keys.contains(Key.sessionTypes), let data = transport.data(forKey: Key.sessionTypes) {
+            sessionTypeStore?.merge(remoteData: data)
         }
         if keys.contains(Key.liveSession) {
             pullLiveSession()

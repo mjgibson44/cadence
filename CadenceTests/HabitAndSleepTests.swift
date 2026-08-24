@@ -353,7 +353,8 @@ final class SessionPersistenceTests: XCTestCase {
     private func makeState() -> AppState {
         AppState(statsStore: StatsStore(persisted: false),
                  habitStore: HabitStore(persisted: false),
-                 sleepStore: SleepStore(persisted: false))
+                 sleepStore: SleepStore(persisted: false),
+                 sessionTypeStore: SessionTypeStore(persisted: false))
     }
 
     private func persist(_ session: Session) {

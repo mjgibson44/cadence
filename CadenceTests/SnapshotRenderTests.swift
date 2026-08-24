@@ -85,7 +85,8 @@ final class SnapshotRenderTests: XCTestCase {
             ))
         }
 
-        return AppState(statsStore: stats, habitStore: habits, sleepStore: sleep)
+        return AppState(statsStore: stats, habitStore: habits, sleepStore: sleep,
+                        sessionTypeStore: SessionTypeStore(persisted: false))
     }
 
     /// The idle reminder standing in for the Day view's idle row, at a width

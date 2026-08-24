@@ -66,7 +66,8 @@ records because the data is tiny (~45KB), already shaped as mergeable maps, and
 KVS pushes between devices within seconds with no schema or change tokens. The
 protocol boundary means CloudKit could replace it without touching merge logic.
 
-Keys: `cadence.sync.habits`, `.sleep`, `.sessions`, `.liveSession`.
+Keys: `cadence.sync.habits`, `.sleep`, `.sessions`, `.sessionTypes`,
+`.liveSession`.
 
 The stores do the hard part. Every record carries a `modified` timestamp and
 supports tombstones (`Cadence/Models/Mergeable.swift`), so the sync flow is just
@@ -81,10 +82,22 @@ A device adopting a remote change clears or replaces its session *silently*
 appear twice under two different UUIDs, and the union-merge can't tell those
 are duplicates. Test: `testAdoptingAnEndDoesNotDoubleLogTheSession`.
 
-**2. Unticking must beat a stale tick.**
+**2. Stock defaults are backdated.** `SessionTypeStore` seeds its defaults
+(and migrates the legacy v1 array) with `modified: .distantPast`-ish stamps, so
+a fresh install's untouched copy of `focus` never overwrites the customised
+copy on your other device. Test: `testFreshInstallAdoptsAnotherDevicesCustomisations`.
+
+**3. Unticking must beat a stale tick.**
 Habit completions are stored per `(date, habitID)` with timestamps, not as a
 set of "completed" IDs — otherwise a stale device re-adds something you
 unticked. Test: `testUntickPropagatesRatherThanBeingResurrected`.
+
+### Tests share the app's UserDefaults domain
+
+`TEST_HOST` is Cadence.app, so `UserDefaults.standard` inside tests **is** the
+real app's domain. Every store therefore takes `persisted: false`, including
+`SessionTypeStore` — a test that constructs a persisting store will overwrite
+your actual data. Prefer injecting in-memory stores into `AppState`.
 
 ### Crash to avoid re-introducing
 
@@ -98,7 +111,7 @@ Don't remove that guard.
 
 ## Testing
 
-`CadenceTests/SyncServiceTests.swift` has 17 tests across three classes, run
+`CadenceTests/SyncServiceTests.swift` has 22 tests across four classes, run
 against `FakeTransport` (in-memory, no account or network):
 
 - `SyncServiceTests` — 8 tests: habit created on one device arriving on the
@@ -106,13 +119,16 @@ against `FakeTransport` (in-memory, no account or network):
   unioning rather than overwriting, repeated sync converging, local edit
   surviving its own iCloud echo.
 - `LocalEditPublishingTests` — 3 tests: edits actually reaching the transport.
+- `SessionTypeSyncTests` — 5 tests: renames and new types propagating,
+  deletions staying deleted, a fresh install adopting customisations, and the
+  legacy v1 array migrating.
 - `LiveSessionSyncTests` — 6 tests: session start propagating with identical
   end time, ending on one device clearing the other, no double-logging,
   extending moving the other's end time, stale record not rolling back a newer
   local edit, type switching.
 
 Whole suite: `xcodebuild -project Cadence.xcodeproj -scheme Cadence \
-  -configuration Debug -destination 'platform=macOS' test` (122 tests).
+  -configuration Debug -destination 'platform=macOS' test` (127 tests).
 
 iOS: `xcodebuild -project Cadence.xcodeproj -target CadenceiOS \
   -sdk iphonesimulator -configuration Debug build`.
@@ -138,11 +154,10 @@ pulls. If sync ever looks one-directional again, check those first.
    log grows daily (~36KB after a few months). `SyncService.isNearCapacity`
    flags at 700KB and Settings shows a warning. The fix when it matters is
    sharding the log by month or pruning old days — not a rewrite.
-3. **Decide about `sessionTypeStore` and Settings.** Session types, blocked
-   websites and Summary preferences are **not** synced yet; only habits, sleep,
-   sessions and the live session are. Types are referenced by ID from synced
-   session records, so a type existing on one device but not the other renders
-   as an unknown type. Worth doing before real two-device use.
+3. **Blocked websites and Summary preferences still don't sync.** Session
+   types now do (2026-08-24). Blocked sites are Mac-only behaviour so syncing
+   them is cosmetic; the Summary view toggles are arguably per-device UI state
+   and were left local on purpose. Revisit if that feels wrong in use.
 4. **Habit reordering is a genuine conflict.** `sortOrder` integers merge badly
    if both devices reorder. Last-write-wins per habit is what happens today;
    fractional ordering would be the fix if it becomes annoying.

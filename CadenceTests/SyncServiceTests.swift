@@ -190,6 +190,7 @@ final class LiveSessionSyncTests: XCTestCase {
             state = AppState(statsStore: StatsStore(persisted: false),
                              habitStore: HabitStore(persisted: false),
                              sleepStore: SleepStore(persisted: false),
+                             sessionTypeStore: SessionTypeStore(persisted: false),
                              syncService: sync)
         }
     }
@@ -358,5 +359,82 @@ final class LocalEditPublishingTests: XCTestCase {
         sleep.setEntry(SleepEntry(dateKey: DayRows.key(for: Date()),
                                   bedMinutes: -120, wakeMinutes: 400))
         XCTAssertGreaterThanOrEqual(announced, 2, "edits must notify sync")
+    }
+}
+
+/// Session types sync because session records reference them by id — a type
+/// missing on one device would render its history as an unknown type.
+@MainActor
+final class SessionTypeSyncTests: XCTestCase {
+
+    private let key = "cadence.sessionTypes.v2"
+
+    func testRenamedTypeReachesTheOtherDevice() {
+        let macStore = SessionTypeStore(persisted: false)
+        var focus = macStore.config(for: "focus")!
+        focus.name = "Deep Work"
+        macStore.update(focus)
+
+        let payload = macStore.syncPayload()!
+        let phoneStore = SessionTypeStore(persisted: false)
+        phoneStore.merge(remoteData: payload)
+
+        XCTAssertEqual(phoneStore.config(for: "focus")?.name, "Deep Work")
+    }
+
+    func testCustomTypeAddedOnOneDeviceAppearsOnTheOther() {
+        let macStore = SessionTypeStore(persisted: false)
+        macStore.addType()
+        let newID = macStore.types.first { $0.name == "New Type" }!.id
+
+        let phoneStore = SessionTypeStore(persisted: false)
+        phoneStore.merge(remoteData: macStore.syncPayload()!)
+
+        XCTAssertNotNil(phoneStore.config(for: newID))
+    }
+
+    func testDeletedTypeStaysDeletedAfterMerge() {
+        // The tombstone case: the phone still has the type, and its stock copy
+        // must not resurrect it on the Mac.
+        let macStore = SessionTypeStore(persisted: false)
+        let phoneStore = SessionTypeStore(persisted: false)
+        macStore.delete(id: "media")
+        XCTAssertNil(macStore.config(for: "media"))
+
+        macStore.merge(remoteData: phoneStore.syncPayload()!)
+        XCTAssertNil(macStore.config(for: "media"), "a stale device must not resurrect a deleted type")
+    }
+
+    func testFreshInstallAdoptsAnotherDevicesCustomisations() {
+        // Stock defaults are backdated, so a customised type wins over a fresh
+        // install's untouched copy of the same id.
+        let macStore = SessionTypeStore(persisted: false)
+        var focus = macStore.config(for: "focus")!
+        focus.name = "Deep Work"
+        macStore.update(focus)
+        let payload = macStore.syncPayload()!
+
+        let freshPhone = SessionTypeStore(persisted: false)   // seeded with stock defaults
+        freshPhone.merge(remoteData: payload)
+
+        XCTAssertEqual(freshPhone.config(for: "focus")?.name, "Deep Work")
+    }
+
+    func testLegacyArrayFormatMigrates() {
+        // v1 stored a bare array; those installs must keep their types. Uses
+        // the real domain, so it saves and restores what was there.
+        let saved = UserDefaults.standard.data(forKey: key)
+        defer {
+            if let saved { UserDefaults.standard.set(saved, forKey: key) }
+            else { UserDefaults.standard.removeObject(forKey: key) }
+        }
+        var custom = SessionTypeConfig.defaultTypes
+        custom[0].name = "My Focus"
+        UserDefaults.standard.set(try! JSONEncoder().encode(custom), forKey: key)
+
+        let store = SessionTypeStore()
+        XCTAssertEqual(store.config(for: "focus")?.name, "My Focus")
+        XCTAssertEqual(store.types.count, custom.count)
+        XCTAssertNotNil(store.syncPayload(), "migrated store must be syncable")
     }
 }

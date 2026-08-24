@@ -2,9 +2,32 @@ import Foundation
 
 @Observable
 final class SessionTypeStore {
+
+    /// Fired after any local edit so sync can publish it. Set by SyncService.
+    var onChange: (() -> Void)?
+
+    /// Derived view over `records`, rebuilt on every change. Assigning it
+    /// stamps each changed type, so existing call sites keep working.
     var types: [SessionTypeConfig] = [] {
-        didSet { save() }
+        didSet {
+            guard !isRebuilding else { return }
+            for type in types where records[type.id]?.resolved != type {
+                records[type.id] = Mergeable(type)
+            }
+            for id in records.keys where !types.contains(where: { $0.id == id }) {
+                if records[id]?.resolved != nil { records[id] = .tombstone() }
+            }
+            save()
+        }
     }
+
+    /// The mergeable source of truth: one timestamped record per type.
+    private var records: MergeableMap<SessionTypeConfig> = [:]
+    private var isRebuilding = false
+
+    /// False in unit tests so they never touch the real on-disk data — the
+    /// test host shares the app's UserDefaults domain.
+    private let persisted: Bool
 
     /// New key for the four-mode redesign: everyone starts from the new
     /// Focus/Meeting/Break/Move/Needs/Media set.
@@ -12,8 +35,13 @@ final class SessionTypeStore {
 
     private static let newTypeColorCycle: [NamedColor] = [.teal, .pink, .indigo, .mint, .cyan, .brown]
 
-    init() {
-        load()
+    init(persisted: Bool = true) {
+        self.persisted = persisted
+        if persisted {
+            load()
+        } else {
+            seedDefaults()
+        }
     }
 
     // MARK: - Lookup
@@ -67,18 +95,74 @@ final class SessionTypeStore {
 
     // MARK: - Persistence
 
+    /// On-disk shape: one timestamped record per type so two devices merge per
+    /// type rather than one clobbering the other's whole list.
+    private struct Snapshot: Codable {
+        var version: Int = 2
+        var types: MergeableMap<SessionTypeConfig> = [:]
+    }
+
+    private func rebuild() {
+        isRebuilding = true
+        types = records.values.compactMap(\.resolved).sorted { $0.sortOrder < $1.sortOrder }
+        isRebuilding = false
+    }
+
     private func save() {
-        guard let data = try? JSONEncoder().encode(types) else { return }
+        defer { onChange?() }
+        guard persisted else { return }
+        let cutoff = Calendar.current.date(byAdding: .day, value: -90, to: Date()) ?? Date.distantPast
+        records = Merge.compacted(records, olderThan: cutoff)
+        guard let data = try? JSONEncoder().encode(Snapshot(types: records)) else { return }
         UserDefaults.standard.set(data, forKey: Self.key)
     }
 
     private func load() {
-        if let data = UserDefaults.standard.data(forKey: Self.key),
-           let decoded = try? JSONDecoder().decode([SessionTypeConfig].self, from: data),
-           !decoded.isEmpty {
-            types = decoded
-        } else {
-            types = SessionTypeConfig.defaultTypes
+        guard let data = UserDefaults.standard.data(forKey: Self.key) else {
+            seedDefaults()
+            return
         }
+        if let snapshot = try? JSONDecoder().decode(Snapshot.self, from: data),
+           snapshot.version >= 2, !snapshot.types.isEmpty {
+            records = snapshot.types
+            rebuild()
+            return
+        }
+        // Legacy v1: a bare array. Backdate the records so a device that has
+        // already edited a type elsewhere wins the merge.
+        if let legacy = try? JSONDecoder().decode([SessionTypeConfig].self, from: data),
+           !legacy.isEmpty {
+            let backdated = Date(timeIntervalSince1970: 0)
+            for type in legacy {
+                records[type.id] = Mergeable(type, modified: backdated)
+            }
+            rebuild()
+            save()
+            return
+        }
+        seedDefaults()
+    }
+
+    private func seedDefaults() {
+        // Defaults are backdated too: if another device has already customised
+        // these ids, its edits must win over a fresh install's stock copy.
+        let backdated = Date(timeIntervalSince1970: 0)
+        for type in SessionTypeConfig.defaultTypes {
+            records[type.id] = Mergeable(type, modified: backdated)
+        }
+        rebuild()
+    }
+
+    /// This device's records, for upload.
+    func syncPayload() -> Data? {
+        try? JSONEncoder().encode(Snapshot(types: records))
+    }
+
+    /// Merges another device's types in (last-write-wins per type).
+    func merge(remoteData: Data) {
+        guard let remote = try? JSONDecoder().decode(Snapshot.self, from: remoteData) else { return }
+        records = Merge.maps(local: records, remote: remote.types)
+        rebuild()
+        save()
     }
 }
