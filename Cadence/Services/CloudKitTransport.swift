@@ -18,11 +18,20 @@ final class CloudKitTransport: SyncTransport {
     var onExternalChange: (([String]) -> Void)?
     var trackedKeys: [String] = []
     /// Surfaced in Settings so a silent CloudKit failure is visible rather
-    /// than looking like "sync just doesn't work".
-    var onStatus: ((String) -> Void)?
+    /// than looking like "sync just doesn't work". `isError` is kept separate
+    /// because an upload succeeding right after a fetch failed would otherwise
+    /// overwrite the failure and make it look fine.
+    var onStatus: ((_ message: String, _ isError: Bool) -> Void)?
 
     private let database: CKDatabase
-    private let zoneID = CKRecordZone.ID(zoneName: "CadenceSync", ownerName: CKCurrentUserDefaultName)
+    /// The **default** zone, not a custom one. A custom zone has to be created
+    /// before it can be read, and fetching from one that the server doesn't
+    /// consider ready fails as `serverRejectedRequest` wrapping
+    /// `CKInternalErrorDomain 2000` — which is what the second device hit. The
+    /// default zone always exists. The cost is no zone subscription, so pushes
+    /// don't wake the app; sync still runs on launch, on foreground and after
+    /// local edits, which is frequent enough for this app.
+    private let zoneID = CKRecordZone.default().zoneID
     /// Last known blob per key, so `data(forKey:)` stays synchronous like the
     /// protocol requires. CloudKit itself is asynchronous.
     private var cache: [String: Data] = [:]
@@ -50,50 +59,37 @@ final class CloudKitTransport: SyncTransport {
         Task { await flush() }
     }
 
-    private func report(_ message: String) {
-        Task { @MainActor in self.onStatus?(message) }
+    private func report(_ message: String, isError: Bool = false) {
+        Task { @MainActor in self.onStatus?(message, isError) }
     }
 
     /// CKError codes say more than their localized text, which is usually
-    /// just "the operation couldn't be completed".
+    /// just "the operation couldn't be completed". CloudKit also attaches a
+    /// server-side reason for rejections — that string is the only thing that
+    /// actually explains a `serverRejectedRequest`, so it's included verbatim.
     static func describe(_ error: Error) -> String {
         guard let ck = error as? CKError else { return error.localizedDescription }
+        let detail = (ck.errorUserInfo["ServerErrorDescription"] as? String)
+            ?? (ck.errorUserInfo[NSUnderlyingErrorKey] as? NSError)?.localizedDescription
+        let suffix = detail.map { " — \($0)" } ?? ""
         switch ck.code {
         case .notAuthenticated: return "not signed into iCloud"
         case .networkUnavailable, .networkFailure: return "offline"
         case .quotaExceeded: return "iCloud storage full"
         case .permissionFailure: return "permission denied"
         case .unknownItem: return "no data yet"
-        case .serverRejectedRequest: return "server rejected the request"
+        case .serverRejectedRequest: return "server rejected the request\(suffix)"
         case .badContainer: return "container not available"
         case .missingEntitlement: return "missing iCloud entitlement"
         case .zoneNotFound, .userDeletedZone: return "zone missing"
-        default: return "CKError \(ck.code.rawValue)"
+        default: return "CKError \(ck.code.rawValue)\(suffix)"
         }
     }
 
     // MARK: - CloudKit
 
     private func prepareZone() async {
-        do {
-            _ = try await database.modifyRecordZones(saving: [CKRecordZone(zoneID: zoneID)], deleting: [])
-            await subscribeToChanges()
-            await fetchAll()
-        } catch {
-            // Offline or not signed in: the app stays local-only and retries
-            // on the next synchronize().
-            report("zone setup failed: \(Self.describe(error))")
-        }
-    }
-
-    /// One silent push subscription for the zone, so the other device's writes
-    /// wake us instead of us polling.
-    private func subscribeToChanges() async {
-        let subscription = CKRecordZoneSubscription(zoneID: zoneID, subscriptionID: "cadence-zone")
-        let info = CKSubscription.NotificationInfo()
-        info.shouldSendContentAvailable = true
-        subscription.notificationInfo = info
-        _ = try? await database.modifySubscriptions(saving: [subscription], deleting: [])
+        await fetchAll()
     }
 
     /// Pulls every blob **by record id**.
@@ -132,7 +128,10 @@ final class CloudKitTransport: SyncTransport {
                 report("no data in iCloud yet")
             }
         } catch {
-            report("fetch: \(Self.describe(error))")
+            report("fetch: \(Self.describe(error))", isError: true)
+            // A fetch failure shouldn't strand local edits: uploads use a
+            // different path and may well still work.
+            await flush()
         }
     }
 
@@ -174,7 +173,7 @@ final class CloudKitTransport: SyncTransport {
         } catch {
             // Put them back so the next synchronize() retries.
             pendingKeys.formUnion(keys)
-            report("upload failed: \(Self.describe(error))")
+            report("upload failed: \(Self.describe(error))", isError: true)
         }
         for url in scratch { try? FileManager.default.removeItem(at: url) }
     }

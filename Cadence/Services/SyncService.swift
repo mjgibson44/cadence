@@ -85,6 +85,9 @@ final class SyncService {
     /// Settings so failures are visible instead of silent.
     private(set) var backendName = "Local only"
     private(set) var lastStatus: String?
+    /// Sticky: cleared only by a successful fetch, so a later upload success
+    /// can't disguise a read that's still broken.
+    private(set) var lastError: String?
 
     /// Called when another device starts, changes, or ends the live session.
     /// `nil` means "no session running there now".
@@ -103,6 +106,7 @@ final class SyncService {
     /// Coalesces bursts of edits (dragging across sleep cells, ticking several
     /// habits) into one upload.
     private var pendingPush: Timer?
+    private var cloudKitFailures = 0
 
     init(transport: SyncTransport) {
         self.transport = transport
@@ -112,8 +116,16 @@ final class SyncService {
         default: backendName = "iCloud (CloudKit)"
         }
         #if canImport(CloudKit)
-        (transport as? CloudKitTransport)?.onStatus = { [weak self] message in
-            self?.lastStatus = message
+        (transport as? CloudKitTransport)?.onStatus = { [weak self] message, isError in
+            guard let self else { return }
+            self.lastStatus = message
+            if isError {
+                self.lastError = message
+                self.noteCloudKitFailure()
+            } else if message.hasPrefix("fetched") || message.hasPrefix("no data") {
+                self.lastError = nil          // reading works again
+                self.cloudKitFailures = 0
+            }
         }
         #endif
     }
@@ -140,6 +152,17 @@ final class SyncService {
         sleepStore.onChange = announce
         statsStore.onChange = announce
         sessionTypeStore?.onChange = announce
+    }
+
+    /// Sync that can't read is worse than no sync — it looks fine on whichever
+    /// device you touched last while silently ignoring the other. After a few
+    /// consecutive CloudKit failures, fall back to key-value storage, which is
+    /// proven and (post-cleanup) has ample headroom. Takes effect next launch.
+    private func noteCloudKitFailure() {
+        cloudKitFailures += 1
+        guard cloudKitFailures >= 3, Self.backend == .cloudKit else { return }
+        Self.backend = .keyValue
+        lastError = (lastError ?? "") + " — falling back to key-value sync on next launch"
     }
 
     /// Uploads shortly after an edit, collapsing rapid successive edits into a

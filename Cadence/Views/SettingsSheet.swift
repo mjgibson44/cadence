@@ -223,6 +223,11 @@ struct SettingsContent: View {
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.textSecondary)
             }
+            if let error = state.syncService.lastError {
+                Text(error)
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.typeRed)
+            }
             if state.syncService.isNearCapacity {
                 Text("Synced history is approaching iCloud's size limit.")
                     .font(.system(size: 14))
