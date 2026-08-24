@@ -98,20 +98,21 @@ Don't remove that guard.
 
 ## Testing
 
-`CadenceTests/SyncServiceTests.swift` has 14 tests across two classes, run
+`CadenceTests/SyncServiceTests.swift` has 17 tests across three classes, run
 against `FakeTransport` (in-memory, no account or network):
 
 - `SyncServiceTests` — 8 tests: habit created on one device arriving on the
   other, tick propagation, the untick/tombstone case, sleep entries, sessions
   unioning rather than overwriting, repeated sync converging, local edit
   surviving its own iCloud echo.
+- `LocalEditPublishingTests` — 3 tests: edits actually reaching the transport.
 - `LiveSessionSyncTests` — 6 tests: session start propagating with identical
   end time, ending on one device clearing the other, no double-logging,
   extending moving the other's end time, stale record not rolling back a newer
   local edit, type switching.
 
 Whole suite: `xcodebuild -project Cadence.xcodeproj -scheme Cadence \
-  -configuration Debug -destination 'platform=macOS' test` (119 tests).
+  -configuration Debug -destination 'platform=macOS' test` (122 tests).
 
 iOS: `xcodebuild -project Cadence.xcodeproj -target CadenceiOS \
   -sdk iphonesimulator -configuration Debug build`.
@@ -120,24 +121,29 @@ iOS: `xcodebuild -project Cadence.xcodeproj -target CadenceiOS \
 
 ## Remaining work
 
-1. **Verify sync on two real devices.** The fake-transport tests prove the
-   orchestration; they can't prove iCloud propagation, latency, or what happens
-   when a device is offline for a day. This is the main open risk.
-2. **Sideload to the iPhone and assess the layout.** The grids are dense and
+Two-device sync was **verified working** on 2026-08-24 (Mac ↔ iPhone 17).
+Doing so surfaced one bug worth remembering: local edits were never published.
+`push()` only ran on launch and on ending a session, so a habit tick or sleep
+edit sat locally until the next cold start — while the *first* launch pushed
+everything, which made it look like sync worked. The stores now announce edits
+(`onChange`) and `SyncService.schedulePush` coalesces them; foregrounding also
+pulls. If sync ever looks one-directional again, check those first.
+
+1. **Assess the phone layout.** The grids are dense and
    were designed for a Mac window. Sleep in particular packs 32 columns
    (15-minute slots across two windows) and already needs a tight-gap fallback
    on narrow widths — see `SleepLayout.metrics`. Expect this to need real work,
    possibly a phone-specific layout.
-3. **Watch the KVS 1MB ceiling.** Habits and sleep are negligible; the session
+2. **Watch the KVS 1MB ceiling.** Habits and sleep are negligible; the session
    log grows daily (~36KB after a few months). `SyncService.isNearCapacity`
    flags at 700KB and Settings shows a warning. The fix when it matters is
    sharding the log by month or pruning old days — not a rewrite.
-4. **Decide about `sessionTypeStore` and Settings.** Session types, blocked
+3. **Decide about `sessionTypeStore` and Settings.** Session types, blocked
    websites and Summary preferences are **not** synced yet; only habits, sleep,
    sessions and the live session are. Types are referenced by ID from synced
    session records, so a type existing on one device but not the other renders
    as an unknown type. Worth doing before real two-device use.
-5. **Habit reordering is a genuine conflict.** `sortOrder` integers merge badly
+4. **Habit reordering is a genuine conflict.** `sortOrder` integers merge badly
    if both devices reorder. Last-write-wins per habit is what happens today;
    fractional ordering would be the fix if it becomes annoying.
 
