@@ -4,6 +4,9 @@ import Foundation
 /// (with a UserDefaults copy for resilience), mirroring StatsStore.
 @Observable
 final class HabitStore {
+
+    /// Fired after any local edit so sync can publish it. Set by SyncService.
+    var onChange: (() -> Void)?
     /// Derived views over `records`, rebuilt on every change.
     private(set) var habits: [Habit] = []
     /// dateKey (yyyy-MM-dd) → completed habit ids.
@@ -180,6 +183,7 @@ final class HabitStore {
     }
 
     private func save() {
+        defer { onChange?() }
         guard persisted else { return }
         // Tombstones only need to outlive any plausible offline gap.
         let cutoff = Calendar.current.date(byAdding: .day, value: -90, to: Date()) ?? Date.distantPast

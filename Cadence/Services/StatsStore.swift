@@ -2,6 +2,9 @@ import Foundation
 
 @Observable
 final class StatsStore {
+
+    /// Fired after any local edit so sync can publish it. Set by SyncService.
+    var onChange: (() -> Void)?
     private(set) var today: DailyStats
     private(set) var allDays: [DailyStats] = []
 
@@ -109,6 +112,7 @@ final class StatsStore {
 
     private func save() {
         updateTodayInAllDays()
+        defer { onChange?() }
         guard persisted else { return }
         guard let data = try? JSONEncoder().encode(allDays) else { return }
         // Save to both locations for resilience

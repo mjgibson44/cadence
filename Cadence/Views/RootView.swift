@@ -43,6 +43,7 @@ struct RootView: View {
         .onAppear { state.onAppear() }
         .onReceive(NotificationCenter.default.publisher(for: Constants.becameActiveNotification)) { _ in
             state.statsStore.ensureToday()
+            state.syncService.sync()
             state.calendarService.refreshNextEvent()
         }
     }

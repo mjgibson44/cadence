@@ -87,6 +87,9 @@ final class SyncService {
     private weak var statsStore: StatsStore?
     /// Guards against the upload we just made bouncing back as a "change".
     private var isApplyingRemote = false
+    /// Coalesces bursts of edits (dragging across sleep cells, ticking several
+    /// habits) into one upload.
+    private var pendingPush: Timer?
 
     init(transport: SyncTransport) {
         self.transport = transport
@@ -99,6 +102,24 @@ final class SyncService {
         transport.onExternalChange = { [weak self] keys in
             self?.pullRemoteChanges(keys: keys)
         }
+        // Any local edit publishes itself; without this, changes only ever
+        // reached the other device on next launch.
+        let announce: () -> Void = { [weak self] in self?.schedulePush() }
+        habitStore.onChange = announce
+        sleepStore.onChange = announce
+        statsStore.onChange = announce
+    }
+
+    /// Uploads shortly after an edit, collapsing rapid successive edits into a
+    /// single push.
+    func schedulePush(after delay: TimeInterval = 1.5) {
+        guard !isApplyingRemote else { return }
+        pendingPush?.invalidate()
+        let timer = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
+            self?.push()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        pendingPush = timer
     }
 
     /// Merge anything waiting, then publish our union. Safe to call often —

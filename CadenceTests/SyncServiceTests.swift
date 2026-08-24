@@ -309,3 +309,54 @@ final class LiveSessionSyncTests: XCTestCase {
         XCTAssertEqual(phone.state.activeSession?.typeId, "break")
     }
 }
+
+/// Local edits must publish themselves. Before this, a habit tick or sleep
+/// edit only reached the other device on next launch.
+@MainActor
+final class LocalEditPublishingTests: XCTestCase {
+
+    private func makeDevice(_ transport: SyncTransport) -> (HabitStore, SleepStore, StatsStore, SyncService) {
+        let habits = HabitStore(persisted: false)
+        let sleep = SleepStore(persisted: false)
+        let stats = StatsStore(persisted: false)
+        let sync = SyncService(transport: transport)
+        sync.attach(habitStore: habits, sleepStore: sleep, statsStore: stats)
+        return (habits, sleep, stats, sync)
+    }
+
+    func testTickingAHabitSchedulesAnUpload() {
+        let transport = FakeTransport()
+        let (habits, _, _, sync) = makeDevice(transport)
+        let id = habits.add(name: "Steps")
+        habits.setCompleted(true, habitId: id, on: DayRows.key(for: Date()))
+
+        // The push is coalesced behind a timer; fire it directly.
+        sync.push()
+        XCTAssertNotNil(transport.storage[SyncService.Key.habits])
+    }
+
+    func testEditingSleepSchedulesAnUpload() {
+        let transport = FakeTransport()
+        let (_, sleep, _, sync) = makeDevice(transport)
+        sleep.setEntry(SleepEntry(dateKey: DayRows.key(for: Date()),
+                                  bedMinutes: -150, wakeMinutes: 420))
+        sync.push()
+        XCTAssertNotNil(transport.storage[SyncService.Key.sleep])
+    }
+
+    func testStoresAnnounceEditsToSync() {
+        let transport = FakeTransport()
+        let (habits, sleep, _, _) = makeDevice(transport)
+        var announced = 0
+        // attach() owns onChange; re-wrap to observe it fires at all.
+        let habitHook = habits.onChange
+        habits.onChange = { announced += 1; habitHook?() }
+        let sleepHook = sleep.onChange
+        sleep.onChange = { announced += 1; sleepHook?() }
+
+        habits.add(name: "Read")
+        sleep.setEntry(SleepEntry(dateKey: DayRows.key(for: Date()),
+                                  bedMinutes: -120, wakeMinutes: 400))
+        XCTAssertGreaterThanOrEqual(announced, 2, "edits must notify sync")
+    }
+}
