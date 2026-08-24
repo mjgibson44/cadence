@@ -99,6 +99,35 @@ real app's domain. Every store therefore takes `persisted: false`, including
 `SessionTypeStore` — a test that constructs a persisting store will overwrite
 your actual data. Prefer injecting in-memory stores into `AppState`.
 
+### CloudKit pitfalls, all hit for real
+
+Five defects, in the order they bit. Each looked like "sync doesn't work":
+
+1. **`CKQuery` on an auto-created schema** → CKError 15. Auto-created record
+   types have no queryable index. Fetch by `CKRecord.ID` instead; the record
+   names *are* the sync keys.
+2. **Custom zone** → `serverRejectedRequest` wrapping `CKInternalErrorDomain
+   2000` on the second device. A custom zone must exist server-side before it
+   can be read. The default zone always does. Cost: no zone subscription, so
+   no background push — sync runs on launch, foreground and after edits.
+3. **`modifyRecords` result counting.** It returns one result per *attempted*
+   record, failures included, and `try? result.get()` discards the reason. So
+   four failed saves read as "uploaded 4 record(s)" for several rounds, while
+   the CloudKit Console showed no `SyncBlob` record type at all. Always inspect
+   per-record results.
+4. **Fetching before `trackedKeys` was set.** `CloudKitTransport` fetched once
+   from its initializer, before `attach()`, so it fetched nothing — and nothing
+   triggered another, because `sync()` only read the transport's cache. CloudKit
+   was upload-only. Hence `SyncTransport.refresh()`.
+5. **Uploading after a failed read.** A device that can't read is working from a
+   stale copy; publishing it overwrites the other device's newer data. That's
+   how 54 deleted habits came back on the phone. Failed read ⇒ don't push.
+
+The through-line: `FakeTransport` models the *interface* faithfully and none of
+the real behaviour — a cache needing refills, per-record failures, schema
+requirements. Tests against it cannot prove CloudKit works; only a second real
+device can.
+
 ### Don't query CloudKit for these records
 
 The first CloudKit build fetched with a `CKQuery`, which failed on the second
@@ -138,7 +167,7 @@ against `FakeTransport` (in-memory, no account or network):
   local edit, type switching.
 
 Whole suite: `xcodebuild -project Cadence.xcodeproj -scheme Cadence \
-  -configuration Debug -destination 'platform=macOS' test` (132 tests).
+  -configuration Debug -destination 'platform=macOS' test` (134 tests).
 
 iOS: `xcodebuild -project Cadence.xcodeproj -target CadenceiOS \
   -sdk iphonesimulator -configuration Debug build`.
@@ -164,11 +193,12 @@ pulls. If sync ever looks one-directional again, check those first.
    cleaning up test pollution. They must outlive any offline gap or deleted
    habits resurrect, so `Merge.compacted` keeps them 90 days; the file shrinks
    to ~12 KB once they age out. Don't shorten that window casually.
-3. **Confirm a full CloudKit round-trip.** Mac upload is verified
-   (`uploaded 4 record(s)`, 2026-08-24) and the fetch-by-id fix cleared the
-   phone's CKError 15, but a phone→Mac merge through CloudKit hasn't been
-   watched end to end. Settings → Sync shows the active backend and the
-   transport's last report. Falling back is one line:
+3. **Consider restoring background push.** Verified working end to end on
+   2026-08-24 (a Mac-side deletion propagated to the phone, 67 habits → 13).
+   Because the default zone has no zone subscription, changes land when you
+   next open the app rather than in the background. Options: a
+   `CKDatabaseSubscription` (works on the default zone) or a periodic refresh
+   while the app is open. Falling back is one line:
    `SyncService.backend = .keyValue`.
 4. **Blocked websites and Summary preferences still don't sync.** Session
    types now do (2026-08-24). Blocked sites are Mac-only behaviour so syncing

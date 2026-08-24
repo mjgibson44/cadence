@@ -143,9 +143,10 @@ final class CloudKitTransport: SyncTransport {
             }
         } catch {
             report("fetch: \(Self.describe(error))", isError: true)
-            // A fetch failure shouldn't strand local edits: uploads use a
-            // different path and may well still work.
-            await flush()
+            // Deliberately does *not* upload. A device that can't read is
+            // working from a stale copy, and publishing it overwrites the
+            // other device's newer data — which is exactly how 54 deleted
+            // habits came back. Edits stay queued until a read succeeds.
         }
     }
 
