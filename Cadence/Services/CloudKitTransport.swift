@@ -42,7 +42,8 @@ final class CloudKitTransport: SyncTransport {
 
     init(container: CKContainer = CKContainer(identifier: CloudKitTransport.containerID)) {
         database = container.privateCloudDatabase
-        Task { await prepareZone() }
+        // No fetch here: `trackedKeys` isn't populated until attach(), so an
+        // init-time fetch would silently do nothing. SyncService refreshes.
     }
 
     // MARK: - SyncTransport
@@ -57,6 +58,10 @@ final class CloudKitTransport: SyncTransport {
 
     func synchronize() {
         Task { await flush() }
+    }
+
+    func refresh() {
+        Task { await fetchAll() }
     }
 
     private func report(_ message: String, isError: Bool = false) {
@@ -87,10 +92,6 @@ final class CloudKitTransport: SyncTransport {
     }
 
     // MARK: - CloudKit
-
-    private func prepareZone() async {
-        await fetchAll()
-    }
 
     /// Pulls every blob **by record id**.
     ///

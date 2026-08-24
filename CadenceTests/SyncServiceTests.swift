@@ -12,6 +12,10 @@ final class FakeTransport: SyncTransport {
     func data(forKey key: String) -> Data? { storage[key] }
     func set(_ data: Data, forKey key: String) { storage[key] = data }
     func synchronize() { synchronizeCount += 1 }
+    /// Records that SyncService asked for a read — the CloudKit bug was that
+    /// nothing ever did.
+    var refreshCount = 0
+    func refresh() { refreshCount += 1 }
 
     /// Simulates the other device having pushed, then iCloud notifying us.
     func deliver(_ storage: [String: Data]) {
@@ -37,6 +41,24 @@ final class SyncServiceTests: XCTestCase {
             sync = SyncService(transport: transport)
             sync.attach(habitStore: habits, sleepStore: sleep, statsStore: stats)
         }
+    }
+
+    func testSyncAsksTheTransportToRead() {
+        let transport = FakeTransport()
+        let device = Device(transport: transport)
+        let before = transport.refreshCount
+        device.sync.sync()
+        XCTAssertGreaterThan(transport.refreshCount, before,
+                             "sync must ask the transport to fetch, not just read its cache")
+    }
+
+    func testAttachPrimesTrackedKeysBeforeReading() {
+        // CloudKit fetches by record id, so an empty key list means it fetches
+        // nothing — which is exactly how it ended up upload-only.
+        let transport = FakeTransport()
+        _ = Device(transport: transport)
+        XCTAssertFalse(transport.trackedKeys.isEmpty)
+        XCTAssertTrue(transport.trackedKeys.contains(SyncService.Key.habits))
     }
 
     func testPushUploadsAllThreeStores() {

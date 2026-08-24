@@ -9,6 +9,10 @@ protocol SyncTransport: AnyObject {
     func set(_ data: Data, forKey key: String)
     /// Nudges the backing store to exchange with the server.
     func synchronize()
+    /// Asks the transport to go and read the server *now*. KVS keeps its cache
+    /// live for free; CloudKit has to fetch, and without this it would only
+    /// ever upload — `data(forKey:)` reads a cache nothing refills.
+    func refresh()
     /// Called when another device's changes arrive.
     var onExternalChange: (([String]) -> Void)? { get set }
     /// Every key this app syncs. CloudKit fetches these by record id rather
@@ -56,6 +60,7 @@ final class CloudKeyValueTransport: SyncTransport {
     func data(forKey key: String) -> Data? { store.data(forKey: key) }
     func set(_ data: Data, forKey key: String) { store.set(data, forKey: key) }
     func synchronize() { store.synchronize() }
+    func refresh() { store.synchronize() }
 }
 
 /// Keeps the three history stores in step across devices.
@@ -145,6 +150,8 @@ final class SyncService {
         transport.onExternalChange = { [weak self] keys in
             self?.pullRemoteChanges(keys: keys)
         }
+        // Only now is the transport able to fetch anything.
+        transport.refresh()
         // Any local edit publishes itself; without this, changes only ever
         // reached the other device on next launch.
         let announce: () -> Void = { [weak self] in self?.schedulePush() }
@@ -180,6 +187,9 @@ final class SyncService {
     /// Merge anything waiting, then publish our union. Safe to call often —
     /// merges are idempotent.
     func sync() {
+        // Ask the server for anything new; the merge runs from the transport's
+        // completion callback, since a fetch can't be synchronous.
+        transport.refresh()
         pullRemoteChanges(keys: [Key.habits, Key.sleep, Key.sessions,
                                  Key.sessionTypes, Key.liveSession])
         push()
@@ -268,6 +278,7 @@ final class NoSyncTransport: SyncTransport {
     func data(forKey key: String) -> Data? { nil }
     func set(_ data: Data, forKey key: String) {}
     func synchronize() {}
+    func refresh() {}
 }
 
 extension SyncService {
