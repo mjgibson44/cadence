@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Cadence
 
@@ -417,5 +418,40 @@ final class SessionPersistenceTests: XCTestCase {
         let state = makeState()
         XCTAssertEqual(state.activeSession?.startDate.timeIntervalSince1970 ?? 0,
                        start.timeIntervalSince1970, accuracy: 0.5)
+    }
+}
+
+/// The Summary columns' status bands and the sleep column's 5-10h scale.
+@MainActor
+final class SummaryColumnTests: XCTestCase {
+
+    func testSleepColorBands() {
+        XCTAssertEqual(SleepDurationBar.color(forHours: 8), Theme.statusGood)
+        XCTAssertEqual(SleepDurationBar.color(forHours: 8.5), Theme.statusGood)
+        XCTAssertEqual(SleepDurationBar.color(forHours: 9), Theme.statusGood)
+        XCTAssertEqual(SleepDurationBar.color(forHours: 9.5), Theme.statusWarn)
+        XCTAssertEqual(SleepDurationBar.color(forHours: 10), Theme.statusWarn)
+        XCTAssertEqual(SleepDurationBar.color(forHours: 7), Theme.statusWarn)
+        XCTAssertEqual(SleepDurationBar.color(forHours: 6.5), Theme.statusWarn)
+        XCTAssertEqual(SleepDurationBar.color(forHours: 10.5), Theme.statusBad)
+        XCTAssertEqual(SleepDurationBar.color(forHours: 6.25), Theme.statusBad)
+    }
+
+    func testSleepScaleRunsFromFiveToTenHours() {
+        XCTAssertEqual(SleepDurationBar.fillFraction(hours: 5), 0, accuracy: 0.001)
+        XCTAssertEqual(SleepDurationBar.fillFraction(hours: 7.5), 0.5, accuracy: 0.001)
+        XCTAssertEqual(SleepDurationBar.fillFraction(hours: 10), 1, accuracy: 0.001)
+        // Off the ends of the scale, the bar clamps rather than overflowing.
+        XCTAssertEqual(SleepDurationBar.fillFraction(hours: 3), 0, accuracy: 0.001)
+        XCTAssertEqual(SleepDurationBar.fillFraction(hours: 13), 1, accuracy: 0.001)
+    }
+
+    func testHabitColorBands() {
+        XCTAssertEqual(HabitProgressBar.color(done: 3, total: 3), Theme.statusGood)
+        XCTAssertEqual(HabitProgressBar.color(done: 2, total: 3), Theme.statusWarn)
+        XCTAssertEqual(HabitProgressBar.color(done: 4, total: 6), Theme.statusWarn)
+        XCTAssertEqual(HabitProgressBar.color(done: 1, total: 3), Theme.statusBad)
+        XCTAssertEqual(HabitProgressBar.color(done: 3, total: 6), Theme.statusBad)
+        XCTAssertEqual(HabitProgressBar.color(done: 0, total: 3), Theme.statusBad)
     }
 }

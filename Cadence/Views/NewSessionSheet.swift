@@ -7,6 +7,13 @@ struct NewSessionSheet: View {
 
     private var isSwitching: Bool { state.activeSession != nil }
 
+    /// Selected chips and the primary button wear the chosen type's color, so
+    /// the panel reads as that type before the session even starts. Falls back
+    /// to the accent if the selected id has no config (e.g. one just deleted).
+    private var tint: Color {
+        state.sessionTypeStore.config(for: state.selectedTypeId)?.color ?? Theme.accent
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
@@ -15,14 +22,11 @@ struct NewSessionSheet: View {
                     .foregroundStyle(Theme.textPrimary)
                     .scalableTitle()
                 Spacer(minLength: 8)
-                Button {
+                IconButton(symbol: "xmark", size: 19, box: 28) {
                     state.activePanel = nil
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(Theme.textSecondary)
                 }
-                .buttonStyle(.plain)
+                // Cancels the hover box's slack so the X stays on the gutter.
+                .padding(.trailing, -5)
             }
             .padding(.bottom, 24)
 
@@ -68,6 +72,7 @@ struct NewSessionSheet: View {
                 primaryLabel: isSwitching ? "Switch Session" : "Start Session",
                 primaryEnabled: state.resolvedDuration() > 0,
                 showArrow: true,
+                tint: tint,
                 onCancel: { state.activePanel = nil },
                 onPrimary: { state.startSession() }
             )
@@ -94,7 +99,7 @@ struct NewSessionSheet: View {
             .foregroundStyle(selected ? Theme.onFill : Theme.textPrimary)
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
-            .background(selected ? Theme.accent : Theme.chip)
+            .background(selected ? tint : Theme.chip)
             .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
         }
         .buttonStyle(.plain)
@@ -111,7 +116,7 @@ struct NewSessionSheet: View {
                 .foregroundStyle(selected ? Theme.onFill : Theme.textPrimary)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 9)
-                .background(selected ? Theme.accent : Theme.chip)
+                .background(selected ? tint : Theme.chip)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
         }
         .buttonStyle(.plain)
@@ -148,7 +153,7 @@ struct NewSessionSheet: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
-        .background(selected ? Theme.accent : Theme.chip)
+        .background(selected ? tint : Theme.chip)
         .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
     }
 
@@ -167,7 +172,7 @@ struct NewSessionSheet: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
-            .background(isActive ? Theme.accent : Theme.chip)
+            .background(isActive ? tint : Theme.chip)
             .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
         }
         .buttonStyle(.plain)

@@ -16,14 +16,11 @@ struct SettingsSheet: View {
                     .foregroundStyle(Theme.textPrimary)
                     .scalableTitle()
                 Spacer(minLength: 8)
-                Button {
+                IconButton(symbol: "xmark", size: 20, box: 30) {
                     state.activePanel = nil
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(Theme.textSecondary)
                 }
-                .buttonStyle(.plain)
+                // Cancels the hover box's slack so the X stays on the gutter.
+                .padding(.trailing, -5)
             }
             .padding(.horizontal, 24)
             .padding(.top, 20)
@@ -80,6 +77,10 @@ struct SettingsContent: View {
             sectionDivider
             summarySection
             sectionDivider
+            #if os(macOS)
+            remindersSection
+            sectionDivider
+            #endif
             websitesSection
             sectionDivider
             syncSection
@@ -155,18 +156,18 @@ struct SettingsContent: View {
                     set: { state.weekTimelineMode = $0 }
                 ))
             }
-            summaryOptionRow("Show sleep column", isOn: Binding(
+            optionRow("Show sleep column", isOn: Binding(
                 get: { state.weekShowSleep },
                 set: { state.weekShowSleep = $0 }
             ))
-            summaryOptionRow("Show habits column", isOn: Binding(
+            optionRow("Show habits column", isOn: Binding(
                 get: { state.weekShowHabits },
                 set: { state.weekShowHabits = $0 }
             ))
         }
     }
 
-    private func summaryOptionRow(_ label: String, isOn: Binding<Bool>) -> some View {
+    private func optionRow(_ label: String, isOn: Binding<Bool>) -> some View {
         HStack {
             Text(label)
                 .font(.system(size: 18))
@@ -175,6 +176,27 @@ struct SettingsContent: View {
             CheckBox(isOn: isOn)
         }
     }
+
+    // MARK: - Reminders
+
+    #if os(macOS)
+    /// Only macOS can tell whether you're at the computer, so the idle
+    /// reminder — and this switch — exist there alone.
+    private var remindersSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Reminders")
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(Theme.textPrimary)
+                .scalableTitle()
+                .padding(.bottom, 16)
+
+            optionRow("Remind me when I'm working without a session", isOn: Binding(
+                get: { state.idleNudgesEnabled },
+                set: { state.idleNudgesEnabled = $0 }
+            ))
+        }
+    }
+    #endif
 
     // MARK: - Sync
 
@@ -211,13 +233,7 @@ struct SettingsContent: View {
     }
 
     private func deleteButton(_ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: "xmark")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.textSecondary)
-                .frame(width: 24, height: 24)
-        }
-        .buttonStyle(.plain)
+        IconButton(symbol: "xmark", size: 14, box: 24, action: action)
     }
 
     // MARK: - Habits
