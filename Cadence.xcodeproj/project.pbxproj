@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		00E27CB578AC5399E1DC0720 /* BlockedPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = F235C13BE6D6DDF0819B84B0 /* BlockedPage.swift */; };
 		01ED751D9ABE9B6A5E355BE9 /* SessionType.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFC8D1F131FE7AFD0E71F251 /* SessionType.swift */; };
+		023DDAABB6CC6E7C53D1EEA8 /* LegacyDefaults.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3699026A563240AD0F8A90CF /* LegacyDefaults.swift */; };
 		05EE16F92E38C1ECF26211E9 /* Session.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28BDA70A9F1D94A5499A54A2 /* Session.swift */; };
 		0C080FDF0146956F93E96566 /* TimerEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFD76045DE8F1E42D6E4846C /* TimerEngine.swift */; };
 		0EDD53322DA3A28D43C613A3 /* AppState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74618D4064B6930EC9ED6F5E /* AppState.swift */; };
@@ -86,6 +87,7 @@
 		F3A8D87A3398700CE99AC65B /* TimerEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFD76045DE8F1E42D6E4846C /* TimerEngine.swift */; };
 		F615145ACE050722FEF5EEF7 /* Constants.swift in Sources */ = {isa = PBXBuildFile; fileRef = 035DC6258724DFA30E9C08DC /* Constants.swift */; };
 		F647C3DC3BFFD02685100B29 /* SleepView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C29E10D7EF4DD97E05471BEA /* SleepView.swift */; };
+		F6EFD6E26E66CE785BFCFEC8 /* LegacyDefaults.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3699026A563240AD0F8A90CF /* LegacyDefaults.swift */; };
 		F8811E58CB0FCB28DDD695BA /* SleepView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C29E10D7EF4DD97E05471BEA /* SleepView.swift */; };
 		FD78D5D1AA3C5F3F64F58F31 /* MergeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 56ABC67DCE1BF20AA08B1B90 /* MergeTests.swift */; };
 /* End PBXBuildFile section */
@@ -111,6 +113,7 @@
 		2AAA9964F8E1F1875EE741A1 /* SyncService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncService.swift; sourceTree = "<group>"; };
 		2EA6B6EC2A2FA4E4684ADF13 /* WebsiteBlocker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebsiteBlocker.swift; sourceTree = "<group>"; };
 		31D3728902B09B37567B5B1C /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
+		3699026A563240AD0F8A90CF /* LegacyDefaults.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegacyDefaults.swift; sourceTree = "<group>"; };
 		3B8FB29A47F1AE1F1BDE8A9C /* DayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayView.swift; sourceTree = "<group>"; };
 		41E7084B37CCD42CC9594178 /* TimeFormatting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeFormatting.swift; sourceTree = "<group>"; };
 		481C67F7A614A46EDA138DDA /* NewSessionSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewSessionSheet.swift; sourceTree = "<group>"; };
@@ -241,6 +244,7 @@
 				0EC08D80DD8285CABA23E7B5 /* CalendarService.swift */,
 				D3757BE11228A6F9CD8CDA0B /* HabitStore.swift */,
 				BCD11A038136A50E0BF9F6E7 /* IdleNudger.swift */,
+				3699026A563240AD0F8A90CF /* LegacyDefaults.swift */,
 				5DBC9461449E356EBAA95526 /* NotificationService.swift */,
 				7A7AC646D946EE237E048CE8 /* SafariBlocker.swift */,
 				4CC8D21DD2BDDC9A946871D3 /* SessionTypeStore.swift */,
@@ -345,6 +349,16 @@
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					1D9D0CF3C214130166213D80 = {
+						DevelopmentTeam = YP8F3MJ2Y3;
+						ProvisioningStyle = Automatic;
+					};
+					C1D2E6BFB746FBD1E4AD4808 = {
+						DevelopmentTeam = YP8F3MJ2Y3;
+						ProvisioningStyle = Automatic;
+					};
+				};
 			};
 			buildConfigurationList = 6735F591880E2DF1BC393107 /* Build configuration list for PBXProject "Cadence" */;
 			compatibilityVersion = "Xcode 14.0";
@@ -403,6 +417,7 @@
 				AC3F82005BEB0E1F54C99F98 /* HabitStore.swift in Sources */,
 				4E1C1B2C2C8EC9BC264E9A36 /* HabitView.swift in Sources */,
 				5B96A4DFF4E7CBFADC555E3D /* IdleNudger.swift in Sources */,
+				023DDAABB6CC6E7C53D1EEA8 /* LegacyDefaults.swift in Sources */,
 				3839CC725EFE46B3DE8E0C79 /* Mergeable.swift in Sources */,
 				9AE85A89D4D2C14DBC0E7124 /* NewSessionSheet.swift in Sources */,
 				D8D977D917C2649538F00298 /* NotificationService.swift in Sources */,
@@ -445,6 +460,7 @@
 				987F2E4761206EC6FE8A297F /* HabitStore.swift in Sources */,
 				259233C0B49839EFF7FD3845 /* HabitView.swift in Sources */,
 				A44BAAC48D6407F6B243D165 /* IdleNudger.swift in Sources */,
+				F6EFD6E26E66CE785BFCFEC8 /* LegacyDefaults.swift in Sources */,
 				B9E287F720909BA86F862947 /* Mergeable.swift in Sources */,
 				CAE7236B5B1C67EA78B07382 /* NewSessionSheet.swift in Sources */,
 				37C747D948816A0C30F64AD9 /* NotificationService.swift in Sources */,
@@ -503,8 +519,10 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Cadence.entitlements;
+				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = YP8F3MJ2Y3;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Cadence/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -512,7 +530,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 1.0.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.cadence.app;
+				PRODUCT_BUNDLE_IDENTIFIER = com.mjgibson44.cadence;
 				PRODUCT_NAME = Cadence;
 				SDKROOT = macosx;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -524,8 +542,10 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Cadence.entitlements;
+				CODE_SIGN_STYLE = Automatic;
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = YP8F3MJ2Y3;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = Cadence/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -533,7 +553,7 @@
 					"@executable_path/../Frameworks",
 				);
 				MARKETING_VERSION = 1.0.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.cadence.app;
+				PRODUCT_BUNDLE_IDENTIFIER = com.mjgibson44.cadence;
 				PRODUCT_NAME = Cadence;
 				SDKROOT = macosx;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -546,7 +566,9 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Cadence.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = YP8F3MJ2Y3;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Cadence/Info.plist;
 				INFOPLIST_KEY_NSCalendarsUsageDescription = "Cadence plans your sessions around your calendar events.";
@@ -558,7 +580,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.cadence.app;
+				PRODUCT_BUNDLE_IDENTIFIER = com.mjgibson44.cadence;
 				PRODUCT_NAME = Cadence;
 				SDKROOT = iphoneos;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -572,7 +594,9 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_ENTITLEMENTS = Cadence.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = YP8F3MJ2Y3;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Cadence/Info.plist;
 				INFOPLIST_KEY_NSCalendarsUsageDescription = "Cadence plans your sessions around your calendar events.";
@@ -584,7 +608,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0.0;
-				PRODUCT_BUNDLE_IDENTIFIER = com.cadence.app;
+				PRODUCT_BUNDLE_IDENTIFIER = com.mjgibson44.cadence;
 				PRODUCT_NAME = Cadence;
 				SDKROOT = iphoneos;
 				SWIFT_EMIT_LOC_STRINGS = YES;

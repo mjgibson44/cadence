@@ -1,10 +1,9 @@
 # iOS + Mac sync — activation and remaining work
 
-Handoff notes for finishing cross-device Cadence. Everything here is **blocked
-on Apple Developer Program enrolment completing** — the code is written, tested
-and merged, but dormant until the iCloud entitlement can be signed.
+Notes on cross-device Cadence: how sync works, the traps in it, and what's
+left. Sync is **live** as of 2026-08-24.
 
-Last updated: 2026-08-24. Merged in PR #7.
+Last updated: 2026-08-24. Sync landed in PR #7; activated afterwards.
 
 ---
 
@@ -12,73 +11,50 @@ Last updated: 2026-08-24. Merged in PR #7.
 
 | Piece | State |
 |---|---|
-| Active session survives quit/relaunch | **Live** — working today, no account needed |
-| iOS target (`CadenceiOS`) | **Builds and runs in Simulator**; unsigned |
-| History sync (habits, sleep, sessions) | **Code + tests done, dormant** |
-| Live active-session sync | **Code + tests done, dormant** |
+| Active session survives quit/relaunch | **Live** |
+| iOS target (`CadenceiOS`) | **Builds signed**; runs in Simulator |
+| History sync (habits, sleep, sessions) | **Live** — iCloud KVS |
+| Live active-session sync | **Live** — iCloud KVS |
 
-"Dormant" means the transport falls back to `NoSyncTransport`, so the app is
-local-only and behaves exactly as it did before sync was added. Nothing breaks
-while we wait.
+Apple Developer Program enrolment completed 2026-08-24 and sync was activated
+the same day. Team ID **`YP8F3MJ2Y3`** (individual enrolment converted the
+existing personal team, keeping its ID).
 
----
+### Bundle identifier changed — read this before touching defaults
 
-## Blocked on: Apple Developer Program enrolment
+The original `com.cadence.app` is **registered to another developer**; App IDs
+are globally unique, so it could never be claimed. `com.mjgibson.cadence` was
+also taken. The app is now **`com.mjgibson44.cadence`** (both targets, so they
+share one iCloud key-value store).
 
-Enrolment was purchased 2026-08-23 through the macOS Apple Developer app.
-The subscription shows as active in System Settings, but both the Developer app
-and developer.apple.com still reported "not enrolled" as of 2026-08-24.
+`UserDefaults` is keyed by bundle ID, so that rename orphaned the settings that
+live *only* there — custom session types, blocked websites, calendar selection
+and the Summary preferences. `Cadence/Services/LegacyDefaults.swift` copies
+`cadence.*` keys across from the old domain on first launch and then no-ops.
+**Don't delete it** until you're certain no machine still holds data under
+`com.cadence.app`. Habits, sleep and stats were never at risk — they also write
+to `~/Library/Application Support/Cadence/*.json`, which is path-keyed.
 
-That lag is normal (payment confirms instantly, activation is processed
-separately, typically 24–48h). If it's still not active:
+### Entitlements
 
-1. Check email from Apple, **including spam** — enrolment often stalls waiting
-   on an identity-verification reply.
-2. Confirm the Apple Account that bought it is the same one signed into
-   developer.apple.com. Different accounts is the most common false alarm.
-3. After 48h, contact https://developer.apple.com/contact — support can see
-   enrolment state directly.
+Key-value storage only:
 
-### Team ID
-
-A local signing certificate exists from **free** provisioning:
-
-```
-CN = Apple Development: mjgibson44@gmail.com (2AW3WX6NA9)
-OU = YP8F3MJ2Y3      ← this is the Team ID
-O  = MATTHEW GIBSON  (individual account)
-expires 2026-02-09
+```xml
+<key>com.apple.developer.ubiquity-kvstore-identifier</key>
+<string>$(TeamIdentifierPrefix)$(CFBundleIdentifier)</string>
 ```
 
-`YP8F3MJ2Y3` is the personal team. Individual enrolment usually converts the
-personal team into the paid team and keeps the same ID, **but do not assume
-it** — confirm against Developer app → Account → Membership Details first.
-Signing against the wrong team fails in a confusing way. Note the certificate
-above predates the subscription and expires Feb 2026; Xcode will likely want to
-issue a fresh one.
+An earlier draft also declared a CloudKit container (`iCloud.com.cadence.app`),
+which caused *"An iCloud Container with Identifier ... is not available"* in
+Xcode. KVS doesn't need a container — its identifier is already unique via the
+team prefix. **Don't re-add CloudKit entitlements** unless the transport is
+actually swapped to CloudKit.
 
----
+### Account cleanup outstanding
 
-## Activation steps, once enrolled
-
-1. Confirm the Team ID (above).
-2. Set `DEVELOPMENT_TEAM` on both targets in `project.yml`, keeping
-   `CODE_SIGN_STYLE: Automatic`, then run `xcodegen`.
-3. Swap the parked entitlements into place:
-   ```
-   cp Cadence.iCloud.entitlements Cadence.entitlements
-   ```
-   It declares `com.apple.developer.ubiquity-kvstore-identifier`
-   (`$(TeamIdentifierPrefix)$(CFBundleIdentifier)`) plus the CloudKit container
-   `iCloud.com.cadence.app`.
-4. In Xcode, per target (Cadence and CadenceiOS): **Signing & Capabilities** →
-   **+ Capability** → **iCloud** → tick **Key-value storage**. This registers
-   the container with the account; only signed-in Xcode can do it.
-5. Verify: Settings → **Sync** should read "iCloud — Synced HH:MM" instead of
-   "iCloud unavailable — Signed out, local only".
-
-Both targets intentionally share bundle ID `com.cadence.app` so they see the
-same iCloud data.
+Diagnosing the App ID collisions registered a throwaway identifier,
+`com.mjgibson.cadence1787608305x9q`. Delete it at developer.apple.com →
+Certificates, Identifiers & Profiles → Identifiers. Harmless clutter.
 
 ---
 
@@ -135,14 +111,14 @@ against `FakeTransport` (in-memory, no account or network):
   local edit, type switching.
 
 Whole suite: `xcodebuild -project Cadence.xcodeproj -scheme Cadence \
-  -configuration Debug -destination 'platform=macOS' test` (114 tests).
+  -configuration Debug -destination 'platform=macOS' test` (119 tests).
 
 iOS: `xcodebuild -project Cadence.xcodeproj -target CadenceiOS \
   -sdk iphonesimulator -configuration Debug build`.
 
 ---
 
-## Remaining work after activation
+## Remaining work
 
 1. **Verify sync on two real devices.** The fake-transport tests prove the
    orchestration; they can't prove iCloud propagation, latency, or what happens
