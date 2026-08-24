@@ -106,9 +106,20 @@ final class CloudKitTransport: SyncTransport {
             let results = try await database.records(for: ids)
             var changed: [String] = []
             var missing = 0
+            var failure: Error?
             for (id, result) in results {
-                guard let record = try? result.get() else {
-                    missing += 1        // not written by any device yet
+                let record: CKRecord
+                switch result {
+                case .success(let found):
+                    record = found
+                case .failure(let error):
+                    // A record nobody has written yet is expected; anything
+                    // else is a real problem worth surfacing.
+                    if (error as? CKError)?.code == .unknownItem {
+                        missing += 1
+                    } else if failure == nil {
+                        failure = error
+                    }
                     continue
                 }
                 guard let asset = record["blob"] as? CKAsset,
@@ -121,7 +132,9 @@ final class CloudKitTransport: SyncTransport {
                     changed.append(key)
                 }
             }
-            if !changed.isEmpty {
+            if let failure {
+                report("fetch failed: \(Self.describe(failure))", isError: true)
+            } else if !changed.isEmpty {
                 await MainActor.run { self.onExternalChange?(changed) }
                 report("fetched \(changed.count) record(s)")
             } else if missing == ids.count {
@@ -166,10 +179,27 @@ final class CloudKitTransport: SyncTransport {
             let (saved, _) = try await database.modifyRecords(
                 saving: records, deleting: [], savePolicy: .changedKeys
             )
+            // `saved` holds one result per *attempted* record, failures
+            // included, so its count is not a success count — reporting it as
+            // one hid every upload failure behind "uploaded 4 record(s)".
+            var succeeded = 0
+            var failure: Error?
             for (id, result) in saved {
-                if let record = try? result.get() { changeTags[id.recordName] = record }
+                switch result {
+                case .success(let record):
+                    changeTags[id.recordName] = record
+                    succeeded += 1
+                case .failure(let error):
+                    if failure == nil { failure = error }
+                }
             }
-            report("uploaded \(saved.count) record(s)")
+            if let failure {
+                pendingKeys.formUnion(keys)
+                report("upload failed (\(succeeded)/\(saved.count)): \(Self.describe(failure))",
+                       isError: true)
+            } else {
+                report("uploaded \(succeeded) record(s)")
+            }
         } catch {
             // Put them back so the next synchronize() retries.
             pendingKeys.formUnion(keys)
