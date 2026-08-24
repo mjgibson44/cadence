@@ -37,13 +37,14 @@ struct RootView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        // ignoresSafeArea so the app colour runs to the very top and bottom
-        // of the device; the content itself still respects the safe area.
-        .background(Theme.background.ignoresSafeArea())
+        .background(Theme.background)
         // Belt and braces: a child that insists on being too wide should be
         // clipped, not allowed to drag the whole layout off both edges.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipped()
+        // Applied *after* the clip: inside it, the safe-area expansion was
+        // clipped straight back off and the status bar stayed black.
+        .background(Theme.background.ignoresSafeArea())
         .animation(.easeInOut(duration: 0.2), value: panelAnimationKey)
         // A resizable window needs a floor; a phone screen is the size it is.
         // Forcing 420pt onto a 393pt device pushed the content off both edges.

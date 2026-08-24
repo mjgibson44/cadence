@@ -462,9 +462,12 @@ struct HabitDayList: View {
         .frame(width: cellWidth, height: cellWidth)
         .overlay(alignment: .top) {
             if connectedAbove {
+                // A hair taller than the gap so it overlaps into the cell:
+                // butting them exactly left a 1px seam wherever the cell's
+                // edge landed on a fractional pixel.
                 Rectangle()
                     .fill(color)
-                    .frame(width: cellWidth, height: gapAbove)
+                    .frame(width: cellWidth, height: gapAbove + 1)
                     .offset(y: -gapAbove)
             }
         }
