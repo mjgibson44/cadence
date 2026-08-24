@@ -100,14 +100,13 @@ struct HabitView: View {
                                 // while the entry list is open.
                                 .overlay(alignment: .topTrailing) {
                                     if entryDate != nil {
-                                        Button { entryDate = nil } label: {
-                                            Image(systemName: "xmark")
-                                                .font(.system(size: 13, weight: .semibold))
-                                                .foregroundStyle(Theme.textSecondary)
+                                        IconButton(symbol: "xmark", size: 14, box: 24) {
+                                            entryDate = nil
                                         }
-                                        .buttonStyle(.plain)
-                                        .padding(.top, 14)
-                                        .padding(.trailing, 20)
+                                        // Insets account for the hover box's
+                                        // slack around the 14pt glyph.
+                                        .padding(.top, 9)
+                                        .padding(.trailing, 15)
                                     }
                                 }
                         }

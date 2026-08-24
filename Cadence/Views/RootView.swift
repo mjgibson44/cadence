@@ -57,26 +57,17 @@ struct RootView: View {
 
     private var header: some View {
         HStack(spacing: 18) {
-            ForEach(AppMode.allCases) { mode in
-                Button {
-                    state.mode = mode
-                } label: {
-                    Text(mode.label)
-                        .font(.system(size: 17, weight: .bold))
-                        .lineLimit(1)
-                        .fixedSize()
-                        .foregroundStyle(state.mode == mode ? Theme.textPrimary : Theme.textSecondary)
-                        .overlay(alignment: .bottom) {
-                            if state.mode == mode {
-                                Rectangle()
-                                    .fill(Theme.textPrimary)
-                                    .frame(height: 2)
-                                    .offset(y: 6)
-                            }
-                        }
+            HStack(spacing: ModeTab.gap) {
+                ForEach(AppMode.allCases) { mode in
+                    ModeTab(label: mode.label, isSelected: state.mode == mode) {
+                        state.mode = mode
+                    }
                 }
-                .buttonStyle(.plain)
             }
+            // The tabs and the gear carry hover padding the rest of the
+            // header doesn't, so pull their boxes back out to keep the text
+            // and icon aligned with the 20pt page gutter below.
+            .padding(.leading, -ModeTab.horizontalPadding)
 
             Spacer(minLength: 8)
 
@@ -86,13 +77,47 @@ struct RootView: View {
                 .fixedSize()
                 .foregroundStyle(Theme.textSecondary)
 
-            Button {
+            IconButton(symbol: "gearshape", size: 17) {
                 state.activePanel = .settings
-            } label: {
-                TypeIcon(symbol: "gearshape", size: 17)
-                    .foregroundStyle(Theme.textSecondary)
             }
-            .buttonStyle(.plain)
+            .padding(.trailing, -6)
         }
+    }
+}
+
+/// One of the header's mode tabs: the selected mode is white with an
+/// underline, and any tab picks up a chip background while hovered.
+private struct ModeTab: View {
+    let label: String
+    let isSelected: Bool
+    let action: () -> Void
+    @State private var isHovered = false
+
+    static let horizontalPadding: CGFloat = 8
+    /// Kept tight so the padded hover boxes still read as ~18pt apart.
+    static let gap: CGFloat = 4
+
+    var body: some View {
+        Button(action: action) {
+            Text(label)
+                .font(.system(size: 17, weight: .bold))
+                .lineLimit(1)
+                .fixedSize()
+                .foregroundStyle(isSelected || isHovered ? Theme.textPrimary : Theme.textSecondary)
+                .overlay(alignment: .bottom) {
+                    if isSelected {
+                        Rectangle()
+                            .fill(Theme.textPrimary)
+                            .frame(height: 2)
+                            .offset(y: 6)
+                    }
+                }
+                .padding(.horizontal, Self.horizontalPadding)
+                .padding(.vertical, 9)
+                .background(isHovered ? Theme.chip : .clear)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
     }
 }

@@ -236,22 +236,26 @@ struct DayTimelineBar: View {
 }
 
 /// The Week view's sleep column: last night's full duration on a fixed
-/// 12-hour scale so bar lengths compare across days.
+/// 5-to-10-hour scale so bar lengths compare across days, colored by how
+/// close the night landed to the 8-9h target.
 struct SleepDurationBar: View {
     let minutes: Int?
     let height: CGFloat
 
-    private static let fullScaleMinutes = 12.0 * 60
+    /// The scale is zoomed to the range worth telling apart — a 5h night is
+    /// an empty bar and 10h+ fills it.
+    private static let scaleStartHours = 5.0
+    private static let scaleEndHours = 10.0
 
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
                 RoundedRectangle(cornerRadius: Theme.radius)
                     .fill(Theme.cellEmpty)
-                if let minutes, minutes > 0 {
+                if let hours, hours > 0 {
                     RoundedRectangle(cornerRadius: Theme.radius)
-                        .fill(Theme.nightDim)
-                        .frame(width: max(4, min(1, Double(minutes) / Self.fullScaleMinutes) * geo.size.width))
+                        .fill(Self.color(forHours: hours))
+                        .frame(width: max(4, Self.fillFraction(hours: hours) * geo.size.width))
                 }
                 if let label {
                     BarLabel(text: Text(label))
@@ -260,6 +264,24 @@ struct SleepDurationBar: View {
         }
         .frame(height: height)
         .help(minutes.map { "\($0 / 60)h \(String(format: "%02d", $0 % 60))m of sleep" } ?? "No sleep entry")
+    }
+
+    private var hours: Double? {
+        minutes.map { Double($0) / 60 }
+    }
+
+    /// How far along the 5-10h scale a night sits, clamped to the ends.
+    static func fillFraction(hours: Double) -> Double {
+        let span = scaleEndHours - scaleStartHours
+        return min(1, max(0, (hours - scaleStartHours) / span))
+    }
+
+    /// 8-9h is on target; the shoulders either side are a warning; past 10h
+    /// or under 6.5h is off target.
+    static func color(forHours hours: Double) -> Color {
+        if hours >= 8, hours <= 9 { return Theme.statusGood }
+        if hours >= 6.5, hours <= 10 { return Theme.statusWarn }
+        return Theme.statusBad
     }
 
     /// "9h" / "9.5h" — hours slept, shown inside the bar.
@@ -299,7 +321,7 @@ struct HabitProgressBar: View {
                     .fill(Theme.cellEmpty)
                 if total > 0, done > 0 {
                     RoundedRectangle(cornerRadius: Theme.radius)
-                        .fill(Theme.accent)
+                        .fill(Self.color(done: done, total: total))
                         .frame(width: max(4, CGFloat(done) / CGFloat(total) * geo.size.width))
                 }
                 if total > 0 {
@@ -310,5 +332,13 @@ struct HabitProgressBar: View {
         }
         .frame(height: height)
         .help("\(done) of \(total) habits")
+    }
+
+    /// Every habit done is on target, two thirds or better is a warning,
+    /// anything less is off target.
+    static func color(done: Int, total: Int) -> Color {
+        guard total > 0 else { return Theme.cellEmpty }
+        if done >= total { return Theme.statusGood }
+        return Double(done) / Double(total) >= 2.0 / 3 ? Theme.statusWarn : Theme.statusBad
     }
 }

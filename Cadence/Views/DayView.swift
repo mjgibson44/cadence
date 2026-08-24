@@ -4,15 +4,19 @@ struct DayView: View {
     @Bindable var state: AppState
 
     var body: some View {
-        VStack(spacing: 0) {
-            TimelineView(.periodic(from: .now, by: 15)) { context in
-                DayGrid(state: state, now: context.date)
+        GeometryReader { geo in
+            VStack(spacing: 0) {
+                TimelineView(.periodic(from: .now, by: 15)) { context in
+                    DayGrid(state: state, now: context.date)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                Rectangle().fill(Theme.divider).frame(height: 1)
+
+                // The bottom bar's progress bar matches the grid's cell size,
+                // as the other pages' rows do.
+                DayBottomBar(state: state, cellHeight: DayGridLayout.matchingCell(pageWidth: geo.size.width))
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            Rectangle().fill(Theme.divider).frame(height: 1)
-
-            DayBottomBar(state: state)
         }
     }
 }
@@ -186,10 +190,36 @@ private struct DayGrid: View {
     }
 }
 
-/// Idle ("No Session Active" + Start Session) or the active-session controls,
-/// plus the "Recommend next" row and the inline posture prompt.
+/// How much of the active session's planned length has elapsed — the top row
+/// of the active-session container, above its name and controls. Full (and
+/// held there) once the session runs into overtime.
+private struct SessionProgressBar: View {
+    let progress: Double
+    let color: Color
+    /// Matches a Day grid cell, so the bar reads as one grid row.
+    var height: CGFloat = DayGridLayout.standardCell
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: Theme.radius)
+                    .fill(Theme.cellEmpty)
+                RoundedRectangle(cornerRadius: Theme.radius)
+                    .fill(color)
+                    .frame(width: min(1, max(0, progress)) * geo.size.width)
+            }
+        }
+        .frame(height: height)
+    }
+}
+
+/// Idle ("No Session Active" + Start Session, or the idle reminder in its
+/// place) or the active-session controls, plus the "Recommend next" row and
+/// the inline posture prompt.
 private struct DayBottomBar: View {
     @Bindable var state: AppState
+    /// The Day grid's cell size — the progress bar's height.
+    var cellHeight: CGFloat = DayGridLayout.standardCell
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -197,14 +227,21 @@ private struct DayBottomBar: View {
                 postureBanner(prompt)
             }
 
-            if state.isIdleNudgeVisible && state.activeSession == nil {
-                idleNudgeBanner
-            }
-
             if let session = state.activeSession,
                let config = state.sessionTypeStore.config(for: session.typeId) {
+                // Reading `remaining` ties the bar to the timer's tick.
+                let _ = state.timerEngine.remaining
+                SessionProgressBar(progress: session.progress, color: config.color, height: cellHeight)
+                    // Extra room under the bar so it reads as its own row
+                    // rather than crowding the session name below it.
+                    .padding(.bottom, 8)
                 activeRow(session: session, config: config)
                 detailRow(session: session, config: config)
+            } else if state.isIdleNudgeVisible {
+                // The reminder stands in for the idle row rather than
+                // stacking above it — there's nothing else to say when
+                // there's no session running.
+                idleNudgeBanner
             } else {
                 idleRow
             }
@@ -310,12 +347,11 @@ private struct DayBottomBar: View {
     }
 
     private var idleNudgeBanner: some View {
-        banner(icon: "bell.badge", message: "You've been at your computer a while without a session") {
+        banner(icon: "bell.badge", message: "You're working without a session") {
             ChipButton(label: "Start Session", prominent: true) {
                 state.dismissIdleNudge()
                 state.activePanel = .newSession
             }
-            ChipButton(label: "Not today") { state.suppressIdleNudgeForToday() }
             ChipButton(label: "Dismiss") { state.dismissIdleNudge() }
         }
     }
@@ -327,25 +363,38 @@ private struct DayBottomBar: View {
         }
     }
 
-    /// Inline banner: message on its own line above the buttons, so the text
-    /// never gets squeezed into a one-character column by the chips beside it.
-    /// The buttons wrap to further lines when the window is narrow.
+    /// Inline banner. The message and its buttons share one row whenever the
+    /// window is wide enough to fit them at full size; otherwise the message
+    /// takes its own line so the text never gets squeezed into a
+    /// one-character column, and the buttons wrap below it.
     private func banner<Buttons: View>(
         icon: String,
         message: String,
         @ViewBuilder buttons: () -> Buttons
     ) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                Image(systemName: icon)
-                    .foregroundStyle(Theme.accent)
-                Text(message)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
+        let messageRow = HStack(spacing: 10) {
+            Image(systemName: icon)
+                .foregroundStyle(Theme.accent)
+            Text(message)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Theme.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        return ViewThatFits(in: .horizontal) {
+            // Wide: message left, buttons right, one row.
+            HStack(spacing: 12) {
+                messageRow
+                Spacer(minLength: 12)
+                HStack(spacing: 8) { buttons() }
             }
-            FlowLayout(spacing: 8) { buttons() }
+            // Narrow: message above its buttons.
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 0) {
+                    messageRow
+                    Spacer(minLength: 0)
+                }
+                FlowLayout(spacing: 8) { buttons() }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)

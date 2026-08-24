@@ -59,6 +59,14 @@ final class AppState {
 
     // MARK: - Idle nudge (inline banner in the Day bottom bar)
     private(set) var isIdleNudgeVisible = false
+    /// macOS only — iOS has no system-wide idle signal to nudge from.
+    var idleNudgesEnabled: Bool = UserDefaults.standard.object(forKey: "cadence.idleNudges.enabled") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(idleNudgesEnabled, forKey: "cadence.idleNudges.enabled")
+            // Turning them off also clears a reminder that's already up.
+            if !idleNudgesEnabled { isIdleNudgeVisible = false }
+        }
+    }
 
     // MARK: - Services
     let timerEngine = TimerEngine()
@@ -503,9 +511,9 @@ final class AppState {
     // MARK: - Idle nudge
 
     /// Called by IdleNudger: at the computer during work hours with no
-    /// session running. Shown as a banner on the Day view.
+    /// session running. Shown in place of the Day view's idle row.
     func showIdleNudge() {
-        guard activeSession == nil else { return }
+        guard idleNudgesEnabled, activeSession == nil else { return }
         mode = .day
         isIdleNudgeVisible = true
         bringWindowToFront?()
@@ -514,12 +522,6 @@ final class AppState {
     func dismissIdleNudge() {
         isIdleNudgeVisible = false
         idleNudger.noteSessionActivity()
-    }
-
-    /// "Not today" — silence nudges until tomorrow.
-    func suppressIdleNudgeForToday() {
-        idleNudger.suppressUntilTomorrow()
-        isIdleNudgeVisible = false
     }
 
     // MARK: - Private
