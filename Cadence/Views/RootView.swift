@@ -37,7 +37,9 @@ struct RootView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .background(Theme.background)
+        // ignoresSafeArea so the app colour runs to the very top and bottom
+        // of the device; the content itself still respects the safe area.
+        .background(Theme.background.ignoresSafeArea())
         // Belt and braces: a child that insists on being too wide should be
         // clipped, not allowed to drag the whole layout off both edges.
         .frame(maxWidth: .infinity, maxHeight: .infinity)

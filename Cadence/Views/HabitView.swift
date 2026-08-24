@@ -52,7 +52,10 @@ struct HabitGridRow<Label: View, Cell: View>: View {
             }
             .offset(x: columnOffset)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .clipped()
+            // Horizontal clip only: streak connectors are drawn outside the
+            // row's vertical bounds, and `.clipped()` cut them off, leaving
+            // square-cornered cells with gaps where a bar should be.
+            .mask(Rectangle().padding(.vertical, -600))
         }
         .padding(.horizontal, 20)
     }
