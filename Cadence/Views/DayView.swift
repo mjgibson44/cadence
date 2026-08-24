@@ -310,13 +310,7 @@ private struct DayBottomBar: View {
     }
 
     private var idleNudgeBanner: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "bell.badge")
-                .foregroundStyle(Theme.accent)
-            Text("You've been at your computer a while without a session")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Theme.textPrimary)
-            Spacer()
+        banner(icon: "bell.badge", message: "You've been at your computer a while without a session") {
             ChipButton(label: "Start Session", prominent: true) {
                 state.dismissIdleNudge()
                 state.activePanel = .newSession
@@ -324,22 +318,36 @@ private struct DayBottomBar: View {
             ChipButton(label: "Not today") { state.suppressIdleNudgeForToday() }
             ChipButton(label: "Dismiss") { state.dismissIdleNudge() }
         }
-        .padding(12)
-        .background(Theme.chip.opacity(0.5))
-        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
     }
 
     private func postureBanner(_ prompt: PosturePhase) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: prompt.icon)
-                .foregroundStyle(Theme.accent)
-            Text("Time to \(prompt == .stand ? "stand up" : "sit down")")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Theme.textPrimary)
-            Spacer()
+        banner(icon: prompt.icon, message: "Time to \(prompt == .stand ? "stand up" : "sit down")") {
             ChipButton(label: "Switch", prominent: true) { state.acceptPostureSwitch() }
             ChipButton(label: "Dismiss") { state.dismissPosturePrompt() }
         }
+    }
+
+    /// Inline banner: message on its own line above the buttons, so the text
+    /// never gets squeezed into a one-character column by the chips beside it.
+    /// The buttons wrap to further lines when the window is narrow.
+    private func banner<Buttons: View>(
+        icon: String,
+        message: String,
+        @ViewBuilder buttons: () -> Buttons
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Image(systemName: icon)
+                    .foregroundStyle(Theme.accent)
+                Text(message)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            FlowLayout(spacing: 8) { buttons() }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
         .background(Theme.chip.opacity(0.5))
         .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
