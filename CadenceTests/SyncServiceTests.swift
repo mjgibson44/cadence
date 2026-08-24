@@ -5,6 +5,7 @@ import XCTest
 /// two-device orchestration can be tested without an account or network.
 final class FakeTransport: SyncTransport {
     var onExternalChange: (([String]) -> Void)?
+    var trackedKeys: [String] = []
     var storage: [String: Data] = [:]
     var synchronizeCount = 0
 

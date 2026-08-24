@@ -16,6 +16,7 @@ final class CloudKitTransport: SyncTransport {
     private static let recordType = "SyncBlob"
 
     var onExternalChange: (([String]) -> Void)?
+    var trackedKeys: [String] = []
     /// Surfaced in Settings so a silent CloudKit failure is visible rather
     /// than looking like "sync just doesn't work".
     var onStatus: ((String) -> Void)?
@@ -63,6 +64,9 @@ final class CloudKitTransport: SyncTransport {
         case .quotaExceeded: return "iCloud storage full"
         case .permissionFailure: return "permission denied"
         case .unknownItem: return "no data yet"
+        case .serverRejectedRequest: return "server rejected the request"
+        case .badContainer: return "container not available"
+        case .missingEntitlement: return "missing iCloud entitlement"
         case .zoneNotFound, .userDeletedZone: return "zone missing"
         default: return "CKError \(ck.code.rawValue)"
         }
@@ -92,20 +96,29 @@ final class CloudKitTransport: SyncTransport {
         _ = try? await database.modifySubscriptions(saving: [subscription], deleting: [])
     }
 
-    /// Pulls every blob. Called on launch and when a push arrives — the data
-    /// is small enough (a handful of records) that a full fetch is simpler and
-    /// cheaper than tracking change tokens.
+    /// Pulls every blob **by record id**.
+    ///
+    /// Not a `CKQuery`: an auto-created schema has no queryable index, so
+    /// querying it is rejected outright (CKError 15, serverRejectedRequest).
+    /// The record names are our own fixed sync keys, so fetching them directly
+    /// sidesteps the schema entirely. Records that don't exist yet come back
+    /// as per-id failures rather than throwing.
     func fetchAll() async {
-        let query = CKQuery(recordType: Self.recordType, predicate: NSPredicate(value: true))
+        guard !trackedKeys.isEmpty else { return }
+        let ids = trackedKeys.map { CKRecord.ID(recordName: $0, zoneID: zoneID) }
         do {
-            let (results, _) = try await database.records(matching: query, inZoneWith: zoneID)
+            let results = try await database.records(for: ids)
             var changed: [String] = []
-            for (_, result) in results {
-                guard let record = try? result.get(),
-                      let asset = record["blob"] as? CKAsset,
+            var missing = 0
+            for (id, result) in results {
+                guard let record = try? result.get() else {
+                    missing += 1        // not written by any device yet
+                    continue
+                }
+                guard let asset = record["blob"] as? CKAsset,
                       let url = asset.fileURL,
                       let data = try? Data(contentsOf: url) else { continue }
-                let key = record.recordID.recordName
+                let key = id.recordName
                 changeTags[key] = record
                 if cache[key] != data {
                     cache[key] = data
@@ -114,10 +127,11 @@ final class CloudKitTransport: SyncTransport {
             }
             if !changed.isEmpty {
                 await MainActor.run { self.onExternalChange?(changed) }
+                report("fetched \(changed.count) record(s)")
+            } else if missing == ids.count {
+                report("no data in iCloud yet")
             }
         } catch {
-            // A fresh container has no schema until the first save, so an
-            // "unknown item" here is expected rather than a failure.
             report("fetch: \(Self.describe(error))")
         }
     }

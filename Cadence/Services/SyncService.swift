@@ -11,6 +11,9 @@ protocol SyncTransport: AnyObject {
     func synchronize()
     /// Called when another device's changes arrive.
     var onExternalChange: (([String]) -> Void)? { get set }
+    /// Every key this app syncs. CloudKit fetches these by record id rather
+    /// than querying, which needs no schema index; other transports ignore it.
+    var trackedKeys: [String] { get set }
 }
 
 /// iCloud key-value storage. Chosen over CloudKit records because Cadence's
@@ -20,6 +23,8 @@ protocol SyncTransport: AnyObject {
 /// Watch the ceiling: KVS allows 1MB total. Habits and sleep are trivially
 /// small, but the session log grows daily — see `SyncService.isNearCapacity`.
 final class CloudKeyValueTransport: SyncTransport {
+    var trackedKeys: [String] = []
+
     /// `NSUbiquitousKeyValueStore.default` throws an Objective-C exception —
     /// not catchable in Swift — when the app lacks the KVS entitlement or the
     /// user isn't signed into iCloud. So check first and fall back to a no-op
@@ -123,6 +128,8 @@ final class SyncService {
         self.sleepStore = sleepStore
         self.statsStore = statsStore
         self.sessionTypeStore = sessionTypeStore
+        transport.trackedKeys = [Key.habits, Key.sleep, Key.sessions,
+                                 Key.sessionTypes, Key.liveSession]
         transport.onExternalChange = { [weak self] keys in
             self?.pullRemoteChanges(keys: keys)
         }
@@ -234,6 +241,7 @@ final class SyncService {
 /// local-only.
 final class NoSyncTransport: SyncTransport {
     var onExternalChange: (([String]) -> Void)?
+    var trackedKeys: [String] = []
     func data(forKey key: String) -> Data? { nil }
     func set(_ data: Data, forKey key: String) {}
     func synchronize() {}

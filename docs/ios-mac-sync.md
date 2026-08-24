@@ -99,6 +99,16 @@ real app's domain. Every store therefore takes `persisted: false`, including
 `SessionTypeStore` — a test that constructs a persisting store will overwrite
 your actual data. Prefer injecting in-memory stores into `AppState`.
 
+### Don't query CloudKit for these records
+
+The first CloudKit build fetched with a `CKQuery`, which failed on the second
+device with **CKError 15 (`serverRejectedRequest`)**: an auto-created schema
+has no queryable index, so querying it is rejected outright. The record names
+*are* the sync keys, so `CloudKitTransport.fetchAll` fetches them by
+`CKRecord.ID` — no schema dependency, and records that don't exist yet come
+back as per-id failures instead of throwing. `SyncTransport.trackedKeys`
+carries that key list.
+
 ### Crash to avoid re-introducing
 
 `NSUbiquitousKeyValueStore.default` raises an **Objective-C exception**
@@ -154,12 +164,11 @@ pulls. If sync ever looks one-directional again, check those first.
    cleaning up test pollution. They must outlive any offline gap or deleted
    habits resurrect, so `Merge.compacted` keeps them 90 days; the file shrinks
    to ~12 KB once they age out. Don't shorten that window casually.
-3. **Verify CloudKit end-to-end.** The transport compiles, signs and its
-   container registers, but the merge tests all run against `FakeTransport` —
-   nothing here proves records actually round-trip through Apple's service.
-   Settings → Sync now shows the active backend and the transport's last
-   report (`uploaded N record(s)`, `not signed into iCloud`, `offline`, …);
-   that's the fastest way to tell. Falling back is one line:
+3. **Confirm a full CloudKit round-trip.** Mac upload is verified
+   (`uploaded 4 record(s)`, 2026-08-24) and the fetch-by-id fix cleared the
+   phone's CKError 15, but a phone→Mac merge through CloudKit hasn't been
+   watched end to end. Settings → Sync shows the active backend and the
+   transport's last report. Falling back is one line:
    `SyncService.backend = .keyValue`.
 4. **Blocked websites and Summary preferences still don't sync.** Session
    types now do (2026-08-24). Blocked sites are Mac-only behaviour so syncing
