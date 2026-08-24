@@ -46,25 +46,30 @@ final class DailyStatsTests: XCTestCase {
 
     func testPerTypeMinutes() {
         var stats = DailyStats.empty()
-        stats.recordBreakSession(durationSeconds: 600, typeId: "active", startDate: Date())
-        stats.recordBreakSession(durationSeconds: 300, typeId: "stretch", startDate: Date())
-        stats.recordBreakSession(durationSeconds: 180, typeId: "relax", startDate: Date())
-        stats.recordBreakSession(durationSeconds: 120, typeId: "active", startDate: Date())
+        stats.recordBreakSession(durationSeconds: 600, typeId: "move", startDate: Date())
+        stats.recordBreakSession(durationSeconds: 300, typeId: "break", startDate: Date())
+        stats.recordBreakSession(durationSeconds: 180, typeId: "needs", startDate: Date())
+        stats.recordBreakSession(durationSeconds: 120, typeId: "move", startDate: Date())
 
-        XCTAssertEqual(stats.minutes(for: "active"), 12)
-        XCTAssertEqual(stats.minutes(for: "stretch"), 5)
-        XCTAssertEqual(stats.minutes(for: "relax"), 3)
+        XCTAssertEqual(stats.minutes(for: "move"), 12)
+        XCTAssertEqual(stats.minutes(for: "break"), 5)
+        XCTAssertEqual(stats.minutes(for: "needs"), 3)
         XCTAssertEqual(stats.totalBreakSeconds, 1200)
         XCTAssertEqual(stats.breakSessionsCompleted, 4)
     }
 
-    func testMeetingMinutesRollUpIntoFocus() {
+    func testLegacyTypeIdsMapOntoCurrentTypes() {
         var stats = DailyStats.empty()
         stats.recordFocusSession(durationSeconds: 1500, standingSeconds: 0, typeId: "focus", startDate: Date())
-        stats.recordFocusSession(durationSeconds: 1800, standingSeconds: 0, typeId: "meeting", startDate: Date())
+        stats.recordFocusSession(durationSeconds: 1800, standingSeconds: 0, typeId: "meeting_focus", startDate: Date())
+        stats.recordBreakSession(durationSeconds: 600, typeId: "active", startDate: Date())
+        stats.recordBreakSession(durationSeconds: 300, typeId: "stretch", startDate: Date())
+        stats.recordBreakSession(durationSeconds: 300, typeId: "relax", startDate: Date())
 
-        XCTAssertEqual(stats.minutes(for: "focus"), 55)
+        XCTAssertEqual(stats.minutes(for: "focus"), 25)
         XCTAssertEqual(stats.minutes(for: "meeting"), 30)
+        XCTAssertEqual(stats.minutes(for: "move"), 15) // active + stretch
+        XCTAssertEqual(stats.minutes(for: "needs"), 5) // relax
     }
 
     func testTotalSittingSeconds() {

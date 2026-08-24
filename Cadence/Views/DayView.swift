@@ -1,0 +1,355 @@
+import SwiftUI
+
+struct DayView: View {
+    @Bindable var state: AppState
+
+    var body: some View {
+        VStack(spacing: 0) {
+            TimelineView(.periodic(from: .now, by: 15)) { context in
+                DayGrid(state: state, now: context.date)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+            Rectangle().fill(Theme.divider).frame(height: 1)
+
+            DayBottomBar(state: state)
+        }
+    }
+}
+
+/// Shared geometry for the Day grid. Its resolved cell size is also the
+/// reference the Week / Habit / Sleep rows match so all pages read as one
+/// system and show consistent row heights at any window size.
+enum DayGridLayout {
+    static let cellGap: CGFloat = 5
+    static let groupGap: CGFloat = 15
+    static let rowGap: CGFloat = 5
+    static let labelWidth: CGFloat = 64
+    static let labelGap: CGFloat = 14
+    /// The cell size every page aims for. Row size is driven by width alone,
+    /// so a shorter window scrolls instead of shrinking its rows.
+    static let standardCell: CGFloat = 24
+
+    struct Resolution {
+        let cell: CGFloat
+        let needsScroll: Bool
+    }
+
+    /// The size a cell wants based on fitting 12 columns across `totalWidth`
+    /// (the full view width, before the 20pt side padding).
+    static func widthCell(totalWidth: CGFloat) -> CGFloat {
+        (totalWidth - 40 - labelWidth - labelGap - 2 * groupGap - 9 * cellGap) / 12
+    }
+
+    /// The cell size for a page of this width: the standard size, shrunk only
+    /// when the window is too narrow to fit 12 columns at it. Height never
+    /// affects the size — see `resolve`.
+    static func cell(forWidth totalWidth: CGFloat) -> CGFloat {
+        max(6, min(standardCell, widthCell(totalWidth: totalWidth)))
+    }
+
+    /// The Day grid's cell size plus whether 24 rows fit the available height.
+    /// Rows keep their size when they don't fit; the grid scrolls instead.
+    static func resolve(gridWidth: CGFloat, gridHeight: CGFloat) -> Resolution {
+        let cell = cell(forWidth: gridWidth)
+        let needed = 24 * cell + 23 * rowGap + 24
+        return Resolution(cell: cell, needsScroll: needed > gridHeight)
+    }
+
+    /// The Day grid's cell size, for the other pages to match their rows to.
+    static func matchingCell(pageWidth: CGFloat) -> CGFloat {
+        cell(forWidth: pageWidth)
+    }
+}
+
+/// 24 hour rows × 12 five-minute cells, grouped in threes (15-minute groups),
+/// hour labels on the right, and the current block highlighted.
+private struct DayGrid: View {
+    let state: AppState
+    let now: Date
+
+    private let cellGap = DayGridLayout.cellGap
+    private let groupGap = DayGridLayout.groupGap
+    private let rowGap = DayGridLayout.rowGap
+    private let labelWidth = DayGridLayout.labelWidth
+    private let labelGap = DayGridLayout.labelGap
+
+    var body: some View {
+        let blocks = DayTimeline.blockTypes(
+            for: now,
+            log: state.statsStore.today.sessionLog,
+            activeSession: state.activeSession.map { ($0.typeId, $0.startDate) },
+            sleepIntervals: state.sleepStore.intervals(forDayKey: DayRows.key(for: now)),
+            now: now
+        )
+        // The active session's remaining planned time, drawn dimmed.
+        let projected: [String?] = state.activeSession.map { session in
+            DayTimeline.projectedBlocks(
+                for: now,
+                session: (session.typeId, session.targetEndDate),
+                actual: blocks,
+                now: now
+            )
+        } ?? Array(repeating: nil, count: DayTimeline.blocksPerDay)
+        let calendar = Calendar.current
+        let currentBlock = (calendar.component(.hour, from: now) * 60 + calendar.component(.minute, from: now)) / 5
+
+        GeometryReader { geo in
+            let resolution = DayGridLayout.resolve(gridWidth: geo.size.width, gridHeight: geo.size.height)
+            let cell = resolution.cell
+            let needsScroll = resolution.needsScroll
+
+            let grid = VStack(spacing: rowGap) {
+                ForEach(0..<24, id: \.self) { hour in
+                    hourRow(hour: hour, cell: cell, blocks: blocks, projected: projected, currentBlock: currentBlock)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+
+            if needsScroll {
+                ScrollView { grid }
+            } else {
+                grid.frame(maxHeight: .infinity)
+            }
+        }
+    }
+
+    private func hourRow(hour: Int, cell: CGFloat, blocks: [String?], projected: [String?], currentBlock: Int) -> some View {
+        let isCurrentHour = currentBlock / 12 == hour
+        return HStack(spacing: 0) {
+            EdgeTab(side: .leading, height: min(24, cell * 0.85))
+                .opacity(isCurrentHour ? 1 : 0)
+            Spacer(minLength: 0)
+
+            Text(hourLabel(hour))
+                .font(.system(size: 14, weight: isCurrentHour ? .bold : .regular))
+                .foregroundStyle(isCurrentHour ? Theme.textPrimary : Theme.textSecondary)
+                .frame(width: labelWidth, alignment: .leading)
+                .padding(.trailing, labelGap)
+
+            HStack(spacing: groupGap) {
+                ForEach(0..<4, id: \.self) { group in
+                    HStack(spacing: cellGap) {
+                        ForEach(0..<3, id: \.self) { slot in
+                            let index = hour * 12 + group * 3 + slot
+                            blockCell(index: index, size: cell, typeId: blocks[index],
+                                      projectedTypeId: projected[index], isCurrent: index == currentBlock)
+                        }
+                    }
+                }
+            }
+
+            Spacer(minLength: 0)
+            EdgeTab(side: .trailing, height: min(24, cell * 0.85))
+                .opacity(isCurrentHour ? 1 : 0)
+        }
+        .frame(height: cell)
+    }
+
+    private func blockColor(_ typeId: String) -> Color {
+        typeId == DayTimeline.sleepTypeId
+            ? Theme.nightDim
+            : state.sessionTypeStore.displayConfig(for: typeId)?.color ?? Theme.cellEmpty
+    }
+
+    private func blockCell(index: Int, size: CGFloat, typeId: String?, projectedTypeId: String?, isCurrent: Bool) -> some View {
+        // Solid where a session/sleep actually landed; dimmed where the active
+        // session still plans to reach; empty otherwise.
+        let fill: Color = if let typeId {
+            blockColor(typeId)
+        } else if let projectedTypeId {
+            blockColor(projectedTypeId).opacity(0.5)
+        } else {
+            Theme.cellEmpty
+        }
+        return RoundedRectangle(cornerRadius: Theme.radius)
+            .fill(fill)
+            .frame(width: size, height: size)
+            .overlay {
+                if isCurrent {
+                    RoundedRectangle(cornerRadius: Theme.radius)
+                        .strokeBorder(Color.white, lineWidth: 2.5)
+                        .padding(-2)
+                }
+            }
+    }
+
+    private func hourLabel(_ hour: Int) -> String {
+        // Only midnight and noon carry am/pm; the rest are bare hours.
+        switch hour {
+        case 0: "12am"
+        case 12: "12pm"
+        case 1...11: "\(hour)"
+        default: "\(hour - 12)"
+        }
+    }
+}
+
+/// Idle ("No Session Active" + Start Session) or the active-session controls,
+/// plus the "Recommend next" row and the inline posture prompt.
+private struct DayBottomBar: View {
+    @Bindable var state: AppState
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let prompt = state.posturePrompt {
+                postureBanner(prompt)
+            }
+
+            if state.isIdleNudgeVisible && state.activeSession == nil {
+                idleNudgeBanner
+            }
+
+            if let session = state.activeSession,
+               let config = state.sessionTypeStore.config(for: session.typeId) {
+                activeRow(session: session, config: config)
+                detailRow(session: session, config: config)
+            } else {
+                idleRow
+            }
+
+            recommendRow
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(20)
+    }
+
+    private var idleRow: some View {
+        HStack {
+            Text("No Session Active")
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(Theme.textPrimary)
+                .scalableTitle()
+            Spacer(minLength: 8)
+            ChipButton(label: "Start Session") {
+                state.activePanel = .newSession
+            }
+        }
+    }
+
+    private func activeRow(session: Session, config: SessionTypeConfig) -> some View {
+        let nameBlock = HStack(spacing: 12) {
+            RoundedRectangle(cornerRadius: Theme.radius)
+                .fill(config.color)
+                .frame(width: 34, height: 34)
+                .overlay {
+                    TypeIcon(symbol: config.icon, size: 17)
+                        .foregroundStyle(Theme.onFill)
+                }
+            Text(config.name)
+                .font(.system(size: 24, weight: .bold))
+                .foregroundStyle(Theme.textPrimary)
+                .scalableTitle()
+        }
+
+        return ViewThatFits(in: .horizontal) {
+            // Wide: name and all controls on one line.
+            HStack(spacing: 12) {
+                nameBlock
+                Spacer(minLength: 8)
+                controlButtons
+            }
+            // Narrow: name on top, controls wrap onto the next line(s).
+            VStack(alignment: .leading, spacing: 12) {
+                nameBlock
+                FlowLayout(spacing: 8) { controlButtons }
+            }
+        }
+    }
+
+    @ViewBuilder private var controlButtons: some View {
+        ChipButton(label: "-5m") { state.subtractFiveMinutes() }
+        ChipButton(label: "+5m") { state.addFiveMinutes() }
+        ChipButton(label: "Switch") { state.beginSwitch() }
+        ChipButton(label: "End") { state.endSession() }
+    }
+
+    private func detailRow(session: Session, config: SessionTypeConfig) -> some View {
+        // Reading `remaining` ties this row to the timer's tick.
+        let _ = state.timerEngine.remaining
+        var parts: [String] = []
+        if state.isInOvertime {
+            parts.append("+\(max(1, Int(session.overtime / 60)))m over")
+        } else {
+            parts.append("until \(session.targetEndDate.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute()))")
+        }
+        parts.append("\(Int(session.elapsed / 60)) / \(Int(session.totalDuration / 60))m")
+        if config.sitStandEnabled, state.sitStandManager.isActive {
+            let minutes = max(0, Int(state.sitStandManager.phaseRemaining / 60))
+            let next = state.sitStandManager.currentPhase.next == .stand ? "stand" : "sit"
+            parts.append("\(minutes)m until \(next)")
+        }
+        return Text(parts.joined(separator: "  •  "))
+            .font(.system(size: 17))
+            .foregroundStyle(Theme.textSecondary)
+    }
+
+    private var recommendRow: some View {
+        HStack(spacing: 10) {
+            Text("Recommend next")
+                .font(.system(size: 17))
+                .foregroundStyle(Theme.textSecondary)
+            if let suggestion = state.suggestedNextSession() {
+                Button {
+                    state.startSuggestedSession()
+                } label: {
+                    HStack(spacing: 7) {
+                        Text(suggestion.config.name)
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(Theme.textPrimary)
+                        Image(systemName: "arrow.right")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(Theme.textPrimary)
+                    }
+                }
+                .buttonStyle(.plain)
+                .help(suggestion.reason ?? "")
+            }
+        }
+    }
+
+    private var idleNudgeBanner: some View {
+        banner(icon: "bell.badge", message: "You've been at your computer a while without a session") {
+            ChipButton(label: "Start Session", prominent: true) {
+                state.dismissIdleNudge()
+                state.activePanel = .newSession
+            }
+            ChipButton(label: "Not today") { state.suppressIdleNudgeForToday() }
+            ChipButton(label: "Dismiss") { state.dismissIdleNudge() }
+        }
+    }
+
+    private func postureBanner(_ prompt: PosturePhase) -> some View {
+        banner(icon: prompt.icon, message: "Time to \(prompt == .stand ? "stand up" : "sit down")") {
+            ChipButton(label: "Switch", prominent: true) { state.acceptPostureSwitch() }
+            ChipButton(label: "Dismiss") { state.dismissPosturePrompt() }
+        }
+    }
+
+    /// Inline banner: message on its own line above the buttons, so the text
+    /// never gets squeezed into a one-character column by the chips beside it.
+    /// The buttons wrap to further lines when the window is narrow.
+    private func banner<Buttons: View>(
+        icon: String,
+        message: String,
+        @ViewBuilder buttons: () -> Buttons
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                Image(systemName: icon)
+                    .foregroundStyle(Theme.accent)
+                Text(message)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            }
+            FlowLayout(spacing: 8) { buttons() }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Theme.chip.opacity(0.5))
+        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+    }
+}

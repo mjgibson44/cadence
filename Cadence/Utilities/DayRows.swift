@@ -1,0 +1,181 @@
+import Foundation
+
+/// One row in the Week / Habit / Sleep lists: a calendar day with the labels
+/// the right-hand column shows ("21 T") and month-divider metadata.
+struct DayRow: Identifiable, Equatable {
+    let date: Date
+    let key: String // yyyy-MM-dd
+    let dayNumber: Int
+    let weekdayLetter: String
+    let isFirstOfMonth: Bool
+    let monthLabel: String // "AUG"
+    let isToday: Bool
+
+    var id: String { key }
+}
+
+enum DayRows {
+    static let keyFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
+
+    static func key(for date: Date) -> String {
+        keyFormatter.string(from: date)
+    }
+
+    static func date(for key: String) -> Date? {
+        keyFormatter.date(from: key)
+    }
+
+    /// Chronological rows from `earliest` (or `minimumDays` back, whichever is
+    /// older) through today. Oldest first so today sits at the bottom.
+    static func rows(from earliest: Date?, minimumDays: Int = 14, today: Date = Date()) -> [DayRow] {
+        let calendar = Calendar.current
+        let end = calendar.startOfDay(for: today)
+        let fallbackStart = calendar.date(byAdding: .day, value: -(minimumDays - 1), to: end)!
+        var start = fallbackStart
+        if let earliest {
+            start = min(calendar.startOfDay(for: earliest), fallbackStart)
+        }
+
+        let monthFormatter = DateFormatter()
+        monthFormatter.dateFormat = "MMM"
+
+        var rows: [DayRow] = []
+        var day = start
+        while day <= end {
+            let components = calendar.dateComponents([.day, .weekday], from: day)
+            let weekdaySymbol = calendar.veryShortWeekdaySymbols[(components.weekday ?? 1) - 1]
+            rows.append(DayRow(
+                date: day,
+                key: key(for: day),
+                dayNumber: components.day ?? 1,
+                weekdayLetter: weekdaySymbol,
+                isFirstOfMonth: components.day == 1,
+                monthLabel: monthFormatter.string(from: day).uppercased(),
+                isToday: day == end
+            ))
+            day = calendar.date(byAdding: .day, value: 1, to: day)!
+        }
+        return rows
+    }
+}
+
+/// Maps a day's session log onto the Day grid's 288 five-minute blocks.
+enum DayTimeline {
+    static let blockSeconds: TimeInterval = 5 * 60
+    static let blocksPerDay = 288
+    /// Pseudo type id for blocks filled from sleep data rather than sessions.
+    static let sleepTypeId = "sleep"
+
+    /// The winning typeId per block, or nil when no type covered the majority
+    /// (> 50%) of that block. `activeSession` paints the in-progress session.
+    /// Sleep intervals fill only blocks no session claimed.
+    static func blockTypes(
+        for day: Date,
+        log: [SessionEntry],
+        activeSession: (typeId: String, startDate: Date)?,
+        sleepIntervals: [(startMinute: Int, endMinute: Int)] = [],
+        now: Date = Date()
+    ) -> [String?] {
+        let dayStart = Calendar.current.startOfDay(for: day)
+        var intervals: [(typeId: String, start: Date, end: Date)] = log.map {
+            ($0.category, $0.startDate, $0.endDate)
+        }
+        if let active = activeSession, now > active.startDate {
+            intervals.append((active.typeId, active.startDate, now))
+        }
+
+        var blocks = [String?](repeating: nil, count: blocksPerDay)
+
+        if !intervals.isEmpty {
+            for index in 0..<blocksPerDay {
+                let blockStart = dayStart.addingTimeInterval(Double(index) * blockSeconds)
+                let blockEnd = blockStart.addingTimeInterval(blockSeconds)
+                var overlap: [String: TimeInterval] = [:]
+                for interval in intervals {
+                    let seconds = min(interval.end, blockEnd).timeIntervalSince(max(interval.start, blockStart))
+                    if seconds > 0 {
+                        overlap[interval.typeId, default: 0] += seconds
+                    }
+                }
+                if let winner = overlap.max(by: { $0.value < $1.value }),
+                   winner.value > blockSeconds / 2 {
+                    blocks[index] = winner.key
+                }
+            }
+        }
+
+        let blockMinutes = Int(blockSeconds / 60)
+        for interval in sleepIntervals {
+            for index in 0..<blocksPerDay where blocks[index] == nil {
+                let blockStart = index * blockMinutes
+                let overlap = min(interval.endMinute, blockStart + blockMinutes) - max(interval.startMinute, blockStart)
+                if Double(overlap) > Double(blockMinutes) / 2 {
+                    blocks[index] = sleepTypeId
+                }
+            }
+        }
+        return blocks
+    }
+
+    struct TimelineSegment: Equatable {
+        let typeId: String
+        let start: Int
+        let length: Int
+    }
+
+    /// The Week timeline's fixed clock window: 6:00am → midnight. Cropping
+    /// the (mostly asleep) small hours gives the awake day more horizontal
+    /// resolution while keeping one shared axis, so clock times still align
+    /// vertically across rows. Sleep that intrudes (before wake, after an
+    /// early bedtime) still draws inside the window.
+    static let weekTimelineBlocks = (6 * 12)..<blocksPerDay
+
+    /// Merges the per-block types into contiguous runs — the Week timeline
+    /// draws each run as one proportional segment on a 24h axis.
+    static func segments(from blocks: [String?]) -> [TimelineSegment] {
+        var result: [TimelineSegment] = []
+        var index = 0
+        while index < blocks.count {
+            guard let typeId = blocks[index] else {
+                index += 1
+                continue
+            }
+            var end = index + 1
+            while end < blocks.count, blocks[end] == typeId {
+                end += 1
+            }
+            result.append(TimelineSegment(typeId: typeId, start: index, length: end - index))
+            index = end
+        }
+        return result
+    }
+
+    /// Blocks the active session still plans to cover (now → its target end),
+    /// drawn dimmed as a preview. Excludes blocks already actually filled, so a
+    /// block flips from projected to solid once the majority of it has elapsed.
+    /// Ending early drops the session (and its projection); extending pushes
+    /// `end` later, adding more projected blocks.
+    static func projectedBlocks(
+        for day: Date,
+        session: (typeId: String, end: Date),
+        actual: [String?],
+        now: Date = Date()
+    ) -> [String?] {
+        let dayStart = Calendar.current.startOfDay(for: day)
+        var blocks = [String?](repeating: nil, count: blocksPerDay)
+        guard session.end > now else { return blocks }
+        for index in 0..<blocksPerDay where actual[index] == nil {
+            let blockStart = dayStart.addingTimeInterval(Double(index) * blockSeconds)
+            let blockEnd = blockStart.addingTimeInterval(blockSeconds)
+            let overlap = min(session.end, blockEnd).timeIntervalSince(max(now, blockStart))
+            if overlap > blockSeconds / 2 {
+                blocks[index] = session.typeId
+            }
+        }
+        return blocks
+    }
+}

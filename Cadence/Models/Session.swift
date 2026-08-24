@@ -1,6 +1,6 @@
 import Foundation
 
-struct Session {
+struct Session: Codable, Equatable {
     let mode: SessionMode
     let typeId: String
     let totalDuration: TimeInterval
@@ -44,6 +44,16 @@ struct Session {
         self.totalDuration = previous.totalDuration + additionalSeconds
         self.startDate = previous.startDate
         self.targetEndDate = previous.targetEndDate.addingTimeInterval(additionalSeconds)
+    }
+
+    /// Rebuilds a session from a persisted snapshot, preserving its original
+    /// start and target so elapsed/remaining stay truthful across launches.
+    init(typeId: String, mode: SessionMode, totalDuration: TimeInterval, startDate: Date, targetEndDate: Date) {
+        self.typeId = typeId
+        self.mode = mode
+        self.totalDuration = totalDuration
+        self.startDate = startDate
+        self.targetEndDate = targetEndDate
     }
 
     /// Re-target the end date of an existing session to an arbitrary instant

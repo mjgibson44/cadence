@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import CoreGraphics
 import Foundation
@@ -91,3 +92,19 @@ final class IdleNudger {
         return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyEvent)
     }
 }
+#else
+import Foundation
+import Observation
+
+/// iOS has no system-wide idle signal (and no always-running process), so the
+/// nudge is inert there. Same API so AppState needs no platform branches.
+@Observable
+final class IdleNudger {
+    private(set) var lastSessionActivityAt: Date = Date()
+    func attach(to state: AppState) {}
+    func start() {}
+    func stop() {}
+    func noteSessionActivity() { lastSessionActivityAt = Date() }
+    func suppressUntilTomorrow() {}
+}
+#endif
