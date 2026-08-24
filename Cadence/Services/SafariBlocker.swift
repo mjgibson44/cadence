@@ -1,3 +1,4 @@
+#if os(macOS)
 import AppKit
 import Foundation
 
@@ -196,3 +197,22 @@ final class SafariBlocker: @unchecked Sendable {
         }
     }
 }
+
+#else
+import Foundation
+
+/// iOS can't drive other apps over Apple Events, so Safari blocking doesn't
+/// exist there. This stub keeps WebsiteBlocker's call sites platform-free.
+enum SafariAutomationStatus: Equatable {
+    case granted, denied, notDetermined, safariNotRunning, unknown
+}
+
+struct SafariBlocker {
+    init(redirectBase: String) {}
+    func start(domains: [String]) {}
+    func stop() {}
+    static func automationStatus() -> SafariAutomationStatus { .unknown }
+    static func requestAutomationAccess() -> SafariAutomationStatus { .unknown }
+    static func openAutomationSettings() {}
+}
+#endif

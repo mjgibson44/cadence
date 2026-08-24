@@ -1,0 +1,311 @@
+import XCTest
+@testable import Cadence
+
+/// A transport standing in for iCloud: same contract, in memory, so the
+/// two-device orchestration can be tested without an account or network.
+final class FakeTransport: SyncTransport {
+    var onExternalChange: (([String]) -> Void)?
+    var storage: [String: Data] = [:]
+    var synchronizeCount = 0
+
+    func data(forKey key: String) -> Data? { storage[key] }
+    func set(_ data: Data, forKey key: String) { storage[key] = data }
+    func synchronize() { synchronizeCount += 1 }
+
+    /// Simulates the other device having pushed, then iCloud notifying us.
+    func deliver(_ storage: [String: Data]) {
+        for (key, value) in storage { self.storage[key] = value }
+        onExternalChange?(Array(storage.keys))
+    }
+}
+
+@MainActor
+final class SyncServiceTests: XCTestCase {
+
+    /// One simulated device: its own stores, sharing a transport.
+    private struct Device {
+        let habits: HabitStore
+        let sleep: SleepStore
+        let stats: StatsStore
+        let sync: SyncService
+
+        init(transport: SyncTransport) {
+            habits = HabitStore(persisted: false)
+            sleep = SleepStore(persisted: false)
+            stats = StatsStore(persisted: false)
+            sync = SyncService(transport: transport)
+            sync.attach(habitStore: habits, sleepStore: sleep, statsStore: stats)
+        }
+    }
+
+    func testPushUploadsAllThreeStores() {
+        let transport = FakeTransport()
+        let device = Device(transport: transport)
+        device.habits.add(name: "Steps")
+        device.sync.push()
+        XCTAssertNotNil(transport.storage[SyncService.Key.habits])
+        XCTAssertNotNil(transport.storage[SyncService.Key.sleep])
+        XCTAssertNotNil(transport.storage[SyncService.Key.sessions])
+        XCTAssertEqual(transport.synchronizeCount, 1)
+    }
+
+    func testHabitCreatedOnOneDeviceArrivesOnTheOther() {
+        let mac = FakeTransport()
+        let phone = FakeTransport()
+        let deviceA = Device(transport: mac)
+        let deviceB = Device(transport: phone)
+
+        deviceA.habits.add(name: "Stretch")
+        deviceA.sync.push()
+
+        phone.deliver(mac.storage)
+        XCTAssertEqual(deviceB.habits.habits.map(\.name), ["Stretch"])
+    }
+
+    func testTickOnPhoneAppearsOnMac() {
+        let mac = FakeTransport()
+        let phone = FakeTransport()
+        let macDevice = Device(transport: mac)
+        let phoneDevice = Device(transport: phone)
+
+        // Both start from the same habit.
+        let id = macDevice.habits.add(name: "Water")
+        macDevice.sync.push()
+        phone.deliver(mac.storage)
+
+        let key = DayRows.key(for: Date())
+        phoneDevice.habits.setCompleted(true, habitId: id, on: key)
+        phoneDevice.sync.push()
+        mac.deliver(phone.storage)
+
+        XCTAssertTrue(macDevice.habits.isCompleted(id, on: key))
+    }
+
+    func testUntickPropagatesRatherThanBeingResurrected() {
+        // The tombstone case: the Mac still thinks it's ticked; the phone's
+        // newer untick must win, not the Mac's stale true.
+        let mac = FakeTransport()
+        let phone = FakeTransport()
+        let macDevice = Device(transport: mac)
+        let phoneDevice = Device(transport: phone)
+
+        let id = macDevice.habits.add(name: "Journal")
+        let key = DayRows.key(for: Date())
+        macDevice.habits.setCompleted(true, habitId: id, on: key)
+        macDevice.sync.push()
+        phone.deliver(mac.storage)
+        XCTAssertTrue(phoneDevice.habits.isCompleted(id, on: key))
+
+        phoneDevice.habits.setCompleted(false, habitId: id, on: key)
+        phoneDevice.sync.push()
+        mac.deliver(phone.storage)
+
+        XCTAssertFalse(macDevice.habits.isCompleted(id, on: key),
+                       "the newer untick must survive the merge")
+    }
+
+    func testSleepEnteredOnPhoneArrivesOnMac() {
+        let mac = FakeTransport()
+        let phone = FakeTransport()
+        let macDevice = Device(transport: mac)
+        let phoneDevice = Device(transport: phone)
+
+        let key = DayRows.key(for: Date())
+        phoneDevice.sleep.setEntry(SleepEntry(dateKey: key, bedMinutes: -150, wakeMinutes: 420))
+        phoneDevice.sync.push()
+        mac.deliver(phone.storage)
+
+        XCTAssertEqual(macDevice.sleep.entry(for: key)?.wakeMinutes, 420)
+    }
+
+    func testSessionsFromBothDevicesSurvive() {
+        let mac = FakeTransport()
+        let phone = FakeTransport()
+        let macDevice = Device(transport: mac)
+        let phoneDevice = Device(transport: phone)
+        let calendar = Calendar.current
+        let dateKey = DayRows.key(for: Date())
+
+        func day(_ hour: Int) -> DailyStats {
+            let start = calendar.date(bySettingHour: hour, minute: 0, second: 0, of: Date())!
+            var stats = DailyStats(date: dateKey)
+            stats.sessionLog = [SessionEntry(id: UUID(), category: "focus", durationSeconds: 1800,
+                                            startDate: start, endDate: start.addingTimeInterval(1800))]
+            return stats
+        }
+        macDevice.stats.seed(days: [day(9)])
+        phoneDevice.stats.seed(days: [day(15)])
+
+        phoneDevice.sync.push()
+        mac.deliver(phone.storage)
+
+        XCTAssertEqual(macDevice.stats.allDays.first { $0.date == dateKey }?.sessionLog.count, 2,
+                       "sessions must union across devices, not overwrite")
+    }
+
+    func testRepeatedSyncConverges() {
+        // Push/pull in a loop must settle, not oscillate or duplicate.
+        let shared = FakeTransport()
+        let deviceA = Device(transport: shared)
+        let deviceB = Device(transport: shared)
+
+        deviceA.habits.add(name: "Read")
+        for _ in 0..<3 {
+            deviceA.sync.sync()
+            deviceB.sync.sync()
+        }
+        XCTAssertEqual(deviceA.habits.habits.count, 1)
+        XCTAssertEqual(deviceB.habits.habits.count, 1)
+    }
+
+    func testLocalEditIsNotClobberedByItsOwnEcho() {
+        // iCloud echoes our own write back as an "external change"; applying it
+        // must be a no-op rather than reverting newer local edits.
+        let transport = FakeTransport()
+        let device = Device(transport: transport)
+        let id = device.habits.add(name: "Steps")
+        device.sync.push()
+
+        let echo = transport.storage
+        var edited = device.habits.habits.first { $0.id == id }!
+        edited.name = "Steps 10k"
+        device.habits.update(edited)
+        transport.deliver(echo)
+
+        XCTAssertEqual(device.habits.habits.first?.name, "Steps 10k")
+    }
+}
+
+/// Live active-session sync: the timer itself moving between devices.
+@MainActor
+final class LiveSessionSyncTests: XCTestCase {
+
+    private struct Device {
+        let state: AppState
+        let sync: SyncService
+
+        init(transport: SyncTransport) {
+            let sync = SyncService(transport: transport)
+            self.sync = sync
+            state = AppState(statsStore: StatsStore(persisted: false),
+                             habitStore: HabitStore(persisted: false),
+                             sleepStore: SleepStore(persisted: false),
+                             syncService: sync)
+        }
+    }
+
+    override func setUp() {
+        super.setUp()
+        UserDefaults.standard.removeObject(forKey: "cadence.activeSession")
+    }
+
+    override func tearDown() {
+        UserDefaults.standard.removeObject(forKey: "cadence.activeSession")
+        super.tearDown()
+    }
+
+    func testSessionStartedOnMacAppearsOnPhone() {
+        let macT = FakeTransport(), phoneT = FakeTransport()
+        let mac = Device(transport: macT), phone = Device(transport: phoneT)
+
+        mac.state.selectedTypeId = "focus"
+        mac.state.selectPreset(45)
+        mac.state.startSession()
+
+        phoneT.deliver(macT.storage)
+
+        XCTAssertNotNil(phone.state.activeSession)
+        XCTAssertEqual(phone.state.activeSession?.typeId, "focus")
+        // Absolute dates, so the phone computes the same remaining time.
+        XCTAssertEqual(phone.state.activeSession?.targetEndDate.timeIntervalSince1970 ?? 0,
+                       mac.state.activeSession?.targetEndDate.timeIntervalSince1970 ?? -1,
+                       accuracy: 0.5)
+    }
+
+    func testEndingOnPhoneClearsTheMac() {
+        let macT = FakeTransport(), phoneT = FakeTransport()
+        let mac = Device(transport: macT), phone = Device(transport: phoneT)
+
+        mac.state.selectedTypeId = "focus"
+        mac.state.selectPreset(45)
+        mac.state.startSession()
+        phoneT.deliver(macT.storage)
+        XCTAssertNotNil(phone.state.activeSession)
+
+        phone.state.endSession()
+        macT.deliver(phoneT.storage)
+
+        XCTAssertNil(mac.state.activeSession, "ending on one device must clear the other")
+    }
+
+    /// The duplicate-logging trap: only the device that ends a session records
+    /// it. The adopter must clear silently.
+    func testAdoptingAnEndDoesNotDoubleLogTheSession() {
+        let macT = FakeTransport(), phoneT = FakeTransport()
+        let mac = Device(transport: macT), phone = Device(transport: phoneT)
+
+        mac.state.selectedTypeId = "focus"
+        mac.state.selectPreset(45)
+        mac.state.startSession()
+        phoneT.deliver(macT.storage)
+
+        phone.state.endSession()           // phone logs it (too short to record here)
+        macT.deliver(phoneT.storage)       // mac must NOT log its own copy
+
+        let macLogged = mac.state.statsStore.today.sessionLog.count
+        XCTAssertEqual(macLogged, 0, "the adopting device must not create its own log entry")
+    }
+
+    func testExtendingOnOneDeviceMovesTheOthersEndTime() {
+        let macT = FakeTransport(), phoneT = FakeTransport()
+        let mac = Device(transport: macT), phone = Device(transport: phoneT)
+
+        mac.state.selectedTypeId = "focus"
+        mac.state.selectPreset(45)
+        mac.state.startSession()
+        phoneT.deliver(macT.storage)
+        let before = phone.state.activeSession!.targetEndDate
+
+        mac.state.addFiveMinutes()
+        phoneT.deliver(macT.storage)
+
+        let after = phone.state.activeSession!.targetEndDate
+        XCTAssertEqual(after.timeIntervalSince(before), 300, accuracy: 1)
+    }
+
+    func testStaleRemoteRecordDoesNotOverrideNewerLocalChange() {
+        let transport = FakeTransport()
+        let device = Device(transport: transport)
+
+        device.state.selectedTypeId = "focus"
+        device.state.selectPreset(45)
+        device.state.startSession()
+        let stale = transport.storage          // snapshot of the original push
+
+        device.state.addFiveMinutes()          // newer local change
+        let extended = device.state.activeSession!.targetEndDate
+
+        transport.deliver(stale)               // stale echo arrives late
+
+        XCTAssertEqual(device.state.activeSession?.targetEndDate.timeIntervalSince1970 ?? 0,
+                       extended.timeIntervalSince1970, accuracy: 0.5,
+                       "a stale record must not roll back a newer local edit")
+    }
+
+    func testSwitchingTypeOnOneDevicePropagates() {
+        let macT = FakeTransport(), phoneT = FakeTransport()
+        let mac = Device(transport: macT), phone = Device(transport: phoneT)
+
+        mac.state.selectedTypeId = "focus"
+        mac.state.selectPreset(45)
+        mac.state.startSession()
+        phoneT.deliver(macT.storage)
+
+        mac.state.selectedTypeId = "break"
+        mac.state.selectPreset(15)
+        mac.state.startSession()               // switch
+        phoneT.deliver(macT.storage)
+
+        XCTAssertEqual(phone.state.activeSession?.typeId, "break")
+    }
+}

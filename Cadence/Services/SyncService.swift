@@ -1,0 +1,197 @@
+import Foundation
+import Observation
+
+/// Where synced blobs live. Abstracted so the orchestration below can be
+/// tested without iCloud (and so CloudKit could replace the transport later
+/// without touching the merge logic).
+protocol SyncTransport: AnyObject {
+    func data(forKey key: String) -> Data?
+    func set(_ data: Data, forKey key: String)
+    /// Nudges the backing store to exchange with the server.
+    func synchronize()
+    /// Called when another device's changes arrive.
+    var onExternalChange: (([String]) -> Void)? { get set }
+}
+
+/// iCloud key-value storage. Chosen over CloudKit records because Cadence's
+/// data is small (tens of KB), already shaped as mergeable maps, and KVS
+/// pushes changes between devices within seconds for free.
+///
+/// Watch the ceiling: KVS allows 1MB total. Habits and sleep are trivially
+/// small, but the session log grows daily — see `SyncService.isNearCapacity`.
+final class CloudKeyValueTransport: SyncTransport {
+    /// `NSUbiquitousKeyValueStore.default` throws an Objective-C exception —
+    /// not catchable in Swift — when the app lacks the KVS entitlement or the
+    /// user isn't signed into iCloud. So check first and fall back to a no-op
+    /// transport rather than crashing an unsigned build.
+    static var isAvailable: Bool {
+        FileManager.default.ubiquityIdentityToken != nil
+    }
+
+    var onExternalChange: (([String]) -> Void)?
+    private let store = NSUbiquitousKeyValueStore.default
+    private var observer: NSObjectProtocol?
+
+    init() {
+        observer = NotificationCenter.default.addObserver(
+            forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
+            object: store,
+            queue: .main
+        ) { [weak self] note in
+            let changed = note.userInfo?[NSUbiquitousKeyValueStoreChangedKeysKey] as? [String] ?? []
+            self?.onExternalChange?(changed)
+        }
+        store.synchronize()
+    }
+
+    deinit {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+    }
+
+    func data(forKey key: String) -> Data? { store.data(forKey: key) }
+    func set(_ data: Data, forKey key: String) { store.set(data, forKey: key) }
+    func synchronize() { store.synchronize() }
+}
+
+/// Keeps the three history stores in step across devices.
+///
+/// The flow is deliberately simple because the stores do the hard part: every
+/// record is timestamped, so "merge whatever the other device has, then
+/// re-upload the union" converges no matter who wrote last or in what order.
+@Observable
+final class SyncService {
+    enum Key {
+        static let habits = "cadence.sync.habits"
+        static let sleep = "cadence.sync.sleep"
+        static let sessions = "cadence.sync.sessions"
+        /// The single in-flight session (or a tombstone when idle).
+        static let liveSession = "cadence.sync.liveSession"
+    }
+
+    /// KVS caps at 1MB across all keys; warn well before that.
+    private static let capacityWarningBytes = 700_000
+
+    private(set) var lastSyncedAt: Date?
+    private(set) var isNearCapacity = false
+
+    /// Called when another device starts, changes, or ends the live session.
+    /// `nil` means "no session running there now".
+    var onRemoteLiveSession: ((Session?) -> Void)?
+    /// The live-session record this device last wrote or accepted, so an
+    /// incoming copy can be compared without re-reading the transport.
+    private var liveSessionRecord: Mergeable<Session>?
+
+    private let transport: SyncTransport
+    private weak var habitStore: HabitStore?
+    private weak var sleepStore: SleepStore?
+    private weak var statsStore: StatsStore?
+    /// Guards against the upload we just made bouncing back as a "change".
+    private var isApplyingRemote = false
+
+    init(transport: SyncTransport) {
+        self.transport = transport
+    }
+
+    func attach(habitStore: HabitStore, sleepStore: SleepStore, statsStore: StatsStore) {
+        self.habitStore = habitStore
+        self.sleepStore = sleepStore
+        self.statsStore = statsStore
+        transport.onExternalChange = { [weak self] keys in
+            self?.pullRemoteChanges(keys: keys)
+        }
+    }
+
+    /// Merge anything waiting, then publish our union. Safe to call often —
+    /// merges are idempotent.
+    func sync() {
+        pullRemoteChanges(keys: [Key.habits, Key.sleep, Key.sessions, Key.liveSession])
+        push()
+    }
+
+    // MARK: - Live session
+
+    /// Publishes the running session (or a tombstone when it ends). Stored as
+    /// absolute dates, so each device computes its own remaining time and no
+    /// countdown drift accumulates between them.
+    func pushLiveSession(_ session: Session?) {
+        guard !isApplyingRemote else { return }
+        let record = session.map { Mergeable($0) } ?? Mergeable<Session>.tombstone()
+        liveSessionRecord = record
+        guard let data = try? JSONEncoder().encode(record) else { return }
+        transport.set(data, forKey: Key.liveSession)
+        transport.synchronize()
+    }
+
+    /// Adopts the other device's session when its record is strictly newer.
+    /// Ties and older records are ignored, so this can't fight with a local
+    /// change made at the same moment.
+    private func pullLiveSession() {
+        guard let data = transport.data(forKey: Key.liveSession),
+              let remote = try? JSONDecoder().decode(Mergeable<Session>.self, from: data)
+        else { return }
+        if let mine = liveSessionRecord, remote.modified <= mine.modified { return }
+        liveSessionRecord = remote
+        onRemoteLiveSession?(remote.resolved)
+    }
+
+    /// Uploads this device's records. Called after local edits and on sync.
+    func push() {
+        guard !isApplyingRemote else { return }
+        var total = 0
+        if let data = habitStore?.syncPayload() {
+            transport.set(data, forKey: Key.habits)
+            total += data.count
+        }
+        if let data = sleepStore?.syncPayload() {
+            transport.set(data, forKey: Key.sleep)
+            total += data.count
+        }
+        if let data = statsStore?.syncPayload() {
+            transport.set(data, forKey: Key.sessions)
+            total += data.count
+        }
+        transport.synchronize()
+        isNearCapacity = total > Self.capacityWarningBytes
+        lastSyncedAt = Date()
+    }
+
+    /// Folds in the other device's records for the given keys.
+    private func pullRemoteChanges(keys: [String]) {
+        isApplyingRemote = true
+        defer { isApplyingRemote = false }
+
+        if keys.contains(Key.habits), let data = transport.data(forKey: Key.habits) {
+            habitStore?.merge(remoteData: data)
+        }
+        if keys.contains(Key.sleep), let data = transport.data(forKey: Key.sleep) {
+            sleepStore?.merge(remoteData: data)
+        }
+        if keys.contains(Key.sessions), let data = transport.data(forKey: Key.sessions) {
+            statsStore?.merge(remoteData: data)
+        }
+        if keys.contains(Key.liveSession) {
+            pullLiveSession()
+        }
+        lastSyncedAt = Date()
+    }
+}
+
+/// Used when iCloud isn't available: the app stays fully functional, just
+/// local-only.
+final class NoSyncTransport: SyncTransport {
+    var onExternalChange: (([String]) -> Void)?
+    func data(forKey key: String) -> Data? { nil }
+    func set(_ data: Data, forKey key: String) {}
+    func synchronize() {}
+}
+
+extension SyncService {
+    /// Cloud-backed when iCloud is usable, inert otherwise.
+    static func makeDefault() -> SyncService {
+        SyncService(transport: CloudKeyValueTransport.isAvailable
+            ? CloudKeyValueTransport()
+            : NoSyncTransport())
+    }
+
+    var isCloudEnabled: Bool { CloudKeyValueTransport.isAvailable }
+}

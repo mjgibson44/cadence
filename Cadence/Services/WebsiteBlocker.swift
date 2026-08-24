@@ -20,6 +20,9 @@ final class WebsiteBlocker {
     static var blockedPageURL: String { "http://127.0.0.1:\(port)/blocked" }
 
     private(set) var blockedSites: [String] = []
+    /// Sites on the list the user has toggled off in Settings — kept on the
+    /// list but not enforced.
+    private(set) var disabledSites: Set<String> = []
     private(set) var isSessionActive: Bool = false
     private(set) var serverRunning: Bool = false
     /// Session typeIds that should trigger blocking when active.
@@ -29,13 +32,20 @@ final class WebsiteBlocker {
     private(set) var safariAccess: SafariAutomationStatus = .unknown
 
     private static let defaultsKey = "cadence.blockedSites"
+    private static let disabledSitesKey = "cadence.disabledSites"
     private static let blockingTypesKey = "cadence.blockingTypeIds"
     private static let meetingFocusBlockingMigrationKey = "cadence.blockingMeetingFocusMigrated"
     private let server: LocalControlServer
     private let safari = SafariBlocker(redirectBase: WebsiteBlocker.blockedPageURL)
 
+    /// The sites actually enforced: the list minus any toggled off.
+    var activeSites: [String] {
+        blockedSites.filter { !disabledSites.contains($0) }
+    }
+
     init() {
         blockedSites = UserDefaults.standard.stringArray(forKey: Self.defaultsKey) ?? []
+        disabledSites = Set(UserDefaults.standard.stringArray(forKey: Self.disabledSitesKey) ?? [])
         let needsDefaultBlockingTypes = UserDefaults.standard.object(forKey: Self.blockingTypesKey) == nil
         if needsDefaultBlockingTypes {
             blockingTypeIds = ["focus", "meeting", "meeting_focus"]
@@ -55,7 +65,7 @@ final class WebsiteBlocker {
         }
         server.stateProvider = { [weak self] in
             guard let self else { return ControlState(active: false, sites: []) }
-            return ControlState(active: self.isSessionActive, sites: self.blockedSites)
+            return ControlState(active: self.isSessionActive, sites: self.activeSites)
         }
         startServer()
     }
@@ -76,6 +86,20 @@ final class WebsiteBlocker {
 
     func removeSite(_ site: String) {
         blockedSites.removeAll { $0 == site }
+        disabledSites.remove(site)
+        persist()
+    }
+
+    func isSiteEnabled(_ site: String) -> Bool {
+        !disabledSites.contains(site)
+    }
+
+    func setSiteEnabled(_ enabled: Bool, site: String) {
+        if enabled {
+            disabledSites.remove(site)
+        } else {
+            disabledSites.insert(site)
+        }
         persist()
     }
 
@@ -95,10 +119,11 @@ final class WebsiteBlocker {
 
     private func persist() {
         UserDefaults.standard.set(blockedSites, forKey: Self.defaultsKey)
+        UserDefaults.standard.set(Array(disabledSites), forKey: Self.disabledSitesKey)
         // Editing the list mid-session should take effect right away. Chrome
         // picks it up on its next poll; Safari needs a fresh script.
         if isSessionActive {
-            safari.start(domains: blockedSites)
+            safari.start(domains: activeSites)
         }
     }
 
@@ -117,7 +142,7 @@ final class WebsiteBlocker {
     /// Safari starts getting swept immediately.
     func activate() {
         isSessionActive = true
-        safari.start(domains: blockedSites)
+        safari.start(domains: activeSites)
     }
 
     /// Mark blocking as inactive. The next extension poll clears the rules, and

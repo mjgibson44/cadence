@@ -25,26 +25,3 @@ enum PosturePhase: String {
         }
     }
 }
-
-struct SitStandConfig {
-    let totalDuration: TimeInterval
-
-    var sitDuration: TimeInterval {
-        Constants.SitStand.sitDuration
-    }
-
-    var standDuration: TimeInterval {
-        Constants.SitStand.standDuration
-    }
-
-    func phaseDuration(for phase: PosturePhase) -> TimeInterval {
-        switch phase {
-        case .sit: sitDuration
-        case .stand: standDuration
-        }
-    }
-
-    var isEnabled: Bool {
-        totalDuration >= Constants.Duration.minimumSitStandSession
-    }
-}

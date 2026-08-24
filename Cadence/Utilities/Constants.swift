@@ -1,10 +1,13 @@
-import Foundation
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
 
 enum Constants {
     enum Duration {
-        static let sessionPresets: [Int] = [5, 10, 15, 30, 45, 60]
+        static let sessionPresets: [Int] = [5, 10, 15, 20, 30, 45, 60]
         static let nextEventBuffer: TimeInterval = 2 * 60 // 2 minutes
-        static let minimumSitStandSession: TimeInterval = 30 * 60 // 30 minutes
     }
 
     enum Timer {
@@ -24,25 +27,12 @@ enum Constants {
     }
 
     enum UI {
-        static let mainContentWidth: CGFloat = 380
-        /// Max width for the middle column so its content (headers + body)
-        /// stays legible and centered instead of stretching on wide windows.
-        /// = mainContentWidth + the 40pt horizontal padding each side.
-        static let mainColumnMaxWidth: CGFloat = 460
-        static let statsColumnWidth: CGFloat = 340
-        static let leftPanelWidth: CGFloat = 340
-        static let totalWidth: CGFloat = 720
-        static let totalWidthWithLeftPanel: CGFloat = totalWidth + leftPanelWidth
-        static let popoverMinHeight: CGFloat = 600
-        static let durationButtonHeight: CGFloat = 36
-        static let countdownFontSize: CGFloat = 56
-        static let radialClockMinWidth: CGFloat = 380
-        static let radialClockMinHeight: CGFloat = 600
-        static let radialClockDefaultSize: CGFloat = 760
-        /// Below this width the clock switches to the stacked "mobile" layout
-        /// (clock on top, session/event details beneath). Also what an eventual
-        /// iOS build would use for phone-width screens.
-        static let compactLayoutWidth: CGFloat = 560
+        static let defaultWindowWidth: CGFloat = 480
+        static let defaultWindowHeight: CGFloat = 940
+        static let minWindowWidth: CGFloat = 420
+        static let minWindowHeight: CGFloat = 700
+        /// Max width the mode content stretches to on wide windows.
+        static let contentMaxWidth: CGFloat = 560
     }
 
     enum Stats {
@@ -50,26 +40,19 @@ enum Constants {
         static let allDaysKey = "cadence.allDailyStats"
     }
 
-    enum Goals {
-        static let focusMinutes: Int = 300        // 5 hours
-        static let totalBreakMinutes: Int = 50
-        static let sitStandRatio: Double = 5.0    // 5:1 sit:stand
-    }
-
-    enum Day {
-        static let defaultWorkdayStartMinutes: Int = 9 * 60   // 9:00 AM
-        static let defaultWorkdayEndMinutes: Int = 18 * 60    // 6:00 PM
-        static let defaultWakeMinutes: Int = 7 * 60           // 7:00 AM
-        static let defaultSleepMinutes: Int = 22 * 60         // 10:00 PM
-    }
-
     enum Suggestions {
         static let focusBlockMinutes: Int = 50    // matches sit duration
         static let breakMinutes: Int = 10
-        static let lunchDurationMinutes: Int = 60
-        /// Lunch is only suggested inside this window (minutes from midnight):
-        /// "close to noon" through the end of the 12–1 hour.
-        static let lunchWindowStartMinutes: Int = 11 * 60 + 30
-        static let lunchWindowEndMinutes: Int = 13 * 60
+    }
+}
+
+extension Constants {
+    /// "App came to the foreground", spelled per platform.
+    static var becameActiveNotification: Foundation.Notification.Name {
+        #if os(macOS)
+        NSApplication.didBecomeActiveNotification
+        #else
+        UIApplication.didBecomeActiveNotification
+        #endif
     }
 }

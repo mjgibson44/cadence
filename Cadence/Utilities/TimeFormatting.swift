@@ -49,4 +49,16 @@ enum TimeFormatting {
         formatter.dateFormat = "h:mm a"
         return formatter.string(from: date)
     }
+
+    /// Minutes relative to midnight (may be negative for the previous
+    /// evening) → "9:30pm". Used by the Sleep views.
+    static func clockLabel(minutesFromMidnight: Int) -> String {
+        let normalized = ((minutesFromMidnight % 1440) + 1440) % 1440
+        let hour24 = normalized / 60
+        let minute = normalized % 60
+        let suffix = hour24 < 12 ? "am" : "pm"
+        var hour = hour24 % 12
+        if hour == 0 { hour = 12 }
+        return String(format: "%d:%02d%@", hour, minute, suffix)
+    }
 }

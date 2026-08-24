@@ -23,10 +23,27 @@ final class StatsStore {
         }
     }
 
-    init() {
-        let (days, todayStats) = Self.loadAll()
+    /// False in unit tests / previews so they never touch the real data.
+    private let persisted: Bool
+
+    init(persisted: Bool = true) {
+        self.persisted = persisted
+        if persisted {
+            let (days, todayStats) = Self.loadAll()
+            allDays = days
+            today = todayStats
+        } else {
+            today = DailyStats.empty()
+            allDays = [today]
+        }
+    }
+
+    /// Test/preview support: replace history wholesale (no-op persistence
+    /// unless this store is persisted).
+    func seed(days: [DailyStats]) {
         allDays = days
-        today = todayStats
+        today = days.first(where: { $0.date == DailyStats.todayKey() }) ?? DailyStats.empty()
+        updateTodayInAllDays()
     }
 
     func recordFocusSession(durationSeconds: TimeInterval, standingSeconds: TimeInterval, typeId: String, startDate: Date) {
@@ -92,6 +109,7 @@ final class StatsStore {
 
     private func save() {
         updateTodayInAllDays()
+        guard persisted else { return }
         guard let data = try? JSONEncoder().encode(allDays) else { return }
         // Save to both locations for resilience
         UserDefaults.standard.set(data, forKey: Constants.Stats.allDaysKey)
@@ -138,5 +156,62 @@ final class StatsStore {
         }
 
         return (days, todayStats)
+    }
+
+    // MARK: - Mergeable sync surface
+
+    /// Sessions are the one dataset that must *union* across devices rather
+    /// than last-write-wins: two devices working the same day produce
+    /// different sessions, and picking one file would discard the other's.
+    /// Each entry already carries a UUID, so entries key themselves.
+    struct SessionRecords: Codable {
+        var version: Int = 2
+        /// entry UUID → the entry, with its day so it can be re-filed.
+        var sessions: MergeableMap<LoggedSession> = [:]
+    }
+
+    struct LoggedSession: Codable, Equatable {
+        var dateKey: String
+        var entry: SessionEntry
+    }
+
+    /// Every logged session as mergeable records, stamped at the moment the
+    /// session ended (its natural modification time).
+    func sessionRecords() -> SessionRecords {
+        var records = SessionRecords()
+        for day in allDays {
+            for entry in day.sessionLog {
+                records.sessions[entry.id.uuidString] = Mergeable(
+                    LoggedSession(dateKey: day.date, entry: entry),
+                    modified: entry.endDate
+                )
+            }
+        }
+        return records
+    }
+
+    /// This device's sessions, for upload.
+    func syncPayload() -> Data? {
+        try? JSONEncoder().encode(sessionRecords())
+    }
+
+    /// Folds another device's sessions in. New UUIDs are added; shared UUIDs
+    /// keep the newer copy; tombstoned ones are removed.
+    func merge(remoteData: Data) {
+        guard let remote = try? JSONDecoder().decode(SessionRecords.self, from: remoteData) else { return }
+        let merged = Merge.maps(local: sessionRecords().sessions, remote: remote.sessions)
+
+        var byDay: [String: [SessionEntry]] = [:]
+        for record in merged.values {
+            guard let live = record.resolved else { continue }
+            byDay[live.dateKey, default: []].append(live.entry)
+        }
+        var days: [DailyStats] = []
+        for (dateKey, entries) in byDay {
+            var day = allDays.first { $0.date == dateKey } ?? DailyStats(date: dateKey)
+            day.sessionLog = entries.sorted { $0.startDate < $1.startDate }
+            days.append(day)
+        }
+        seed(days: days.sorted { $0.date < $1.date })
     }
 }

@@ -1,23 +1,17 @@
 import SwiftUI
 
-enum Screen {
-    case starting
-    case active
-    case posturePrompt
-    case settings
-    case idleNudge
+/// The four top-level views.
+enum AppMode: String, CaseIterable, Identifiable {
+    case day, habit, sleep, summary
+
+    var id: String { rawValue }
+    var label: String { rawValue.capitalized }
 }
 
-enum AppearanceMode: String, Codable, CaseIterable {
-    case light, dark, system
-
-    var label: String {
-        switch self {
-        case .light: "Light"
-        case .dark: "Dark"
-        case .system: "System"
-        }
-    }
+/// The bottom panel currently open, if any. Settings is a full overlay.
+enum ActivePanel {
+    case newSession
+    case settings
 }
 
 /// What Cadence recommends the user do next, with a short line of context
@@ -31,67 +25,53 @@ struct SessionSuggestion {
 @Observable
 final class AppState {
     // MARK: - Navigation
-    var currentScreen: Screen = .starting
+    var mode: AppMode = .day
+    var activePanel: ActivePanel?
 
-    // MARK: - Unified session setup state
+    // MARK: - Week view options (persisted)
+    var weekShowSleep: Bool = UserDefaults.standard.object(forKey: "cadence.week.showSleep") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(weekShowSleep, forKey: "cadence.week.showSleep") }
+    }
+    var weekShowHabits: Bool = UserDefaults.standard.object(forKey: "cadence.week.showHabits") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(weekShowHabits, forKey: "cadence.week.showHabits") }
+    }
+    /// Sessions column: true = 24h timeline, false = stacked averages bar.
+    var weekTimelineMode: Bool = UserDefaults.standard.object(forKey: "cadence.week.timeline") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(weekTimelineMode, forKey: "cadence.week.timeline") }
+    }
+
+    // MARK: - Session setup state (New Session panel)
     var selectedTypeId: String = "focus"
     var durationMinutes: Int? = 45
-    var customText: String = ""
     var untilTime: Date = AppState.nextTopOfHour()
     var isUntilTimeActive: Bool = false
     var isUntilNextEventActive: Bool = false
+    var isUntilEndOfEventActive: Bool = false
 
     // MARK: - Active session
     private(set) var activeSession: Session?
+    /// Set once the planned duration elapses; the session keeps running (and
+    /// recording) until the user ends it or starts the next one.
+    private(set) var isInOvertime: Bool = false
 
-    // MARK: - Inline completion flags
-    var isSessionComplete: Bool = false
-    var isExtending: Bool = false
-    private var completedStandingSeconds: TimeInterval = 0
+    // MARK: - Posture prompt (inline banner in the Day bottom bar)
+    var posturePrompt: PosturePhase?
 
-    // MARK: - Posture prompt
-    var suggestedPosture: PosturePhase = .stand
+    // MARK: - Idle nudge (inline banner in the Day bottom bar)
+    private(set) var isIdleNudgeVisible = false
 
     // MARK: - Services
     let timerEngine = TimerEngine()
     let sitStandManager = SitStandManager()
     let calendarService = CalendarService()
-    let statsStore = StatsStore()
+    let statsStore: StatsStore
     let sessionTypeStore = SessionTypeStore()
     let websiteBlocker = WebsiteBlocker()
+    let habitStore: HabitStore
+    let sleepStore: SleepStore
     let idleNudger = IdleNudger()
+    let syncService: SyncService
     private let notificationService = NotificationService.shared
-
-    // MARK: - Work day — the base window the radial clock spans (it stretches
-    // to fit any session that starts earlier or runs later).
-    var workdayStartMinutes: Int = Constants.Day.defaultWorkdayStartMinutes {
-        didSet { UserDefaults.standard.set(workdayStartMinutes, forKey: "cadence.workday.startMinutes") }
-    }
-    var workdayEndMinutes: Int = Constants.Day.defaultWorkdayEndMinutes {
-        didSet { UserDefaults.standard.set(workdayEndMinutes, forKey: "cadence.workday.endMinutes") }
-    }
-    // When you plan to wake and sleep — shown as sun/moon markers on the dial.
-    var wakeMinutes: Int = Constants.Day.defaultWakeMinutes {
-        didSet { UserDefaults.standard.set(wakeMinutes, forKey: "cadence.day.wakeMinutes") }
-    }
-    var sleepMinutes: Int = Constants.Day.defaultSleepMinutes {
-        didSet { UserDefaults.standard.set(sleepMinutes, forKey: "cadence.day.sleepMinutes") }
-    }
-
-    // MARK: - Appearance
-    var appearanceMode: AppearanceMode = .dark {
-        didSet {
-            UserDefaults.standard.set(appearanceMode.rawValue, forKey: "appearanceMode")
-        }
-    }
-
-    var resolvedColorScheme: ColorScheme? {
-        switch appearanceMode {
-        case .light: .light
-        case .dark: .dark
-        case .system: nil
-        }
-    }
 
     // MARK: - Menu bar
     var menuBarIcon: String = "clock.fill"
@@ -100,32 +80,129 @@ final class AppState {
     // MARK: - Window management
     var bringWindowToFront: (() -> Void)?
 
+    // MARK: - Active-session persistence
+    private static let activeSessionKey = "cadence.activeSession"
+    /// How long past its target a restored session is still treated as live.
+    /// Beyond this the machine was probably asleep, so it's recorded as having
+    /// ended at its target rather than resumed with hours of phantom overtime.
+    private static let restoreGrace: TimeInterval = 60 * 60
+
     // MARK: - Meeting warning
     private var meetingWarningFired = false
+    /// Keeps sit/stand ticking and the menu bar fresh once the countdown
+    /// engine has completed but the session is still running in overtime.
+    private var overtimeTimer: Timer?
 
-    init() {
-        if let raw = UserDefaults.standard.string(forKey: "appearanceMode"),
-           let mode = AppearanceMode(rawValue: raw) {
-            appearanceMode = mode
+    init(
+        statsStore: StatsStore = StatsStore(),
+        habitStore: HabitStore = HabitStore(),
+        sleepStore: SleepStore = SleepStore(),
+        syncService: SyncService? = nil
+    ) {
+        self.statsStore = statsStore
+        self.habitStore = habitStore
+        self.sleepStore = sleepStore
+        self.syncService = syncService ?? SyncService.makeDefault()
+        self.syncService.attach(habitStore: habitStore, sleepStore: sleepStore, statsStore: statsStore)
+        self.syncService.onRemoteLiveSession = { [weak self] session in
+            self?.adoptRemoteSession(session)
         }
-        let storedStart = UserDefaults.standard.object(forKey: "cadence.workday.startMinutes")
-        workdayStartMinutes = storedStart != nil ? UserDefaults.standard.integer(forKey: "cadence.workday.startMinutes") : Constants.Day.defaultWorkdayStartMinutes
-        let storedEnd = UserDefaults.standard.object(forKey: "cadence.workday.endMinutes")
-        workdayEndMinutes = storedEnd != nil ? UserDefaults.standard.integer(forKey: "cadence.workday.endMinutes") : Constants.Day.defaultWorkdayEndMinutes
-        let storedWake = UserDefaults.standard.object(forKey: "cadence.day.wakeMinutes")
-        wakeMinutes = storedWake != nil ? UserDefaults.standard.integer(forKey: "cadence.day.wakeMinutes") : Constants.Day.defaultWakeMinutes
-        let storedSleep = UserDefaults.standard.object(forKey: "cadence.day.sleepMinutes")
-        sleepMinutes = storedSleep != nil ? UserDefaults.standard.integer(forKey: "cadence.day.sleepMinutes") : Constants.Day.defaultSleepMinutes
         setupCallbacks()
         statsStore.pruneShortSessions(maxSeconds: 120, sessionTypeStore: sessionTypeStore)
+        restoreActiveSession()
         idleNudger.attach(to: self)
         idleNudger.start()
+    }
+
+    // MARK: - Active-session persistence
+
+    /// Saves just enough to rebuild the running session after a quit, crash or
+    /// reboot: absolute start and target dates, so remaining time is recomputed
+    /// rather than counted down from a stale number.
+    private func persistActiveSession() {
+        defer { syncService.pushLiveSession(activeSession) }
+        guard let activeSession, let data = try? JSONEncoder().encode(activeSession) else {
+            UserDefaults.standard.removeObject(forKey: Self.activeSessionKey)
+            return
+        }
+        UserDefaults.standard.set(data, forKey: Self.activeSessionKey)
+    }
+
+    /// Applies a session change made on another device.
+    ///
+    /// Deliberately never records to the session log: the device that ended or
+    /// switched the session already logged it, and that log syncs by UUID. If
+    /// the adopting device logged it too, the same work would appear twice with
+    /// two different UUIDs and the merge couldn't tell they were duplicates.
+    private func adoptRemoteSession(_ session: Session?) {
+        guard session != activeSession else { return }
+
+        _ = sitStandManager.stop()
+        timerEngine.stop()
+        stopOvertime()
+
+        guard let session else {
+            // Ended elsewhere: clear silently.
+            activeSession = nil
+            UserDefaults.standard.removeObject(forKey: Self.activeSessionKey)
+            posturePrompt = nil
+            websiteBlocker.deactivate()
+            updateMenuBarTitle()
+            return
+        }
+
+        activeSession = session
+        meetingWarningFired = false
+        if let data = try? JSONEncoder().encode(session) {
+            UserDefaults.standard.set(data, forKey: Self.activeSessionKey)
+        }
+        if let config = sessionTypeStore.config(for: session.typeId), config.sitStandEnabled {
+            sitStandManager.start()
+        }
+        applyBlockerForSession(typeId: session.typeId)
+        if Date() < session.targetEndDate {
+            timerEngine.start(until: session.targetEndDate)
+        } else {
+            beginOvertime()
+        }
+        updateMenuBarTitle()
+    }
+
+    private func restoreActiveSession() {
+        guard let data = UserDefaults.standard.data(forKey: Self.activeSessionKey),
+              let session = try? JSONDecoder().decode(Session.self, from: data) else { return }
+        UserDefaults.standard.removeObject(forKey: Self.activeSessionKey)
+
+        let now = Date()
+        // Away long enough that resuming would invent overtime: bank the work
+        // up to its planned end and start fresh.
+        if now > session.targetEndDate.addingTimeInterval(Self.restoreGrace) {
+            let planned = Session(retiming: session, newEnd: session.targetEndDate)
+            recordSession(session: planned, elapsed: planned.totalDuration)
+            return
+        }
+
+        activeSession = session
+        if let config = sessionTypeStore.config(for: session.typeId), config.sitStandEnabled {
+            sitStandManager.start()
+        }
+        applyBlockerForSession(typeId: session.typeId)
+        if now < session.targetEndDate {
+            timerEngine.start(until: session.targetEndDate)
+        } else {
+            // Its target passed while we were closed, but recently — carry on
+            // in overtime exactly as if the app had stayed open.
+            beginOvertime()
+        }
+        persistActiveSession()
+        updateMenuBarTitle()
     }
 
     // MARK: - Lifecycle
 
     func onAppear() {
         statsStore.ensureToday()
+        syncService.sync()
         calendarService.refreshNextEvent()
         calendarService.startPeriodicRefresh()
 
@@ -137,11 +214,19 @@ final class AppState {
 
     // MARK: - Session Control
 
+    /// Starts a session from the New Session panel. When a session is already
+    /// running this acts as a switch: the current session is recorded first.
     func startSession() {
         let duration = resolvedDuration()
         guard duration > 0 else { return }
-
         guard let config = sessionTypeStore.config(for: selectedTypeId) else { return }
+
+        if let session = activeSession {
+            recordSession(session: session, elapsed: session.elapsed)
+            _ = sitStandManager.stop()
+            timerEngine.stop()
+        }
+        stopOvertime()
 
         let session = Session(typeId: config.id, mode: config.mode, durationSeconds: duration)
         activeSession = session
@@ -152,81 +237,69 @@ final class AppState {
             sitStandManager.start()
         }
 
-        if config.musicEnabled {
-            MusicLauncher.playPlaylist(config.musicPlaylist)
-        }
-
         applyBlockerForSession(typeId: config.id)
-
+        persistActiveSession()
         idleNudger.noteSessionActivity()
-        currentScreen = .active
-
+        isIdleNudgeVisible = false
+        activePanel = nil
         updateMenuBarTitle()
     }
 
     private func applyBlockerForSession(typeId: String) {
-        if !websiteBlocker.blockedSites.isEmpty && websiteBlocker.shouldBlock(typeId: typeId) {
+        if !websiteBlocker.activeSites.isEmpty && websiteBlocker.shouldBlock(typeId: typeId) {
             websiteBlocker.activate()
         } else {
             websiteBlocker.deactivate()
         }
     }
 
-    func pauseSession() {
-        timerEngine.pause()
-        sitStandManager.pause()
-    }
-
-    func resumeSession() {
-        timerEngine.resume()
-        if let config = activeSession.flatMap({ sessionTypeStore.config(for: $0.typeId) }), config.sitStandEnabled {
-            sitStandManager.resume()
-        }
-    }
-
-    /// "End Session" — stop the current session and drop back to idle.
+    /// "End" — record the session and drop back to idle.
     func endSession() {
         if let session = activeSession {
             recordSession(session: session, elapsed: session.elapsed)
         }
         cleanupSession()
+        syncService.push()
     }
 
     func addFiveMinutes() {
         guard let session = activeSession else { return }
         let newSession = Session(extending: session, additionalSeconds: 5 * 60)
         activeSession = newSession
-        timerEngine.start(duration: newSession.remaining)
+        isInOvertime = false
+        stopOvertime()
+        timerEngine.start(until: newSession.targetEndDate)
+        persistActiveSession()
+        updateMenuBarTitle()
     }
 
-    /// Switch the active session to a different type without leaving the
-    /// active screen. The new session runs for the remaining time of the
-    /// current slot.
-    func switchSession(to typeId: String) {
-        guard let session = activeSession else { return }
-        guard let newConfig = sessionTypeStore.config(for: typeId) else { return }
-        guard newConfig.id != session.typeId else { return }
-        let remaining = session.remaining
-        guard remaining > 60 else { return }
-
-        recordSession(session: session, elapsed: session.elapsed)
-
-        _ = sitStandManager.stop()
-        timerEngine.stop()
-        completedStandingSeconds = 0
-        isSessionComplete = false
-        isExtending = false
-        meetingWarningFired = false
-
-        let newSession = Session(typeId: newConfig.id, mode: newConfig.mode, durationSeconds: remaining)
+    /// Pull the end time in by five minutes; ends the session if less than a
+    /// minute would remain.
+    func subtractFiveMinutes() {
+        guard let session = activeSession, !isInOvertime else { return }
+        let newEnd = session.targetEndDate.addingTimeInterval(-5 * 60)
+        guard newEnd.timeIntervalSince(Date()) > 60 else {
+            endSession()
+            return
+        }
+        let newSession = Session(retiming: session, newEnd: newEnd)
         activeSession = newSession
-        selectedTypeId = newConfig.id
-
-        timerEngine.start(duration: remaining)
-        if newConfig.sitStandEnabled { sitStandManager.start() }
-        if newConfig.musicEnabled { MusicLauncher.playPlaylist(newConfig.musicPlaylist) }
-
+        timerEngine.start(until: newEnd)
+        persistActiveSession()
         updateMenuBarTitle()
+    }
+
+    /// "Switch" — open the New Session panel primed with the remaining time.
+    func beginSwitch() {
+        if let session = activeSession {
+            let remainingMinutes = Int(session.remaining / 60)
+            if remainingMinutes >= 5 {
+                selectPreset(Constants.Duration.sessionPresets.min {
+                    abs($0 - remainingMinutes) < abs($1 - remainingMinutes)
+                } ?? 15)
+            }
+        }
+        activePanel = .newSession
     }
 
     // MARK: - Duration
@@ -245,22 +318,11 @@ final class AppState {
         if let minutes = durationMinutes {
             return TimeInterval(minutes) * 60
         }
-        if let custom = Int(customText), custom > 0 {
-            return TimeInterval(custom) * 60
-        }
         return 0
     }
 
     func selectPreset(_ minutes: Int) {
         durationMinutes = minutes
-        customText = ""
-        isUntilTimeActive = false
-        isUntilNextEventActive = false
-        isUntilEndOfEventActive = false
-    }
-
-    func enterCustom() {
-        durationMinutes = nil
         isUntilTimeActive = false
         isUntilNextEventActive = false
         isUntilEndOfEventActive = false
@@ -268,17 +330,13 @@ final class AppState {
 
     func enterUntilTime() {
         durationMinutes = nil
-        customText = ""
         isUntilTimeActive = true
         isUntilNextEventActive = false
         isUntilEndOfEventActive = false
     }
 
-    var isUntilEndOfEventActive: Bool = false
-
     func enterUntilNextEvent() {
         durationMinutes = nil
-        customText = ""
         isUntilTimeActive = false
         isUntilNextEventActive = true
         isUntilEndOfEventActive = false
@@ -286,7 +344,6 @@ final class AppState {
 
     func enterUntilEndOfEvent() {
         durationMinutes = nil
-        customText = ""
         isUntilTimeActive = false
         isUntilNextEventActive = false
         isUntilEndOfEventActive = true
@@ -302,72 +359,12 @@ final class AppState {
         return next > now ? next : next.addingTimeInterval(3600)
     }
 
-    // MARK: - Inline Completion
-
-    func showCompletionScreen(session: Session) {
-        completedStandingSeconds = sitStandManager.isActive ? sitStandManager.totalStandingSeconds : 0
-        sitStandManager.pause()
-        timerEngine.stop()
-        // Keep activeSession for elapsed/category display. Its `elapsed`
-        // keeps climbing (overtime) while the completion screen waits, and is
-        // recorded against this session when the user finally moves on.
-        menuBarIcon = "clock.fill"
-        menuBarTimerText = nil
-        isSessionComplete = true
-        bringWindowToFront?()
-    }
-
-    func dismissCompletion() {
-        if let session = activeSession {
-            recordSession(session: session, elapsed: session.elapsed)
-        }
-        _ = sitStandManager.stop()
-        isSessionComplete = false
-        isExtending = false
-        completedStandingSeconds = 0
-        activeSession = nil
-        calendarService.refreshNextEvent()
-        currentScreen = .starting
-        websiteBlocker.deactivate()
-        menuBarIcon = "clock.fill"
-        menuBarTimerText = nil
-    }
-
-    func showExtendScreen() {
-        isExtending = true
-        selectPreset(15)
-    }
-
-    func extendSession() {
-        guard let session = activeSession else { return }
-        let duration = resolvedDuration()
-        guard duration > 0 else { return }
-
-        activeSession = Session(extending: session, additionalSeconds: duration)
-        meetingWarningFired = false
-        timerEngine.start(duration: duration)
-
-        if let config = sessionTypeStore.config(for: session.typeId), config.sitStandEnabled {
-            sitStandManager.resume()
-        }
-
-        isSessionComplete = false
-        isExtending = false
-        currentScreen = .active
-        updateMenuBarTitle()
-    }
-
-    func cancelExtension() {
-        dismissCompletion()
-    }
-
     // MARK: - Next-session suggestions
 
     /// The session type Cadence recommends next: alternate focus and breaks,
-    /// slot lunch near midday, and steer within each mode toward the type
-    /// furthest from its daily goal — so every goal gets met without the user
-    /// planning anything. Shown on the active card ("up next"), the completion
-    /// card, and the idle card.
+    /// slot meetings when the calendar says so, and steer within each mode
+    /// toward the type furthest from its daily goal — so every goal gets met
+    /// without the user planning anything.
     func suggestedNextSession(at now: Date = Date()) -> SessionSuggestion? {
         statsStore.ensureToday()
         let stats = statsStore.today
@@ -388,8 +385,8 @@ final class AppState {
         let reference = activeSession?.targetEndDate ?? now
 
         // A meeting is in progress at, or starts within a few minutes of, the
-        // reference point: recommend a Meeting Focus session running until it
-        // ends, rather than a timed block that would overrun it. A meeting the
+        // reference point: recommend a Meeting session running until it ends,
+        // rather than a timed block that would overrun it. A meeting the
         // active session already covers ends at ~reference, so it's excluded via
         // `coveredTolerance` — otherwise back-to-back meetings would re-surface
         // the one just finishing instead of the next one.
@@ -399,12 +396,12 @@ final class AppState {
             .sorted(by: { $0.startDate < $1.startDate })
             .first(where: { $0.endDate > reference + coveredTolerance
                 && $0.startDate.timeIntervalSince(reference) < imminentWindow }),
-           let meetingFocus = types.first(where: { $0.id == "meeting_focus" })
+           let meetingType = types.first(where: { $0.id == "meeting" })
                ?? types.first(where: { $0.mode == .focus }) {
             let seconds = meeting.endDate.timeIntervalSince(reference)
             let title = meeting.title
             return SessionSuggestion(
-                config: meetingFocus,
+                config: meetingType,
                 minutes: max(1, Int((seconds / 60).rounded())),
                 reason: title.map { "Until “\($0)” ends" } ?? "Until your meeting ends"
             )
@@ -414,28 +411,13 @@ final class AppState {
         // the most recently finished one today.
         let previousTypeId = activeSession?.typeId
             ?? stats.sessionLog.max(by: { $0.endDate < $1.endDate })?.category
-        let afterFocus = previousTypeId.flatMap { sessionTypeStore.config(for: $0)?.mode } == .focus
-
-        // Lunch only close to noon / during the 12–1 window, and only once the
-        // day is underway (a session is active or has already ended).
-        let calendar = Calendar.current
-        let minuteOfDay = calendar.component(.hour, from: now) * 60 + calendar.component(.minute, from: now)
-        let inLunchWindow = minuteOfDay >= Constants.Suggestions.lunchWindowStartMinutes
-            && minuteOfDay < Constants.Suggestions.lunchWindowEndMinutes
-        let dayUnderway = activeSession != nil || !stats.sessionLog.isEmpty
-        if inLunchWindow, dayUnderway,
-           let lunch = types.first(where: { $0.id == "lunch" }), remaining(lunch) > 0 {
-            return SessionSuggestion(
-                config: lunch,
-                minutes: fitBeforeNextEvent(min(remaining(lunch), Constants.Suggestions.lunchDurationMinutes)),
-                reason: "It’s lunchtime"
-            )
-        }
+        let afterFocus = previousTypeId
+            .flatMap { sessionTypeStore.displayConfig(for: $0)?.mode } == .focus
 
         // After focus: a break, preferring the type furthest from its goal.
         // Sized to chip away at the goal without ballooning the break.
         if afterFocus {
-            let breaks = types.filter { $0.mode == .break && $0.id != "lunch" }
+            let breaks = types.filter { $0.mode == .break }
             let pick = breaks.filter { remaining($0) > 0 }.max { remaining($0) < remaining($1) }
                 ?? breaks.first
             if let pick {
@@ -477,7 +459,7 @@ final class AppState {
     private func breakReason(at now: Date) -> String? {
         guard let minutes = minutesSinceLastBreak(at: now), minutes >= 1 else { return nil }
         let hasBreakToday = statsStore.today.sessionLog.contains {
-            sessionTypeStore.config(for: $0.category)?.mode == .break
+            sessionTypeStore.displayConfig(for: $0.category)?.mode == .break
         }
         return hasBreakToday
             ? "It’s been \(minutes) min since your last break"
@@ -487,7 +469,7 @@ final class AppState {
     func minutesSinceLastBreak(at now: Date = Date()) -> Int? {
         let log = statsStore.today.sessionLog
         if let lastBreakEnd = log
-            .filter({ sessionTypeStore.config(for: $0.category)?.mode == .break })
+            .filter({ sessionTypeStore.displayConfig(for: $0.category)?.mode == .break })
             .map(\.endDate).max() {
             return max(0, Int(now.timeIntervalSince(lastBreakEnd) / 60))
         }
@@ -498,22 +480,9 @@ final class AppState {
     }
 
     /// Records the finished (or still-running) session and immediately starts
-    /// the suggested next one. Used from the completion card and the active
-    /// card's "up next" switch.
+    /// the suggested next one. Used by the "Recommend next" row.
     func startSuggestedSession() {
-        guard let suggestion = suggestedNextSession() else {
-            dismissCompletion()
-            return
-        }
-        if let session = activeSession {
-            recordSession(session: session, elapsed: session.elapsed)
-        }
-        _ = sitStandManager.stop()
-        isSessionComplete = false
-        isExtending = false
-        completedStandingSeconds = 0
-        activeSession = nil
-
+        guard let suggestion = suggestedNextSession() else { return }
         selectedTypeId = suggestion.config.id
         selectPreset(suggestion.minutes)
         startSession()
@@ -523,18 +492,40 @@ final class AppState {
 
     func acceptPostureSwitch() {
         sitStandManager.toggle()
-        currentScreen = .active
+        posturePrompt = nil
     }
 
     func dismissPosturePrompt() {
         sitStandManager.dismissPrompt()
-        currentScreen = .active
+        posturePrompt = nil
+    }
+
+    // MARK: - Idle nudge
+
+    /// Called by IdleNudger: at the computer during work hours with no
+    /// session running. Shown as a banner on the Day view.
+    func showIdleNudge() {
+        guard activeSession == nil else { return }
+        mode = .day
+        isIdleNudgeVisible = true
+        bringWindowToFront?()
+    }
+
+    func dismissIdleNudge() {
+        isIdleNudgeVisible = false
+        idleNudger.noteSessionActivity()
+    }
+
+    /// "Not today" — silence nudges until tomorrow.
+    func suppressIdleNudgeForToday() {
+        idleNudger.suppressUntilTomorrow()
+        isIdleNudgeVisible = false
     }
 
     // MARK: - Private
 
     private func setupCallbacks() {
-        timerEngine.onTick = { [weak self] remaining in
+        timerEngine.onTick = { [weak self] _ in
             guard let self else { return }
             self.sitStandManager.tick()
             self.updateMenuBarTitle()
@@ -544,29 +535,35 @@ final class AppState {
         timerEngine.onComplete = { [weak self] in
             guard let self, let session = self.activeSession else { return }
             self.notificationService.sendSessionComplete(mode: session.mode)
-            self.showCompletionScreen(session: session)
+            self.beginOvertime()
         }
 
         sitStandManager.onPromptSwitch = { [weak self] suggestedPhase in
             guard let self else { return }
-            self.suggestedPosture = suggestedPhase
-            self.currentScreen = .posturePrompt
+            self.posturePrompt = suggestedPhase
             self.notificationService.sendPostureSwitch(to: suggestedPhase)
             self.bringWindowToFront?()
         }
-
     }
 
-    func showIdleNudge() {
-        // Only surface the nudge screen when no session is in progress.
-        guard activeSession == nil else { return }
-        currentScreen = .idleNudge
+    /// The planned time is up, but the session keeps accruing until the user
+    /// moves on — matching the old completion-screen overtime behavior.
+    private func beginOvertime() {
+        isInOvertime = true
         bringWindowToFront?()
+        overtimeTimer?.invalidate()
+        overtimeTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            self.sitStandManager.tick()
+            self.updateMenuBarTitle()
+        }
+        updateMenuBarTitle()
     }
 
-    func dismissIdleNudge() {
-        guard currentScreen == .idleNudge else { return }
-        currentScreen = .starting
+    private func stopOvertime() {
+        isInOvertime = false
+        overtimeTimer?.invalidate()
+        overtimeTimer = nil
     }
 
     private func recordSession(session: Session, elapsed: TimeInterval) {
@@ -574,8 +571,8 @@ final class AppState {
         guard elapsed > 120 else { return }
         switch session.mode {
         case .focus:
-            // The sit/stand timer is shared across focus / meeting-focus sessions,
-            // so record only the standing accrued during this session.
+            // The sit/stand timer is shared across focus-mode sessions, so
+            // record only the standing accrued during this session.
             let standingTime = sitStandManager.consumeStandingForRecord()
             statsStore.recordFocusSession(durationSeconds: elapsed, standingSeconds: standingTime, typeId: session.typeId, startDate: session.startDate)
         case .break:
@@ -586,11 +583,10 @@ final class AppState {
     private func cleanupSession() {
         _ = sitStandManager.stop()
         timerEngine.stop()
+        stopOvertime()
         activeSession = nil
-        isSessionComplete = false
-        isExtending = false
-        completedStandingSeconds = 0
-        currentScreen = .starting
+        persistActiveSession()
+        posturePrompt = nil
         menuBarIcon = "clock.fill"
         menuBarTimerText = nil
         calendarService.refreshNextEvent()
@@ -599,17 +595,19 @@ final class AppState {
     }
 
     private func updateMenuBarTitle() {
-        guard timerEngine.isRunning else {
+        guard let session = activeSession else {
             menuBarIcon = "clock.fill"
             menuBarTimerText = nil
             return
         }
-        if let session = activeSession {
-            menuBarIcon = sessionTypeStore.config(for: session.typeId)?.icon ?? "clock.fill"
+        menuBarIcon = sessionTypeStore.config(for: session.typeId)?.icon ?? "clock.fill"
+        if isInOvertime {
+            menuBarTimerText = "+" + TimeFormatting.mmss(session.overtime)
+        } else if timerEngine.isRunning {
+            menuBarTimerText = TimeFormatting.mmss(timerEngine.remaining)
         } else {
-            menuBarIcon = "clock.fill"
+            menuBarTimerText = nil
         }
-        menuBarTimerText = TimeFormatting.mmss(timerEngine.remaining)
     }
 
     private func checkMeetingWarning() {

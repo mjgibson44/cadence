@@ -1,4 +1,6 @@
+#if os(macOS)
 import AppKit
+#endif
 import UserNotifications
 
 final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
@@ -23,7 +25,9 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     }
 
     func playSessionEndSound() {
+        #if os(macOS)
         NSSound(named: "Funk")?.play()
+        #endif
     }
 
     func sendSessionComplete(mode: SessionMode) {
