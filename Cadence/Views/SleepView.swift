@@ -379,7 +379,7 @@ struct SleepWindowsHeader: View {
                     .frame(width: cellWidth, height: 24)
                     .background(slot == highlighted ? Theme.cellHover : .clear)
                     .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
-                    .overlay(alignment: .leading) {
+                    .overlay {
                         if slot.isMultiple(of: SleepEntry.slotsPerHour) {
                             Text("\(hours[slot / SleepEntry.slotsPerHour])")
                                 .font(.system(size: 17))
