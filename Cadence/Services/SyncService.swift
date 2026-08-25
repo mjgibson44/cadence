@@ -313,10 +313,16 @@ final class SyncService {
     private func pullRemoteChanges(keys: [String]) {
         guard !isDisabled else { return }
         isApplyingRemote = true
-        defer { isApplyingRemote = false }
+        // Set when merging didn't just absorb the other device's data but
+        // produced records of our own — the habit store tombstones untouched
+        // starters on merge, and those deletions have to reach the other
+        // devices. `isApplyingRemote` suppresses the store's own push callback
+        // (rightly, or every merge would echo), so the push is re-issued below
+        // once the flag is clear.
+        var producedLocalChanges = false
 
         if keys.contains(Key.habits), let data = transport.data(forKey: Key.habits) {
-            habitStore?.merge(remoteData: data)
+            producedLocalChanges = habitStore?.merge(remoteData: data) ?? false
         }
         if keys.contains(Key.sleep), let data = transport.data(forKey: Key.sleep) {
             sleepStore?.merge(remoteData: data)
@@ -331,6 +337,10 @@ final class SyncService {
             pullLiveSession()
         }
         lastSyncedAt = Date()
+        isApplyingRemote = false
+        // Terminates rather than ping-pongs: the answering device's own merge
+        // absorbs this and changes nothing, so it doesn't push back.
+        if producedLocalChanges { schedulePush() }
     }
 }
 

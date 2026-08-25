@@ -388,6 +388,52 @@ final class LocalEditPublishingTests: XCTestCase {
         XCTAssertNotNil(transport.storage[SyncService.Key.habits])
     }
 
+    func testStarterTombstonesFromAMergeArePublished() {
+        // The prune happens *inside* a merge, and `isApplyingRemote` suppresses
+        // the store's own push callback — so without an explicit re-push the
+        // tombstones stayed on one device and the other kept its duplicates.
+        let established = HabitStore(persisted: false)
+        established.add(name: "Stretch")
+
+        let transport = FakeTransport()
+        // `sync` must stay bound: the transport callback captures it weakly, so
+        // letting it deallocate here would deliver nothing.
+        let (habits, _, _, sync) = makeDevice(transport)
+        withExtendedLifetime(sync) {
+            habits.seedStarterHabits()
+            XCTAssertEqual(habits.habits.count, HabitStore.starterHabits.count)
+
+            transport.deliver([SyncService.Key.habits: established.syncPayload()!])
+            XCTAssertEqual(habits.habits.map(\.name), ["Stretch"], "placeholders should be pruned")
+
+            // The re-issued push is debounced; let the timer fire.
+            let published = expectation(description: "tombstones uploaded")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { published.fulfill() }
+            wait(for: [published], timeout: 4.0)
+
+            established.merge(remoteData: transport.storage[SyncService.Key.habits]!)
+            XCTAssertEqual(established.habits.map(\.name), ["Stretch"],
+                           "the other device must receive the tombstones, not keep the starters")
+        }
+    }
+
+    func testMergeThatOnlyAbsorbsRemoteDataDoesNotPushBack() {
+        // Guards the loop: if every merge re-pushed, two devices would trade
+        // uploads forever.
+        let other = HabitStore(persisted: false)
+        other.add(name: "Stretch")
+
+        let transport = FakeTransport()
+        let (habits, _, _, sync) = makeDevice(transport)
+        withExtendedLifetime(sync) {
+            transport.deliver([SyncService.Key.habits: other.syncPayload()!])
+            XCTAssertEqual(habits.habits.map(\.name), ["Stretch"])
+
+            // Same payload again: nothing changes locally, so nothing to publish.
+            XCTAssertFalse(habits.merge(remoteData: other.syncPayload()!))
+        }
+    }
+
     func testEditingSleepSchedulesAnUpload() {
         let transport = FakeTransport()
         let (_, sleep, _, sync) = makeDevice(transport)

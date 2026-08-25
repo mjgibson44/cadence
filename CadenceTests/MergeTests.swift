@@ -111,6 +111,118 @@ final class StoreMergeTests: XCTestCase {
         XCTAssertEqual(store.habits.sorted { $0.sortOrder < $1.sortOrder }.map(\.name), ["C", "A", "B"])
     }
 
+    // MARK: - Starter habits
+    //
+    // A fresh install seeds three starters before iCloud has answered, so a
+    // device joining an account that already has habits used to end up with
+    // both — 13 habits became 16, on that device and then everywhere.
+
+    func testStarterHabitsUseFixedIds() {
+        // Random ids meant two devices seeding the same three habits merged
+        // into six, since records merge by id.
+        let a = HabitStore(persisted: false)
+        let b = HabitStore(persisted: false)
+        a.seedStarterHabits()
+        b.seedStarterHabits()
+        b.merge(remoteData: a.syncPayload()!)
+        XCTAssertEqual(b.habits.count, HabitStore.starterHabits.count)
+    }
+
+    func testStartersDropWhenRealHabitsSyncIn() {
+        let existing = HabitStore(persisted: false)
+        for name in ["Stretch", "Read", "Journal"] { existing.add(name: name) }
+
+        let fresh = HabitStore(persisted: false)
+        fresh.seedStarterHabits()
+        fresh.merge(remoteData: existing.syncPayload()!)
+
+        XCTAssertEqual(fresh.habits.map(\.name).sorted(), ["Journal", "Read", "Stretch"])
+    }
+
+    func testDroppedStartersDoNotComeBackOnTheOtherDevice() {
+        // The placeholders must be tombstoned, not just dropped locally, or
+        // the established device merges them straight back in.
+        let existing = HabitStore(persisted: false)
+        existing.add(name: "Stretch")
+
+        let fresh = HabitStore(persisted: false)
+        fresh.seedStarterHabits()
+        fresh.merge(remoteData: existing.syncPayload()!)
+        existing.merge(remoteData: fresh.syncPayload()!)
+
+        XCTAssertEqual(existing.habits.map(\.name), ["Stretch"])
+    }
+
+    func testTickedStarterSurvivesMerge() {
+        let existing = HabitStore(persisted: false)
+        existing.add(name: "Stretch")
+
+        let fresh = HabitStore(persisted: false)
+        fresh.seedStarterHabits()
+        let ticked = fresh.habits.first!.id
+        fresh.setCompleted(true, habitId: ticked, on: DayRows.key(for: Date()))
+        fresh.merge(remoteData: existing.syncPayload()!)
+
+        XCTAssertTrue(fresh.habits.contains { $0.id == ticked })
+        XCTAssertTrue(fresh.isCompleted(ticked, on: DayRows.key(for: Date())))
+    }
+
+    func testEditedStarterSurvivesMerge() {
+        let existing = HabitStore(persisted: false)
+        existing.add(name: "Stretch")
+
+        let fresh = HabitStore(persisted: false)
+        fresh.seedStarterHabits()
+        var edited = fresh.habits.first!
+        edited.name = "Sleep 9 hours"
+        fresh.update(edited)
+        fresh.merge(remoteData: existing.syncPayload()!)
+
+        XCTAssertTrue(fresh.habits.contains { $0.name == "Sleep 9 hours" })
+    }
+
+    func testStartersSurviveMergeWithAnotherFreshInstall() {
+        // Two brand-new devices: neither has real habits, so the starters
+        // must stay — this is the case the placeholder rule must not eat.
+        let a = HabitStore(persisted: false)
+        let b = HabitStore(persisted: false)
+        a.seedStarterHabits()
+        b.seedStarterHabits()
+        b.merge(remoteData: a.syncPayload()!)
+        XCTAssertEqual(b.habits.count, HabitStore.starterHabits.count)
+    }
+
+    func testLegacyRandomIdStartersAreCleanedUp() {
+        // What is actually on real devices: starters seeded by a build that
+        // gave them random ids, so they match nothing we ship now and can only
+        // be recognised by their backdated stamp.
+        let legacy = """
+        {"version":2,"completions":{},"habits":{
+          "8E2C-1":{"m":0,"v":{"id":"8E2C-1","name":"Sleep 8 hours","icon":"face.smiling",
+                               "colorName":"green","enabled":true,"sortOrder":0}},
+          "8E2C-2":{"m":0,"v":{"id":"8E2C-2","name":"Movement","icon":"bolt.fill",
+                               "colorName":"red","enabled":true,"sortOrder":1}}
+        }}
+        """.data(using: .utf8)!
+
+        let established = HabitStore(persisted: false)
+        established.add(name: "Stretch")
+
+        // A device holding both: legacy starters plus the real list.
+        let device = HabitStore(persisted: false)
+        device.merge(remoteData: legacy)
+        XCTAssertEqual(device.habits.count, 2)
+        device.merge(remoteData: established.syncPayload()!)
+        XCTAssertEqual(device.habits.map(\.name), ["Stretch"])
+
+        // And the cleanup travels: tombstones, so the established device
+        // doesn't hold on to the copies it already synced.
+        established.merge(remoteData: legacy)
+        XCTAssertEqual(established.habits.count, 3)
+        established.merge(remoteData: device.syncPayload()!)
+        XCTAssertEqual(established.habits.map(\.name), ["Stretch"])
+    }
+
     func testSleepDeleteLeavesNoEntry() {
         let store = SleepStore(persisted: false)
         let key = DayRows.key(for: Date())
