@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Archive, sign and upload Cadence to TestFlight.
+#
+#   ./testflight.sh [ios|mac|both] [build-number]
+#
+# Auth: App Store Connect API key. The .p8 lives in
+# ~/.appstoreconnect/private_keys/AuthKey_<KEY_ID>.p8 (already in place).
+# The issuer ID is a UUID from App Store Connect → Users and Access →
+# Integrations → App Store Connect API. Export it once:
+#
+#   export ASC_ISSUER_ID=xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx
+set -euo pipefail
+
+cd "$(dirname "$0")"
+
+PLATFORM="${1:-both}"
+# Build numbers must strictly increase per upload. The commit count is
+# monotonic and reproducible, so it beats hand-editing project.yml.
+BUILD="${2:-$(git rev-list --count HEAD)}"
+
+ASC_KEY_ID="${ASC_KEY_ID:-Y522RRXDS5}"
+TEAM_ID="YP8F3MJ2Y3"
+OUT="build/testflight"
+
+if [ -z "${ASC_ISSUER_ID:-}" ]; then
+    echo "✗ ASC_ISSUER_ID is not set." >&2
+    echo "  Get it from App Store Connect → Users and Access → Integrations →" >&2
+    echo "  App Store Connect API (the 'Issuer ID' above the key table)." >&2
+    exit 1
+fi
+
+echo "→ Regenerating Xcode project..."
+xcodegen generate >/dev/null
+
+# $1 scheme  $2 sdk destination  $3 altool platform  $4 artifact glob
+distribute() {
+    local scheme="$1" destination="$2" altool_platform="$3" artifact="$4"
+    local archive="$OUT/$scheme.xcarchive"
+    local export_dir="$OUT/$scheme"
+
+    echo "→ [$scheme] Archiving (build $BUILD)..."
+    rm -rf "$archive" "$export_dir"
+    xcodebuild \
+        -project Cadence.xcodeproj \
+        -scheme "$scheme" \
+        -configuration Release \
+        -destination "$destination" \
+        -archivePath "$archive" \
+        CURRENT_PROJECT_VERSION="$BUILD" \
+        -quiet \
+        archive
+
+    echo "→ [$scheme] Exporting for App Store..."
+    cat > "$OUT/ExportOptions-$scheme.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>method</key>
+    <string>app-store-connect</string>
+    <key>destination</key>
+    <string>export</string>
+    <key>teamID</key>
+    <string>$TEAM_ID</string>
+    <key>signingStyle</key>
+    <string>automatic</string>
+    <key>uploadSymbols</key>
+    <true/>
+    <key>manageAppVersionAndBuildNumber</key>
+    <false/>
+</dict>
+</plist>
+PLIST
+    xcodebuild -exportArchive \
+        -archivePath "$archive" \
+        -exportPath "$export_dir" \
+        -exportOptionsPlist "$OUT/ExportOptions-$scheme.plist" \
+        -allowProvisioningUpdates
+
+    local file
+    file=$(ls "$export_dir"/$artifact | head -n 1)
+
+    echo "→ [$scheme] Validating $(basename "$file")..."
+    xcrun altool --validate-app -f "$file" -t "$altool_platform" \
+        --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+
+    echo "→ [$scheme] Uploading to App Store Connect..."
+    xcrun altool --upload-app -f "$file" -t "$altool_platform" \
+        --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+
+    echo "✓ [$scheme] Uploaded. Processing takes ~5-15 min before it appears in TestFlight."
+}
+
+mkdir -p "$OUT"
+
+case "$PLATFORM" in
+    ios)  distribute CadenceiOS "generic/platform=iOS"   ios    "*.ipa" ;;
+    mac)  distribute Cadence    "generic/platform=macOS" macos  "*.pkg" ;;
+    both)
+        distribute CadenceiOS "generic/platform=iOS"   ios   "*.ipa"
+        distribute Cadence    "generic/platform=macOS" macos "*.pkg"
+        ;;
+    *)
+        echo "✗ Unknown platform '$PLATFORM' (expected: ios, mac, both)" >&2
+        exit 1
+        ;;
+esac

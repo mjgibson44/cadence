@@ -14,8 +14,18 @@
     <string>$(CURRENT_PROJECT_VERSION)</string>
     <key>CFBundleExecutable</key>
     <string>$(EXECUTABLE_NAME)</string>
+    <!-- Only Apple-provided HTTPS/CloudKit crypto: exempt. Declaring it here
+         stops TestFlight gating every build on the encryption questionnaire. -->
+    <key>ITSAppUsesNonExemptEncryption</key>
+    <false/>
+    <!-- Required by the Mac App Store; ignored on iOS, which takes its
+         category from App Store Connect. -->
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.productivity</string>
     <key>LSUIElement</key>
     <false/>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>Cadence uses your calendar to show upcoming events and help you plan focus sessions around meetings.</string>
     <key>NSCalendarsUsageDescription</key>
     <string>Cadence uses your calendar to show upcoming events and help you plan focus sessions around meetings.</string>
     <key>NSAppleEventsUsageDescription</key>
