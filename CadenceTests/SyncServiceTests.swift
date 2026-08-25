@@ -128,6 +128,34 @@ final class SyncServiceTests: XCTestCase {
                        "the newer untick must survive the merge")
     }
 
+    func testCloudKitFallbackRewiresPublishingAndMerging() {
+        // When CloudKit fails mid-launch, SyncService swaps the transport in
+        // place. Everything attach() wired must follow the swap: local edits
+        // publish through the replacement, remote changes arriving there
+        // still merge, and the abandoned transport stops receiving edits.
+        let cloud = FakeTransport()
+        let device = Device(transport: cloud)
+        let kvs = FakeTransport()
+        device.sync.fallBack(to: kvs)
+
+        XCTAssertFalse(kvs.trackedKeys.isEmpty,
+                       "the replacement must inherit the key list or it can't fetch")
+
+        device.habits.add(name: "Stretch")
+        device.sync.push()
+        XCTAssertNotNil(kvs.storage[SyncService.Key.habits])
+        XCTAssertNil(cloud.storage[SyncService.Key.habits],
+                     "edits must stop flowing to the abandoned transport")
+
+        let other = FakeTransport()
+        let otherDevice = Device(transport: other)
+        otherDevice.habits.add(name: "Read")
+        otherDevice.sync.push()
+        kvs.deliver(other.storage)
+        XCTAssertTrue(device.habits.habits.contains { $0.name == "Read" },
+                      "changes arriving on the replacement must still merge")
+    }
+
     func testSleepEnteredOnPhoneArrivesOnMac() {
         let mac = FakeTransport()
         let phone = FakeTransport()
