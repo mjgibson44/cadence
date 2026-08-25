@@ -18,6 +18,10 @@
          stops TestFlight gating every build on the encryption questionnaire. -->
     <key>ITSAppUsesNonExemptEncryption</key>
     <false/>
+    <!-- Required by the Mac App Store; ignored on iOS, which takes its
+         category from App Store Connect. -->
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.productivity</string>
     <key>LSUIElement</key>
     <false/>
     <key>NSCalendarsFullAccessUsageDescription</key>
