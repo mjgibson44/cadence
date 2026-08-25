@@ -85,6 +85,8 @@ final class SyncService {
         static let sessionTypes = "cadence.sync.sessionTypes"
         /// The single in-flight session (or a tombstone when idle).
         static let liveSession = "cadence.sync.liveSession"
+        /// The sit/stand clock that goes with it.
+        static let posture = "cadence.sync.posture"
     }
 
     /// KVS caps at 1MB across all keys; warn well before that.
@@ -106,6 +108,9 @@ final class SyncService {
     /// The live-session record this device last wrote or accepted, so an
     /// incoming copy can be compared without re-reading the transport.
     private var liveSessionRecord: Mergeable<Session>?
+    /// Called when the sit/stand clock changes on another device.
+    var onRemotePosture: ((PostureState) -> Void)?
+    private var postureRecord: Mergeable<PostureState>?
 
     /// Mutable because a CloudKit transport that can't reach the server is
     /// swapped for key-value storage mid-launch — see `noteCloudKitFailure`.
@@ -153,7 +158,7 @@ final class SyncService {
         self.statsStore = statsStore
         self.sessionTypeStore = sessionTypeStore
         transport.trackedKeys = [Key.habits, Key.sleep, Key.sessions,
-                                 Key.sessionTypes, Key.liveSession]
+                                 Key.sessionTypes, Key.liveSession, Key.posture]
         transport.onExternalChange = { [weak self] keys in
             self?.pullRemoteChanges(keys: keys)
         }
@@ -254,7 +259,7 @@ final class SyncService {
         // completion callback, since a fetch can't be synchronous.
         transport.refresh()
         pullRemoteChanges(keys: [Key.habits, Key.sleep, Key.sessions,
-                                 Key.sessionTypes, Key.liveSession])
+                                 Key.sessionTypes, Key.liveSession, Key.posture])
         push()
     }
 
@@ -282,6 +287,32 @@ final class SyncService {
         if let mine = liveSessionRecord, remote.modified <= mine.modified { return }
         liveSessionRecord = remote
         onRemoteLiveSession?(remote.resolved)
+    }
+
+    // MARK: - Posture
+
+    /// Publishes the sit/stand clock. Stored as an anchor instant plus banked
+    /// totals — never a countdown — so a device reading this record later
+    /// arrives at the same remaining time instead of restarting the phase.
+    func pushPosture(_ state: PostureState) {
+        guard !isApplyingRemote, !isDisabled else { return }
+        let record = Mergeable(state)
+        postureRecord = record
+        guard let data = try? JSONEncoder().encode(record) else { return }
+        transport.set(data, forKey: Key.posture)
+        transport.synchronize()
+    }
+
+    /// Adopts the other device's clock when its record is strictly newer, on
+    /// the same terms as the live session it belongs to.
+    private func pullPosture() {
+        guard let data = transport.data(forKey: Key.posture),
+              let remote = try? JSONDecoder().decode(Mergeable<PostureState>.self, from: data),
+              let state = remote.resolved
+        else { return }
+        if let mine = postureRecord, remote.modified <= mine.modified { return }
+        postureRecord = remote
+        onRemotePosture?(state)
     }
 
     /// Uploads this device's records. Called after local edits and on sync.
@@ -335,6 +366,11 @@ final class SyncService {
         }
         if keys.contains(Key.liveSession) {
             pullLiveSession()
+        }
+        // After the session: adopting a session starts the clock, and this
+        // then hands it the phase it's really at on the other device.
+        if keys.contains(Key.posture) {
+            pullPosture()
         }
         lastSyncedAt = Date()
         isApplyingRemote = false

@@ -1,6 +1,6 @@
 import Foundation
 
-enum PosturePhase: String {
+enum PosturePhase: String, Codable {
     case sit
     case stand
 
