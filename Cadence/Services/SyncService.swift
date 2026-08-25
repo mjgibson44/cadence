@@ -9,6 +9,8 @@ protocol SyncTransport: AnyObject {
     func set(_ data: Data, forKey key: String)
     /// Nudges the backing store to exchange with the server.
     func synchronize()
+    /// Removes every synced record from the server. Used by Reset.
+    func deleteAll()
     /// Asks the transport to go and read the server *now*. KVS keeps its cache
     /// live for free; CloudKit has to fetch, and without this it would only
     /// ever upload — `data(forKey:)` reads a cache nothing refills.
@@ -61,6 +63,10 @@ final class CloudKeyValueTransport: SyncTransport {
     func set(_ data: Data, forKey key: String) { store.set(data, forKey: key) }
     func synchronize() { store.synchronize() }
     func refresh() { store.synchronize() }
+    func deleteAll() {
+        for key in trackedKeys { store.removeObject(forKey: key) }
+        store.synchronize()
+    }
 }
 
 /// Keeps the three history stores in step across devices.
@@ -172,6 +178,15 @@ final class SyncService {
         lastError = (lastError ?? "") + " — falling back to key-value sync on next launch"
     }
 
+    /// Clears this device's synced records from the server, so a local reset
+    /// isn't undone by the next fetch — or by the other device re-uploading.
+    func deleteRemoteData() {
+        isApplyingRemote = true          // don't re-publish while wiping
+        pendingPush?.invalidate()
+        transport.deleteAll()
+        isApplyingRemote = false
+    }
+
     /// Uploads shortly after an edit, collapsing rapid successive edits into a
     /// single push.
     func schedulePush(after delay: TimeInterval = 1.5) {
@@ -279,6 +294,7 @@ final class NoSyncTransport: SyncTransport {
     func set(_ data: Data, forKey key: String) {}
     func synchronize() {}
     func refresh() {}
+    func deleteAll() {}
 }
 
 extension SyncService {

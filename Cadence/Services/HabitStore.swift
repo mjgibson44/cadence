@@ -28,9 +28,35 @@ final class HabitStore {
         completions.filter { !$0.value.isEmpty }.keys.compactMap(DayRows.date(for:)).min()
     }
 
+    /// Shipped on a fresh install so the Habit page has something to show
+    /// and explains itself; all editable in Settings.
+    static let starterHabits: [(name: String, icon: String, color: NamedColor)] = [
+        ("Sleep 8 hours", "face.smiling", .green),
+        ("Movement", "bolt.fill", .red),
+        ("Brush teeth at night", "face.smiling", .green),
+    ]
+
     init(persisted: Bool = true) {
         self.persisted = persisted
-        if persisted { load() }
+        guard persisted else { return }
+        load()
+        // Nothing stored at all — a first run, not a user who deleted them.
+        if records.habits.isEmpty && records.completions.isEmpty {
+            seedStarterHabits()
+        }
+    }
+
+    private func seedStarterHabits() {
+        for (index, starter) in Self.starterHabits.enumerated() {
+            var habit = Habit(name: starter.name, sortOrder: index)
+            habit.icon = starter.icon
+            habit.colorName = starter.color
+            // Backdated like the session-type defaults, so a device that syncs
+            // in real habits wins over another device's untouched starters.
+            records.habits[habit.id] = Mergeable(habit, modified: Date(timeIntervalSince1970: 0))
+        }
+        rebuild()
+        save()
     }
 
     // MARK: - Completions

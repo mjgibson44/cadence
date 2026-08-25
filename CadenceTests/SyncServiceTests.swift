@@ -16,6 +16,7 @@ final class FakeTransport: SyncTransport {
     /// nothing ever did.
     var refreshCount = 0
     func refresh() { refreshCount += 1 }
+    func deleteAll() { storage.removeAll() }
 
     /// Simulates the other device having pushed, then iCloud notifying us.
     func deliver(_ storage: [String: Data]) {

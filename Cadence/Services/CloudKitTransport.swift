@@ -64,6 +64,21 @@ final class CloudKitTransport: SyncTransport {
         Task { await fetchAll() }
     }
 
+    func deleteAll() {
+        let ids = trackedKeys.map { CKRecord.ID(recordName: $0, zoneID: zoneID) }
+        cache.removeAll()
+        changeTags.removeAll()
+        pendingKeys.removeAll()
+        Task {
+            do {
+                _ = try await database.modifyRecords(saving: [], deleting: ids)
+                report("cleared iCloud")
+            } catch {
+                report("clear failed: \(Self.describe(error))", isError: true)
+            }
+        }
+    }
+
     private func report(_ message: String, isError: Bool = false) {
         Task { @MainActor in self.onStatus?(message, isError) }
     }

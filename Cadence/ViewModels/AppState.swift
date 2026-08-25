@@ -209,6 +209,35 @@ final class AppState {
         updateMenuBarTitle()
     }
 
+    // MARK: - Reset
+
+    /// Wipes everything this app has stored — locally and in iCloud — and
+    /// leaves the app to relaunch into its shipped defaults.
+    ///
+    /// iCloud is cleared first: a local-only wipe is undone by the very next
+    /// fetch, or by the other device re-uploading its copy.
+    func resetAllData() {
+        syncService.deleteRemoteData()
+
+        endSession()
+        UserDefaults.standard.removeObject(forKey: Self.activeSessionKey)
+
+        // Both domains: the legacy one is still migrated on first launch, so
+        // leaving it would resurrect the old session types and blocked sites.
+        for domain in [Bundle.main.bundleIdentifier, LegacyDefaults.previousBundleID].compactMap(\.self) {
+            guard let defaults = UserDefaults(suiteName: domain) else { continue }
+            for key in defaults.dictionaryRepresentation().keys
+            where key.hasPrefix("cadence.") || key == "appearanceMode" {
+                defaults.removeObject(forKey: key)
+            }
+        }
+
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        if let dir = appSupport?.appendingPathComponent("Cadence", isDirectory: true) {
+            try? FileManager.default.removeItem(at: dir)
+        }
+    }
+
     // MARK: - Lifecycle
 
     func onAppear() {
