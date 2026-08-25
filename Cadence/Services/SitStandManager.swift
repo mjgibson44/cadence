@@ -1,5 +1,12 @@
 import Foundation
 
+/// Drives the sit/stand clock for the running session.
+///
+/// All the arithmetic lives in `PostureState`, which is a pure function of the
+/// stored anchors and `Date()`. This class only advances that state and mirrors
+/// it into observable properties for the views — which is what lets the same
+/// clock be saved, restored, and shared with another device without any device
+/// counting from its own zero.
 @Observable
 final class SitStandManager {
     private(set) var currentPhase: PosturePhase = .sit
@@ -9,160 +16,143 @@ final class SitStandManager {
     private(set) var shouldPromptSwitch = false
     private(set) var currentPhaseElapsed: TimeInterval = 0
 
-    private var phaseStartDate: Date?
-    private var sittingAccumulated: TimeInterval = 0
-    private var standingAccumulated: TimeInterval = 0
-    private var promptFiredForCurrentPhase = false
+    /// The source of truth. The properties above are recomputed from it.
+    private var state = PostureState.fresh()
 
-    /// Accumulated phase time carried over between sessions
-    private var carryOverPhaseElapsed: TimeInterval = 0
-
-    /// Standing seconds already written to stats. The running totals below are a
-    /// single shared timer across every sit/stand session (focus + meeting
-    /// focus), so each session records only its own increment.
-    private var lastRecordedStandingSeconds: TimeInterval = 0
-
-    /// Tracks which calendar day the carry-over state belongs to
-    private var lastActiveDate: Date = Date()
+    /// The shareable snapshot of the clock.
+    var snapshot: PostureState { state }
 
     var phaseRemaining: TimeInterval {
-        let limit = currentPhase == .sit ? Constants.SitStand.sitDuration : Constants.SitStand.standDuration
-        return max(0, limit - currentPhaseElapsed)
+        max(0, state.phaseLimit - currentPhaseElapsed)
     }
 
     /// Fires when the user should be prompted to switch posture
     var onPromptSwitch: ((PosturePhase) -> Void)?
 
+    /// Fires when the state changed in a way worth saving and publishing. Not
+    /// called on an ordinary tick: a tick only re-reads the clock from anchors
+    /// the other devices already have, so there is nothing new to send.
+    var onChange: (() -> Void)?
+
     func start() {
         ensureDay()
-        isActive = true
-        // Continue the shared daily timer — the sitting/standing totals and the
-        // phase carry across sessions (reset only on a new day, in ensureDay()).
-        currentPhaseElapsed = carryOverPhaseElapsed
-        phaseStartDate = Date()
-        shouldPromptSwitch = false
-        // Only reset prompt flag if we haven't already exceeded the limit
-        let limit = currentPhase == .sit ? Constants.SitStand.sitDuration : Constants.SitStand.standDuration
-        promptFiredForCurrentPhase = carryOverPhaseElapsed >= limit
-        lastActiveDate = Date()
+        beginRun()
     }
 
     func pause() {
         guard isActive else { return }
-        finalizeCurrentPhase()
+        state.bank()
         isActive = false
-        carryOverPhaseElapsed = currentPhaseElapsed
-        phaseStartDate = nil
         shouldPromptSwitch = false
+        publish()
+        onChange?()
     }
 
     func resume() {
         ensureDay()
-        isActive = true
-        phaseStartDate = Date()
-        shouldPromptSwitch = false
-        let limit = currentPhase == .sit ? Constants.SitStand.sitDuration : Constants.SitStand.standDuration
-        promptFiredForCurrentPhase = carryOverPhaseElapsed >= limit
+        beginRun()
     }
 
     func stop() -> TimeInterval {
-        finalizeCurrentPhase()
-        let standing = totalStandingSeconds
+        state.bank()
         isActive = false
+        shouldPromptSwitch = false
         // Preserve phase, elapsed, and the running totals for the next session;
         // this is one continuous daily timer, not per-session.
-        carryOverPhaseElapsed = currentPhaseElapsed
-        phaseStartDate = nil
-        shouldPromptSwitch = false
-        return standing
+        publish()
+        onChange?()
+        return state.standingBefore
     }
 
     /// Standing time accrued since the last call, advancing the marker. Lets
     /// each focus/meeting-focus session record only its own standing increment
-    /// while the displayed totals stay shared and continuous.
+    /// while the displayed totals stay shared and continuous. The marker is
+    /// part of the shared state, so the other device won't log it twice.
     func consumeStandingForRecord() -> TimeInterval {
-        let delta = max(0, totalStandingSeconds - lastRecordedStandingSeconds)
-        lastRecordedStandingSeconds = totalStandingSeconds
+        let standing = state.standing()
+        let delta = max(0, standing - state.recordedStanding)
+        state.recordedStanding = standing
+        onChange?()
         return delta
     }
 
     func toggle() {
         guard isActive else { return }
-        finalizeCurrentPhase()
-        currentPhase = currentPhase.next
-        phaseStartDate = Date()
-        carryOverPhaseElapsed = 0
+        state.bank()
+        state.phase = state.phase.next
+        state.carryOver = 0
+        state.anchor = Date()
+        state.promptFired = false
         shouldPromptSwitch = false
-        promptFiredForCurrentPhase = false
+        publish()
+        onChange?()
     }
 
     func dismissPrompt() {
-        shouldPromptSwitch = false
-        // Re-prompt in 10 minutes by resetting phase tracking
-        let limit = currentPhase == .sit ? Constants.SitStand.sitDuration : Constants.SitStand.standDuration
+        // Re-prompt in 10 minutes by rewinding the phase clock rather than
+        // clearing it, so the day's sit/stand totals stay truthful.
+        state.bank()
         let snoozeInterval: TimeInterval = 10 * 60
-        carryOverPhaseElapsed = limit - snoozeInterval
-        phaseStartDate = Date()
-        promptFiredForCurrentPhase = false
-        // Finalize accumulated time so totals stay correct
-        switch currentPhase {
-        case .sit: sittingAccumulated = totalSittingSeconds
-        case .stand: standingAccumulated = totalStandingSeconds
-        }
+        state.carryOver = max(0, state.phaseLimit - snoozeInterval)
+        state.anchor = isActive ? Date() : nil
+        state.promptFired = false
+        shouldPromptSwitch = false
+        publish()
+        onChange?()
     }
 
     func tick() {
-        guard isActive, let phaseStartDate else { return }
+        guard isActive, state.anchor != nil else { return }
+        publish()
 
-        let elapsed = Date().timeIntervalSince(phaseStartDate)
-        currentPhaseElapsed = carryOverPhaseElapsed + elapsed
-
-        switch currentPhase {
-        case .sit:
-            totalSittingSeconds = sittingAccumulated + elapsed
-            totalStandingSeconds = standingAccumulated
-
-            let limit = Constants.SitStand.sitDuration
-            if !promptFiredForCurrentPhase && currentPhaseElapsed >= limit {
-                promptFiredForCurrentPhase = true
-                shouldPromptSwitch = true
-                onPromptSwitch?(.stand)
-            }
-        case .stand:
-            totalStandingSeconds = standingAccumulated + elapsed
-            totalSittingSeconds = sittingAccumulated
-
-            let limit = Constants.SitStand.standDuration
-            if !promptFiredForCurrentPhase && currentPhaseElapsed >= limit {
-                promptFiredForCurrentPhase = true
-                shouldPromptSwitch = true
-                onPromptSwitch?(.sit)
-            }
-        }
+        guard !state.promptFired, currentPhaseElapsed >= state.phaseLimit else { return }
+        state.promptFired = true
+        shouldPromptSwitch = true
+        onPromptSwitch?(state.phase.next)
+        // Publish the fired flag: a device that adopts this session later
+        // shouldn't re-prompt for a phase the user has already been asked about.
+        onChange?()
     }
 
-    /// Resets carry-over state if the calendar day has changed
+    /// Adopts a clock restored from disk or arriving from another device.
+    ///
+    /// The anchor is taken as given rather than reset to now — if it is set,
+    /// some device believes the clock is running, and re-anchoring here is
+    /// exactly the bug this state exists to fix. `isActive` is untouched: that
+    /// belongs to the session lifecycle, not to the clock.
+    func apply(_ incoming: PostureState) {
+        guard Calendar.current.isDateInToday(incoming.day) else { return }
+        state = incoming
+        shouldPromptSwitch = false
+        publish()
+    }
+
+    /// Marks the clock as running, keeping any anchor already in flight — a
+    /// session adopted from another device arrives mid-phase, and a fresh
+    /// anchor would restart its phase at zero.
+    private func beginRun() {
+        isActive = true
+        if state.anchor == nil { state.anchor = Date() }
+        shouldPromptSwitch = false
+        // Only arm the prompt if we haven't already exceeded the limit.
+        state.promptFired = state.phaseElapsed() >= state.phaseLimit
+        publish()
+        onChange?()
+    }
+
+    /// Resets the clock if the calendar day has changed
     private func ensureDay() {
-        if !Calendar.current.isDateInToday(lastActiveDate) {
-            currentPhase = .sit
-            carryOverPhaseElapsed = 0
-            currentPhaseElapsed = 0
-            promptFiredForCurrentPhase = false
-            // New day resets the shared running totals.
-            sittingAccumulated = 0
-            standingAccumulated = 0
-            totalSittingSeconds = 0
-            totalStandingSeconds = 0
-            lastRecordedStandingSeconds = 0
-        }
+        guard !Calendar.current.isDateInToday(state.day) else { return }
+        state = .fresh()
+        publish()
     }
 
-    private func finalizeCurrentPhase() {
-        guard let phaseStartDate else { return }
-        let elapsed = Date().timeIntervalSince(phaseStartDate)
-        switch currentPhase {
-        case .sit: sittingAccumulated += elapsed
-        case .stand: standingAccumulated += elapsed
-        }
+    /// Mirrors the state into the observable properties the views read.
+    private func publish() {
+        let now = Date()
+        currentPhase = state.phase
+        currentPhaseElapsed = state.phaseElapsed(at: now)
+        totalSittingSeconds = state.sitting(at: now)
+        totalStandingSeconds = state.standing(at: now)
     }
 }
