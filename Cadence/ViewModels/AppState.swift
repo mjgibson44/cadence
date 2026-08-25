@@ -90,6 +90,11 @@ final class AppState {
 
     // MARK: - Active-session persistence
     private static let activeSessionKey = "cadence.activeSession"
+    /// Where the sit/stand clock is kept between launches. Saved locally as
+    /// well as synced: without it, quitting the app — or iOS suspending it —
+    /// restarted the posture phase from zero even though the session resumed
+    /// correctly.
+    static let postureKey = "cadence.posture"
     /// How long past its target a restored session is still treated as live.
     /// Beyond this the machine was probably asleep, so it's recorded as having
     /// ended at its target rather than resumed with hours of phantom overtime.
@@ -118,8 +123,14 @@ final class AppState {
         self.syncService.onRemoteLiveSession = { [weak self] session in
             self?.adoptRemoteSession(session)
         }
+        self.syncService.onRemotePosture = { [weak self] state in
+            self?.adoptRemotePosture(state)
+        }
         setupCallbacks()
         statsStore.pruneShortSessions(maxSeconds: 120, sessionTypeStore: sessionTypeStore)
+        // Before the session: restoring one starts the clock, which then picks
+        // up where this left it rather than at the top of a fresh phase.
+        restorePosture()
         restoreActiveSession()
         idleNudger.attach(to: self)
         idleNudger.start()
@@ -137,6 +148,35 @@ final class AppState {
             return
         }
         UserDefaults.standard.set(data, forKey: Self.activeSessionKey)
+    }
+
+    // MARK: - Posture persistence
+
+    /// Saves and publishes the sit/stand clock. Called on every change to it —
+    /// starting, switching, snoozing — but not on ticks, which invent nothing
+    /// the other devices can't derive from the anchor they already have.
+    private func postureDidChange() {
+        savePostureLocally()
+        syncService.pushPosture(sitStandManager.snapshot)
+    }
+
+    private func savePostureLocally() {
+        guard let data = try? JSONEncoder().encode(sitStandManager.snapshot) else { return }
+        UserDefaults.standard.set(data, forKey: Self.postureKey)
+    }
+
+    /// Takes the clock from another device. Saved locally too, so a relaunch
+    /// here starts from the adopted phase rather than the one we'd drifted to.
+    private func adoptRemotePosture(_ state: PostureState) {
+        sitStandManager.apply(state)
+        savePostureLocally()
+    }
+
+    private func restorePosture() {
+        guard let data = UserDefaults.standard.data(forKey: Self.postureKey),
+              let state = try? JSONDecoder().decode(PostureState.self, from: data)
+        else { return }
+        sitStandManager.apply(state)
     }
 
     /// Applies a session change made on another device.
@@ -586,6 +626,10 @@ final class AppState {
             guard let self, let session = self.activeSession else { return }
             self.notificationService.sendSessionComplete(mode: session.mode)
             self.beginOvertime()
+        }
+
+        sitStandManager.onChange = { [weak self] in
+            self?.postureDidChange()
         }
 
         sitStandManager.onPromptSwitch = { [weak self] suggestedPhase in
