@@ -118,6 +118,9 @@ final class SyncService {
     /// habits) into one upload.
     private var pendingPush: Timer?
     private var cloudKitFailures = 0
+    /// Set by a reset: this process must not read or write again, or an
+    /// in-flight fetch will restore what was just erased.
+    private var isDisabled = false
 
     init(transport: SyncTransport) {
         self.transport = transport
@@ -181,10 +184,12 @@ final class SyncService {
     /// Clears this device's synced records from the server, so a local reset
     /// isn't undone by the next fetch — or by the other device re-uploading.
     func deleteRemoteData() {
-        isApplyingRemote = true          // don't re-publish while wiping
         pendingPush?.invalidate()
         transport.deleteAll()
-        isApplyingRemote = false
+        // Stays off for the rest of the process; the app is meant to be
+        // relaunched into its defaults after a reset.
+        isDisabled = true
+        lastStatus = "erased"
     }
 
     /// Uploads shortly after an edit, collapsing rapid successive edits into a
@@ -202,6 +207,7 @@ final class SyncService {
     /// Merge anything waiting, then publish our union. Safe to call often —
     /// merges are idempotent.
     func sync() {
+        guard !isDisabled else { return }
         // Ask the server for anything new; the merge runs from the transport's
         // completion callback, since a fetch can't be synchronous.
         transport.refresh()
@@ -238,7 +244,7 @@ final class SyncService {
 
     /// Uploads this device's records. Called after local edits and on sync.
     func push() {
-        guard !isApplyingRemote else { return }
+        guard !isApplyingRemote, !isDisabled else { return }
         var total = 0
         if let data = habitStore?.syncPayload() {
             transport.set(data, forKey: Key.habits)
@@ -263,6 +269,7 @@ final class SyncService {
 
     /// Folds in the other device's records for the given keys.
     private func pullRemoteChanges(keys: [String]) {
+        guard !isDisabled else { return }
         isApplyingRemote = true
         defer { isApplyingRemote = false }
 

@@ -110,6 +110,13 @@ final class StatsStore {
         }
     }
 
+    /// Empties the store in memory as well as on disk.
+    func clearAll() {
+        allDays = []
+        today = DailyStats(date: DayRows.key(for: Date()))
+        save()
+    }
+
     private func save() {
         updateTodayInAllDays()
         defer { onChange?() }

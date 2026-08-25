@@ -91,6 +91,13 @@ final class SleepStore {
         entries = records.compactMapValues(\.resolved)
     }
 
+    /// Empties the store in memory as well as on disk.
+    func clearAll() {
+        records = [:]
+        rebuild()
+        save()
+    }
+
     private func save() {
         defer { onChange?() }
         guard persisted else { return }

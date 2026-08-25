@@ -217,10 +217,25 @@ final class AppState {
     /// iCloud is cleared first: a local-only wipe is undone by the very next
     /// fetch, or by the other device re-uploading its copy.
     func resetAllData() {
+        // Stop anything that could write on its way out.
+        timerEngine.stop()
+        stopOvertime()
+        _ = sitStandManager.stop()
+        activeSession = nil
+        isIdleNudgeVisible = false
+        posturePrompt = nil
+
+        // iCloud first, and sync stays off for the rest of this process: a
+        // fetch landing mid-wipe would merge everything straight back.
         syncService.deleteRemoteData()
 
-        endSession()
-        UserDefaults.standard.removeObject(forKey: Self.activeSessionKey)
+        // Empty the stores in memory too. Deleting only the files leaves every
+        // record still loaded, and the next save writes them all back — which
+        // is why the first version of this appeared to do nothing.
+        habitStore.clearAll()
+        sleepStore.clearAll()
+        statsStore.clearAll()
+        sessionTypeStore.clearAll()
 
         // Both domains: the legacy one is still migrated on first launch, so
         // leaving it would resurrect the old session types and blocked sites.
@@ -231,6 +246,7 @@ final class AppState {
                 defaults.removeObject(forKey: key)
             }
         }
+        UserDefaults.standard.synchronize()
 
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
         if let dir = appSupport?.appendingPathComponent("Cadence", isDirectory: true) {

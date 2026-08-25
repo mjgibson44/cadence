@@ -208,6 +208,15 @@ final class HabitStore {
         completions = byDay
     }
 
+    /// Empties the store in memory as well as on disk. Without this, a reset
+    /// only deletes the files — the next save writes everything straight back
+    /// out of memory.
+    func clearAll() {
+        records = Snapshot()
+        rebuild()
+        save()
+    }
+
     private func save() {
         defer { onChange?() }
         guard persisted else { return }

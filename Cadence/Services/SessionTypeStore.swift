@@ -108,6 +108,13 @@ final class SessionTypeStore {
         isRebuilding = false
     }
 
+    /// Back to the shipped defaults, in memory and on disk.
+    func clearAll() {
+        records = [:]
+        seedDefaults()
+        save()
+    }
+
     private func save() {
         defer { onChange?() }
         guard persisted else { return }
