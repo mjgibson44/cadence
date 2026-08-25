@@ -12,11 +12,11 @@ struct SleepEntry: Codable, Equatable {
     static let nightWindow = (-180, 60)
     /// The morning window: 6:00am → 10:00am.
     static let morningWindow = (360, 600)
-    static let slotMinutes = 15
-    static let slotsPerWindow = 16
+    static let slotMinutes = 30
+    static let slotsPerWindow = 8
     static var slotsPerHour: Int { 60 / slotMinutes }
 
-    /// 0-based 15-minute slot inside the night window, nil when out of range.
+    /// 0-based 30-minute slot inside the night window, nil when out of range.
     var bedSlot: Int? { Self.slot(for: bedMinutes, window: Self.nightWindow) }
     var wakeSlot: Int? { Self.slot(for: wakeMinutes, window: Self.morningWindow) }
 

@@ -5,12 +5,18 @@ import XCTest
 /// two-device orchestration can be tested without an account or network.
 final class FakeTransport: SyncTransport {
     var onExternalChange: (([String]) -> Void)?
+    var trackedKeys: [String] = []
     var storage: [String: Data] = [:]
     var synchronizeCount = 0
 
     func data(forKey key: String) -> Data? { storage[key] }
     func set(_ data: Data, forKey key: String) { storage[key] = data }
     func synchronize() { synchronizeCount += 1 }
+    /// Records that SyncService asked for a read — the CloudKit bug was that
+    /// nothing ever did.
+    var refreshCount = 0
+    func refresh() { refreshCount += 1 }
+    func deleteAll() { storage.removeAll() }
 
     /// Simulates the other device having pushed, then iCloud notifying us.
     func deliver(_ storage: [String: Data]) {
@@ -36,6 +42,24 @@ final class SyncServiceTests: XCTestCase {
             sync = SyncService(transport: transport)
             sync.attach(habitStore: habits, sleepStore: sleep, statsStore: stats)
         }
+    }
+
+    func testSyncAsksTheTransportToRead() {
+        let transport = FakeTransport()
+        let device = Device(transport: transport)
+        let before = transport.refreshCount
+        device.sync.sync()
+        XCTAssertGreaterThan(transport.refreshCount, before,
+                             "sync must ask the transport to fetch, not just read its cache")
+    }
+
+    func testAttachPrimesTrackedKeysBeforeReading() {
+        // CloudKit fetches by record id, so an empty key list means it fetches
+        // nothing — which is exactly how it ended up upload-only.
+        let transport = FakeTransport()
+        _ = Device(transport: transport)
+        XCTAssertFalse(transport.trackedKeys.isEmpty)
+        XCTAssertTrue(transport.trackedKeys.contains(SyncService.Key.habits))
     }
 
     func testPushUploadsAllThreeStores() {
@@ -190,6 +214,7 @@ final class LiveSessionSyncTests: XCTestCase {
             state = AppState(statsStore: StatsStore(persisted: false),
                              habitStore: HabitStore(persisted: false),
                              sleepStore: SleepStore(persisted: false),
+                             sessionTypeStore: SessionTypeStore(persisted: false),
                              syncService: sync)
         }
     }
@@ -307,5 +332,133 @@ final class LiveSessionSyncTests: XCTestCase {
         phoneT.deliver(macT.storage)
 
         XCTAssertEqual(phone.state.activeSession?.typeId, "break")
+    }
+}
+
+/// Local edits must publish themselves. Before this, a habit tick or sleep
+/// edit only reached the other device on next launch.
+@MainActor
+final class LocalEditPublishingTests: XCTestCase {
+
+    private func makeDevice(_ transport: SyncTransport) -> (HabitStore, SleepStore, StatsStore, SyncService) {
+        let habits = HabitStore(persisted: false)
+        let sleep = SleepStore(persisted: false)
+        let stats = StatsStore(persisted: false)
+        let sync = SyncService(transport: transport)
+        sync.attach(habitStore: habits, sleepStore: sleep, statsStore: stats)
+        return (habits, sleep, stats, sync)
+    }
+
+    func testTickingAHabitSchedulesAnUpload() {
+        let transport = FakeTransport()
+        let (habits, _, _, sync) = makeDevice(transport)
+        let id = habits.add(name: "Steps")
+        habits.setCompleted(true, habitId: id, on: DayRows.key(for: Date()))
+
+        // The push is coalesced behind a timer; fire it directly.
+        sync.push()
+        XCTAssertNotNil(transport.storage[SyncService.Key.habits])
+    }
+
+    func testEditingSleepSchedulesAnUpload() {
+        let transport = FakeTransport()
+        let (_, sleep, _, sync) = makeDevice(transport)
+        sleep.setEntry(SleepEntry(dateKey: DayRows.key(for: Date()),
+                                  bedMinutes: -150, wakeMinutes: 420))
+        sync.push()
+        XCTAssertNotNil(transport.storage[SyncService.Key.sleep])
+    }
+
+    func testStoresAnnounceEditsToSync() {
+        let transport = FakeTransport()
+        let (habits, sleep, _, _) = makeDevice(transport)
+        var announced = 0
+        // attach() owns onChange; re-wrap to observe it fires at all.
+        let habitHook = habits.onChange
+        habits.onChange = { announced += 1; habitHook?() }
+        let sleepHook = sleep.onChange
+        sleep.onChange = { announced += 1; sleepHook?() }
+
+        habits.add(name: "Read")
+        sleep.setEntry(SleepEntry(dateKey: DayRows.key(for: Date()),
+                                  bedMinutes: -120, wakeMinutes: 400))
+        XCTAssertGreaterThanOrEqual(announced, 2, "edits must notify sync")
+    }
+}
+
+/// Session types sync because session records reference them by id — a type
+/// missing on one device would render its history as an unknown type.
+@MainActor
+final class SessionTypeSyncTests: XCTestCase {
+
+    private let key = "cadence.sessionTypes.v2"
+
+    func testRenamedTypeReachesTheOtherDevice() {
+        let macStore = SessionTypeStore(persisted: false)
+        var focus = macStore.config(for: "focus")!
+        focus.name = "Deep Work"
+        macStore.update(focus)
+
+        let payload = macStore.syncPayload()!
+        let phoneStore = SessionTypeStore(persisted: false)
+        phoneStore.merge(remoteData: payload)
+
+        XCTAssertEqual(phoneStore.config(for: "focus")?.name, "Deep Work")
+    }
+
+    func testCustomTypeAddedOnOneDeviceAppearsOnTheOther() {
+        let macStore = SessionTypeStore(persisted: false)
+        macStore.addType()
+        let newID = macStore.types.first { $0.name == "New Type" }!.id
+
+        let phoneStore = SessionTypeStore(persisted: false)
+        phoneStore.merge(remoteData: macStore.syncPayload()!)
+
+        XCTAssertNotNil(phoneStore.config(for: newID))
+    }
+
+    func testDeletedTypeStaysDeletedAfterMerge() {
+        // The tombstone case: the phone still has the type, and its stock copy
+        // must not resurrect it on the Mac.
+        let macStore = SessionTypeStore(persisted: false)
+        let phoneStore = SessionTypeStore(persisted: false)
+        macStore.delete(id: "media")
+        XCTAssertNil(macStore.config(for: "media"))
+
+        macStore.merge(remoteData: phoneStore.syncPayload()!)
+        XCTAssertNil(macStore.config(for: "media"), "a stale device must not resurrect a deleted type")
+    }
+
+    func testFreshInstallAdoptsAnotherDevicesCustomisations() {
+        // Stock defaults are backdated, so a customised type wins over a fresh
+        // install's untouched copy of the same id.
+        let macStore = SessionTypeStore(persisted: false)
+        var focus = macStore.config(for: "focus")!
+        focus.name = "Deep Work"
+        macStore.update(focus)
+        let payload = macStore.syncPayload()!
+
+        let freshPhone = SessionTypeStore(persisted: false)   // seeded with stock defaults
+        freshPhone.merge(remoteData: payload)
+
+        XCTAssertEqual(freshPhone.config(for: "focus")?.name, "Deep Work")
+    }
+
+    func testLegacyArrayFormatMigrates() {
+        // v1 stored a bare array; those installs must keep their types. Uses
+        // the real domain, so it saves and restores what was there.
+        let saved = UserDefaults.standard.data(forKey: key)
+        defer {
+            if let saved { UserDefaults.standard.set(saved, forKey: key) }
+            else { UserDefaults.standard.removeObject(forKey: key) }
+        }
+        var custom = SessionTypeConfig.defaultTypes
+        custom[0].name = "My Focus"
+        UserDefaults.standard.set(try! JSONEncoder().encode(custom), forKey: key)
+
+        let store = SessionTypeStore()
+        XCTAssertEqual(store.config(for: "focus")?.name, "My Focus")
+        XCTAssertEqual(store.types.count, custom.count)
+        XCTAssertNotNil(store.syncPayload(), "migrated store must be syncable")
     }
 }

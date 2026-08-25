@@ -268,16 +268,23 @@ struct SelectableSleepCells: View {
     var cellHeight: CGFloat = SleepLayout.cellHeight
     var hoveredSlot: Int? = nil
 
-    // Gesture bookkeeping to tell a tap from a drag, and to compare against the
-    // selection as it was when the gesture began (it mutates mid-gesture).
+    // Gesture bookkeeping: whether this touch has become a sideways drag, and
+    // what was selected when it began (the selection mutates mid-gesture).
+    @State private var isPanning = false
     @State private var firstSlot: Int?
     @State private var initialSelected: Int?
     @State private var movedOff = false
+
+    /// How far sideways a touch must travel before it counts as setting times
+    /// rather than scrolling the list.
+    private let panThreshold: CGFloat = 6
 
     var body: some View {
         SleepCellsRow(kind: kind, selectedSlot: selectedSlot, cellWidth: cellWidth,
                       cellGap: cellGap, cellHeight: cellHeight, hoveredSlot: hoveredSlot)
             .contentShape(Rectangle())
+            #if os(macOS)
+            // Pointer: drag across the cells to slide the boundary.
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
@@ -291,7 +298,7 @@ struct SelectableSleepCells: View {
                         onSelect(slot)
                     }
                     .onEnded { _ in
-                        // A stationary tap on the already-selected cell clears it.
+                        // A stationary click on the current boundary clears it.
                         if !movedOff, let onDeselect, firstSlot == initialSelected {
                             onDeselect()
                         }
@@ -300,6 +307,20 @@ struct SelectableSleepCells: View {
                         movedOff = false
                     }
             )
+            #else
+            // Touch: tap only. Any DragGesture here — even a simultaneous one —
+            // competes with the enclosing ScrollView, and the grid covers most
+            // of the page, so dragging to set times cost the ability to scroll
+            // at all. A spatial tap doesn't compete.
+            .onTapGesture(coordinateSpace: .local) { point in
+                let slot = slot(at: point.x)
+                if slot == selectedSlot, let onDeselect {
+                    onDeselect()
+                } else {
+                    onSelect(slot)
+                }
+            }
+            #endif
     }
 
     private func slot(at x: CGFloat) -> Int {
@@ -350,22 +371,20 @@ struct SleepWindowsHeader: View {
     private func hourNumbers(_ hours: [Int], highlighted: Int?) -> some View {
         HStack(spacing: cellGap) {
             ForEach(0..<SleepLayout.slots, id: \.self) { slot in
+                // The highlight is the slot's own cell — same width, same
+                // position, same gaps as the grid below — so it lines up with
+                // the column it labels. It used to be a fixed 22pt box centred
+                // on the digits, which had nothing to do with the cell.
                 Color.clear
                     .frame(width: cellWidth, height: 24)
-                    .overlay(alignment: .leading) {
+                    .background(slot == highlighted ? Theme.cellHover : .clear)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                    .overlay {
                         if slot.isMultiple(of: SleepEntry.slotsPerHour) {
-                            let hourIndex = slot / SleepEntry.slotsPerHour
-                            Text("\(hours[hourIndex])")
+                            Text("\(hours[slot / SleepEntry.slotsPerHour])")
                                 .font(.system(size: 17))
                                 .foregroundStyle(Theme.textPrimary)
                                 .fixedSize()
-                                .background {
-                                    if highlighted.map({ $0 / SleepEntry.slotsPerHour }) == hourIndex {
-                                        RoundedRectangle(cornerRadius: Theme.radius)
-                                            .fill(Theme.cellHover)
-                                            .frame(width: 22, height: 24)
-                                    }
-                                }
                         }
                     }
             }

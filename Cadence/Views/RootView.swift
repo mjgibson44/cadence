@@ -38,11 +38,23 @@ struct RootView: View {
             }
         }
         .background(Theme.background)
+        // Belt and braces: a child that insists on being too wide should be
+        // clipped, not allowed to drag the whole layout off both edges.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
+        // Applied *after* the clip: inside it, the safe-area expansion was
+        // clipped straight back off and the status bar stayed black.
+        .background(Theme.background.ignoresSafeArea())
         .animation(.easeInOut(duration: 0.2), value: panelAnimationKey)
+        // A resizable window needs a floor; a phone screen is the size it is.
+        // Forcing 420pt onto a 393pt device pushed the content off both edges.
+        #if os(macOS)
         .frame(minWidth: Constants.UI.minWindowWidth, minHeight: Constants.UI.minWindowHeight)
+        #endif
         .onAppear { state.onAppear() }
         .onReceive(NotificationCenter.default.publisher(for: Constants.becameActiveNotification)) { _ in
             state.statsStore.ensureToday()
+            state.syncService.sync()
             state.calendarService.refreshNextEvent()
         }
     }
@@ -56,6 +68,15 @@ struct RootView: View {
     }
 
     private var header: some View {
+        // On a phone the tabs, date and gear don't all fit. Rather than
+        // truncating the date to "A(", drop it and keep the tabs legible.
+        ViewThatFits(in: .horizontal) {
+            headerRow(showDate: true)
+            headerRow(showDate: false)
+        }
+    }
+
+    private func headerRow(showDate: Bool) -> some View {
         HStack(spacing: 18) {
             HStack(spacing: ModeTab.gap) {
                 ForEach(AppMode.allCases) { mode in
@@ -71,11 +92,13 @@ struct RootView: View {
 
             Spacer(minLength: 8)
 
-            Text(Date().formatted(.dateTime.month(.abbreviated).day()))
-                .font(.system(size: 15, weight: .medium))
-                .lineLimit(1)
-                .fixedSize()
-                .foregroundStyle(Theme.textSecondary)
+            if showDate {
+                Text(Date().formatted(.dateTime.month(.abbreviated).day()))
+                    .font(.system(size: 15, weight: .medium))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .foregroundStyle(Theme.textSecondary)
+            }
 
             IconButton(symbol: "gearshape", size: 17) {
                 state.activePanel = .settings
@@ -102,7 +125,10 @@ private struct ModeTab: View {
             Text(label)
                 .font(.system(size: 17, weight: .bold))
                 .lineLimit(1)
-                .fixedSize()
+                // Not fixedSize: on a phone the four tabs plus the date and
+                // gear are wider than the screen, and refusing to shrink made
+                // the whole layout overflow rather than just the header.
+                .minimumScaleFactor(0.7)
                 .foregroundStyle(isSelected || isHovered ? Theme.textPrimary : Theme.textSecondary)
                 .overlay(alignment: .bottom) {
                     if isSelected {

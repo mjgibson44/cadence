@@ -4,6 +4,9 @@ import Foundation
 /// (with a UserDefaults copy for resilience), mirroring StatsStore.
 @Observable
 final class HabitStore {
+
+    /// Fired after any local edit so sync can publish it. Set by SyncService.
+    var onChange: (() -> Void)?
     /// Derived views over `records`, rebuilt on every change.
     private(set) var habits: [Habit] = []
     /// dateKey (yyyy-MM-dd) → completed habit ids.
@@ -25,9 +28,35 @@ final class HabitStore {
         completions.filter { !$0.value.isEmpty }.keys.compactMap(DayRows.date(for:)).min()
     }
 
+    /// Shipped on a fresh install so the Habit page has something to show
+    /// and explains itself; all editable in Settings.
+    static let starterHabits: [(name: String, icon: String, color: NamedColor)] = [
+        ("Sleep 8 hours", "face.smiling", .green),
+        ("Movement", "bolt.fill", .red),
+        ("Brush teeth at night", "face.smiling", .green),
+    ]
+
     init(persisted: Bool = true) {
         self.persisted = persisted
-        if persisted { load() }
+        guard persisted else { return }
+        load()
+        // Nothing stored at all — a first run, not a user who deleted them.
+        if records.habits.isEmpty && records.completions.isEmpty {
+            seedStarterHabits()
+        }
+    }
+
+    private func seedStarterHabits() {
+        for (index, starter) in Self.starterHabits.enumerated() {
+            var habit = Habit(name: starter.name, sortOrder: index)
+            habit.icon = starter.icon
+            habit.colorName = starter.color
+            // Backdated like the session-type defaults, so a device that syncs
+            // in real habits wins over another device's untouched starters.
+            records.habits[habit.id] = Mergeable(habit, modified: Date(timeIntervalSince1970: 0))
+        }
+        rebuild()
+        save()
     }
 
     // MARK: - Completions
@@ -179,7 +208,17 @@ final class HabitStore {
         completions = byDay
     }
 
+    /// Empties the store in memory as well as on disk. Without this, a reset
+    /// only deletes the files — the next save writes everything straight back
+    /// out of memory.
+    func clearAll() {
+        records = Snapshot()
+        rebuild()
+        save()
+    }
+
     private func save() {
+        defer { onChange?() }
         guard persisted else { return }
         // Tombstones only need to outlive any plausible offline gap.
         let cutoff = Calendar.current.date(byAdding: .day, value: -90, to: Date()) ?? Date.distantPast

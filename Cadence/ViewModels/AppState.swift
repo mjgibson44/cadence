@@ -73,7 +73,7 @@ final class AppState {
     let sitStandManager = SitStandManager()
     let calendarService = CalendarService()
     let statsStore: StatsStore
-    let sessionTypeStore = SessionTypeStore()
+    let sessionTypeStore: SessionTypeStore
     let websiteBlocker = WebsiteBlocker()
     let habitStore: HabitStore
     let sleepStore: SleepStore
@@ -105,13 +105,16 @@ final class AppState {
         statsStore: StatsStore = StatsStore(),
         habitStore: HabitStore = HabitStore(),
         sleepStore: SleepStore = SleepStore(),
+        sessionTypeStore: SessionTypeStore = SessionTypeStore(),
         syncService: SyncService? = nil
     ) {
         self.statsStore = statsStore
         self.habitStore = habitStore
         self.sleepStore = sleepStore
+        self.sessionTypeStore = sessionTypeStore
         self.syncService = syncService ?? SyncService.makeDefault()
-        self.syncService.attach(habitStore: habitStore, sleepStore: sleepStore, statsStore: statsStore)
+        self.syncService.attach(habitStore: habitStore, sleepStore: sleepStore,
+                                statsStore: statsStore, sessionTypeStore: sessionTypeStore)
         self.syncService.onRemoteLiveSession = { [weak self] session in
             self?.adoptRemoteSession(session)
         }
@@ -204,6 +207,51 @@ final class AppState {
         }
         persistActiveSession()
         updateMenuBarTitle()
+    }
+
+    // MARK: - Reset
+
+    /// Wipes everything this app has stored — locally and in iCloud — and
+    /// leaves the app to relaunch into its shipped defaults.
+    ///
+    /// iCloud is cleared first: a local-only wipe is undone by the very next
+    /// fetch, or by the other device re-uploading its copy.
+    func resetAllData() {
+        // Stop anything that could write on its way out.
+        timerEngine.stop()
+        stopOvertime()
+        _ = sitStandManager.stop()
+        activeSession = nil
+        isIdleNudgeVisible = false
+        posturePrompt = nil
+
+        // iCloud first, and sync stays off for the rest of this process: a
+        // fetch landing mid-wipe would merge everything straight back.
+        syncService.deleteRemoteData()
+
+        // Empty the stores in memory too. Deleting only the files leaves every
+        // record still loaded, and the next save writes them all back — which
+        // is why the first version of this appeared to do nothing.
+        habitStore.clearAll()
+        sleepStore.clearAll()
+        statsStore.clearAll()
+        sessionTypeStore.clearAll()
+
+        // Both domains: the legacy one is still migrated on first launch, so
+        // leaving it would resurrect the old session types and blocked sites.
+        for domain in [Bundle.main.bundleIdentifier, LegacyDefaults.previousBundleID].compactMap(\.self) {
+            guard let defaults = UserDefaults(suiteName: domain) else { continue }
+            for key in defaults.dictionaryRepresentation().keys
+            where key.hasPrefix("cadence.") || key == "appearanceMode" {
+                defaults.removeObject(forKey: key)
+            }
+        }
+        UserDefaults.standard.synchronize()
+
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        if let dir = appSupport?.appendingPathComponent("Cadence", isDirectory: true) {
+            try? FileManager.default.removeItem(at: dir)
+        }
     }
 
     // MARK: - Lifecycle

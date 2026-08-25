@@ -2,6 +2,9 @@ import Foundation
 
 @Observable
 final class SleepStore {
+
+    /// Fired after any local edit so sync can publish it. Set by SyncService.
+    var onChange: (() -> Void)?
     /// dateKey (yyyy-MM-dd of the wake morning) → entry. Derived view over
     /// `records`, rebuilt on every change.
     private(set) var entries: [String: SleepEntry] = [:]
@@ -88,7 +91,15 @@ final class SleepStore {
         entries = records.compactMapValues(\.resolved)
     }
 
+    /// Empties the store in memory as well as on disk.
+    func clearAll() {
+        records = [:]
+        rebuild()
+        save()
+    }
+
     private func save() {
+        defer { onChange?() }
         guard persisted else { return }
         let cutoff = Calendar.current.date(byAdding: .day, value: -90, to: Date()) ?? Date.distantPast
         records = Merge.compacted(records, olderThan: cutoff)

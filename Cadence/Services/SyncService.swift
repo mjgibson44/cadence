@@ -9,8 +9,17 @@ protocol SyncTransport: AnyObject {
     func set(_ data: Data, forKey key: String)
     /// Nudges the backing store to exchange with the server.
     func synchronize()
+    /// Removes every synced record from the server. Used by Reset.
+    func deleteAll()
+    /// Asks the transport to go and read the server *now*. KVS keeps its cache
+    /// live for free; CloudKit has to fetch, and without this it would only
+    /// ever upload — `data(forKey:)` reads a cache nothing refills.
+    func refresh()
     /// Called when another device's changes arrive.
     var onExternalChange: (([String]) -> Void)? { get set }
+    /// Every key this app syncs. CloudKit fetches these by record id rather
+    /// than querying, which needs no schema index; other transports ignore it.
+    var trackedKeys: [String] { get set }
 }
 
 /// iCloud key-value storage. Chosen over CloudKit records because Cadence's
@@ -20,6 +29,8 @@ protocol SyncTransport: AnyObject {
 /// Watch the ceiling: KVS allows 1MB total. Habits and sleep are trivially
 /// small, but the session log grows daily — see `SyncService.isNearCapacity`.
 final class CloudKeyValueTransport: SyncTransport {
+    var trackedKeys: [String] = []
+
     /// `NSUbiquitousKeyValueStore.default` throws an Objective-C exception —
     /// not catchable in Swift — when the app lacks the KVS entitlement or the
     /// user isn't signed into iCloud. So check first and fall back to a no-op
@@ -51,6 +62,11 @@ final class CloudKeyValueTransport: SyncTransport {
     func data(forKey key: String) -> Data? { store.data(forKey: key) }
     func set(_ data: Data, forKey key: String) { store.set(data, forKey: key) }
     func synchronize() { store.synchronize() }
+    func refresh() { store.synchronize() }
+    func deleteAll() {
+        for key in trackedKeys { store.removeObject(forKey: key) }
+        store.synchronize()
+    }
 }
 
 /// Keeps the three history stores in step across devices.
@@ -64,6 +80,9 @@ final class SyncService {
         static let habits = "cadence.sync.habits"
         static let sleep = "cadence.sync.sleep"
         static let sessions = "cadence.sync.sessions"
+        /// Session type definitions — synced because session records reference
+        /// them by id, so a type missing on one device renders as unknown.
+        static let sessionTypes = "cadence.sync.sessionTypes"
         /// The single in-flight session (or a tombstone when idle).
         static let liveSession = "cadence.sync.liveSession"
     }
@@ -73,6 +92,13 @@ final class SyncService {
 
     private(set) var lastSyncedAt: Date?
     private(set) var isNearCapacity = false
+    /// Human-readable backend name and the transport's last report, shown in
+    /// Settings so failures are visible instead of silent.
+    private(set) var backendName = "Local only"
+    private(set) var lastStatus: String?
+    /// Sticky: cleared only by a successful fetch, so a later upload success
+    /// can't disguise a read that's still broken.
+    private(set) var lastError: String?
 
     /// Called when another device starts, changes, or ends the live session.
     /// `nil` means "no session running there now".
@@ -85,26 +111,108 @@ final class SyncService {
     private weak var habitStore: HabitStore?
     private weak var sleepStore: SleepStore?
     private weak var statsStore: StatsStore?
+    private weak var sessionTypeStore: SessionTypeStore?
     /// Guards against the upload we just made bouncing back as a "change".
     private var isApplyingRemote = false
+    /// Coalesces bursts of edits (dragging across sleep cells, ticking several
+    /// habits) into one upload.
+    private var pendingPush: Timer?
+    private var cloudKitFailures = 0
+    /// Set by a reset: this process must not read or write again, or an
+    /// in-flight fetch will restore what was just erased.
+    private var isDisabled = false
 
     init(transport: SyncTransport) {
         self.transport = transport
+        switch transport {
+        case is NoSyncTransport: backendName = "Local only"
+        case is CloudKeyValueTransport: backendName = "iCloud (key-value)"
+        default: backendName = "iCloud (CloudKit)"
+        }
+        #if canImport(CloudKit)
+        (transport as? CloudKitTransport)?.onStatus = { [weak self] message, isError in
+            guard let self else { return }
+            self.lastStatus = message
+            if isError {
+                self.lastError = message
+                self.noteCloudKitFailure()
+            } else if message.hasPrefix("fetched") || message.hasPrefix("no data") {
+                self.lastError = nil          // reading works again
+                self.cloudKitFailures = 0
+            }
+        }
+        #endif
     }
 
-    func attach(habitStore: HabitStore, sleepStore: SleepStore, statsStore: StatsStore) {
+    func attach(
+        habitStore: HabitStore,
+        sleepStore: SleepStore,
+        statsStore: StatsStore,
+        sessionTypeStore: SessionTypeStore? = nil
+    ) {
         self.habitStore = habitStore
         self.sleepStore = sleepStore
         self.statsStore = statsStore
+        self.sessionTypeStore = sessionTypeStore
+        transport.trackedKeys = [Key.habits, Key.sleep, Key.sessions,
+                                 Key.sessionTypes, Key.liveSession]
         transport.onExternalChange = { [weak self] keys in
             self?.pullRemoteChanges(keys: keys)
         }
+        // Only now is the transport able to fetch anything.
+        transport.refresh()
+        // Any local edit publishes itself; without this, changes only ever
+        // reached the other device on next launch.
+        let announce: () -> Void = { [weak self] in self?.schedulePush() }
+        habitStore.onChange = announce
+        sleepStore.onChange = announce
+        statsStore.onChange = announce
+        sessionTypeStore?.onChange = announce
+    }
+
+    /// Sync that can't read is worse than no sync — it looks fine on whichever
+    /// device you touched last while silently ignoring the other. After a few
+    /// consecutive CloudKit failures, fall back to key-value storage, which is
+    /// proven and (post-cleanup) has ample headroom. Takes effect next launch.
+    private func noteCloudKitFailure() {
+        cloudKitFailures += 1
+        guard cloudKitFailures >= 3, Self.backend == .cloudKit else { return }
+        Self.backend = .keyValue
+        lastError = (lastError ?? "") + " — falling back to key-value sync on next launch"
+    }
+
+    /// Clears this device's synced records from the server, so a local reset
+    /// isn't undone by the next fetch — or by the other device re-uploading.
+    func deleteRemoteData() {
+        pendingPush?.invalidate()
+        transport.deleteAll()
+        // Stays off for the rest of the process; the app is meant to be
+        // relaunched into its defaults after a reset.
+        isDisabled = true
+        lastStatus = "erased"
+    }
+
+    /// Uploads shortly after an edit, collapsing rapid successive edits into a
+    /// single push.
+    func schedulePush(after delay: TimeInterval = 1.5) {
+        guard !isApplyingRemote else { return }
+        pendingPush?.invalidate()
+        let timer = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
+            self?.push()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        pendingPush = timer
     }
 
     /// Merge anything waiting, then publish our union. Safe to call often —
     /// merges are idempotent.
     func sync() {
-        pullRemoteChanges(keys: [Key.habits, Key.sleep, Key.sessions, Key.liveSession])
+        guard !isDisabled else { return }
+        // Ask the server for anything new; the merge runs from the transport's
+        // completion callback, since a fetch can't be synchronous.
+        transport.refresh()
+        pullRemoteChanges(keys: [Key.habits, Key.sleep, Key.sessions,
+                                 Key.sessionTypes, Key.liveSession])
         push()
     }
 
@@ -136,7 +244,7 @@ final class SyncService {
 
     /// Uploads this device's records. Called after local edits and on sync.
     func push() {
-        guard !isApplyingRemote else { return }
+        guard !isApplyingRemote, !isDisabled else { return }
         var total = 0
         if let data = habitStore?.syncPayload() {
             transport.set(data, forKey: Key.habits)
@@ -150,6 +258,10 @@ final class SyncService {
             transport.set(data, forKey: Key.sessions)
             total += data.count
         }
+        if let data = sessionTypeStore?.syncPayload() {
+            transport.set(data, forKey: Key.sessionTypes)
+            total += data.count
+        }
         transport.synchronize()
         isNearCapacity = total > Self.capacityWarningBytes
         lastSyncedAt = Date()
@@ -157,6 +269,7 @@ final class SyncService {
 
     /// Folds in the other device's records for the given keys.
     private func pullRemoteChanges(keys: [String]) {
+        guard !isDisabled else { return }
         isApplyingRemote = true
         defer { isApplyingRemote = false }
 
@@ -169,6 +282,9 @@ final class SyncService {
         if keys.contains(Key.sessions), let data = transport.data(forKey: Key.sessions) {
             statsStore?.merge(remoteData: data)
         }
+        if keys.contains(Key.sessionTypes), let data = transport.data(forKey: Key.sessionTypes) {
+            sessionTypeStore?.merge(remoteData: data)
+        }
         if keys.contains(Key.liveSession) {
             pullLiveSession()
         }
@@ -180,17 +296,57 @@ final class SyncService {
 /// local-only.
 final class NoSyncTransport: SyncTransport {
     var onExternalChange: (([String]) -> Void)?
+    var trackedKeys: [String] = []
     func data(forKey key: String) -> Data? { nil }
     func set(_ data: Data, forKey key: String) {}
     func synchronize() {}
+    func refresh() {}
+    func deleteAll() {}
 }
 
 extension SyncService {
-    /// Cloud-backed when iCloud is usable, inert otherwise.
+    /// True while running under XCTest. The test host shares the app's bundle
+    /// and iCloud identity, so a test that reaches the real transport uploads
+    /// its fixtures to the user's account — which is exactly how ~70 fake
+    /// habits once appeared on real devices. Never sync from tests.
+    static var isRunningTests: Bool {
+        NSClassFromString("XCTestCase") != nil
+            || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    }
+
+    /// Which backend to sync through.
+    enum Backend: String {
+        /// iCloud key-value storage: simple, instant, capped at 1MB total.
+        case keyValue
+        /// CloudKit: no practical size limit, at the cost of a container,
+        /// asynchronous fetches and push subscriptions.
+        case cloudKit
+    }
+
+    private static let backendKey = "cadence.sync.backend"
+
+    /// Defaults to CloudKit, since the session log grows without bound and
+    /// would eventually hit the KVS ceiling. Override for a device you'd
+    /// rather keep on key-value storage.
+    static var backend: Backend {
+        get {
+            (UserDefaults.standard.string(forKey: backendKey)).flatMap(Backend.init) ?? .cloudKit
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: backendKey) }
+    }
+
+    /// Cloud-backed when iCloud is usable, inert otherwise (and always inert
+    /// under tests).
     static func makeDefault() -> SyncService {
-        SyncService(transport: CloudKeyValueTransport.isAvailable
-            ? CloudKeyValueTransport()
-            : NoSyncTransport())
+        guard CloudKeyValueTransport.isAvailable, !isRunningTests else {
+            return SyncService(transport: NoSyncTransport())
+        }
+        #if canImport(CloudKit)
+        if backend == .cloudKit {
+            return SyncService(transport: CloudKitTransport())
+        }
+        #endif
+        return SyncService(transport: CloudKeyValueTransport())
     }
 
     var isCloudEnabled: Bool { CloudKeyValueTransport.isAvailable }

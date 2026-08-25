@@ -306,17 +306,17 @@ final class HabitStreakTests: XCTestCase {
 final class SleepEntryTests: XCTestCase {
 
     func testBedSlotMapping() {
-        // 15-minute slots: 9:00pm = slot 0, 9:30pm = slot 2, 12:30am = slot 14.
+        // 30-minute slots: 9:00pm = slot 0, 9:30pm = slot 1, 12:30am = slot 7.
         XCTAssertEqual(SleepEntry(dateKey: "2026-08-21", bedMinutes: -180, wakeMinutes: nil).bedSlot, 0)
-        XCTAssertEqual(SleepEntry(dateKey: "2026-08-21", bedMinutes: -150, wakeMinutes: nil).bedSlot, 2)
-        XCTAssertEqual(SleepEntry(dateKey: "2026-08-21", bedMinutes: 30, wakeMinutes: nil).bedSlot, 14)
+        XCTAssertEqual(SleepEntry(dateKey: "2026-08-21", bedMinutes: -150, wakeMinutes: nil).bedSlot, 1)
+        XCTAssertEqual(SleepEntry(dateKey: "2026-08-21", bedMinutes: 30, wakeMinutes: nil).bedSlot, 7)
     }
 
     func testWakeSlotMapping() {
-        // 6:00am = slot 0, 7:00am = slot 4, 9:30am = slot 14.
+        // 6:00am = slot 0, 7:00am = slot 2, 9:30am = slot 7.
         XCTAssertEqual(SleepEntry(dateKey: "2026-08-21", bedMinutes: nil, wakeMinutes: 360).wakeSlot, 0)
-        XCTAssertEqual(SleepEntry(dateKey: "2026-08-21", bedMinutes: nil, wakeMinutes: 420).wakeSlot, 4)
-        XCTAssertEqual(SleepEntry(dateKey: "2026-08-21", bedMinutes: nil, wakeMinutes: 570).wakeSlot, 14)
+        XCTAssertEqual(SleepEntry(dateKey: "2026-08-21", bedMinutes: nil, wakeMinutes: 420).wakeSlot, 2)
+        XCTAssertEqual(SleepEntry(dateKey: "2026-08-21", bedMinutes: nil, wakeMinutes: 570).wakeSlot, 7)
     }
 
     func testOutOfWindowTimesHaveNoSlot() {
@@ -353,7 +353,8 @@ final class SessionPersistenceTests: XCTestCase {
     private func makeState() -> AppState {
         AppState(statsStore: StatsStore(persisted: false),
                  habitStore: HabitStore(persisted: false),
-                 sleepStore: SleepStore(persisted: false))
+                 sleepStore: SleepStore(persisted: false),
+                 sessionTypeStore: SessionTypeStore(persisted: false))
     }
 
     private func persist(_ session: Session) {

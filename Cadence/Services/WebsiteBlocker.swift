@@ -43,8 +43,12 @@ final class WebsiteBlocker {
         blockedSites.filter { !disabledSites.contains($0) }
     }
 
+    /// Shipped with the app so blocking is useful before any setup; the list
+    /// is fully editable in Settings.
+    static let starterSites = ["facebook.com", "reddit.com", "instagram.com", "youtube.com", "x.com"]
+
     init() {
-        blockedSites = UserDefaults.standard.stringArray(forKey: Self.defaultsKey) ?? []
+        blockedSites = UserDefaults.standard.stringArray(forKey: Self.defaultsKey) ?? Self.starterSites
         disabledSites = Set(UserDefaults.standard.stringArray(forKey: Self.disabledSitesKey) ?? [])
         let needsDefaultBlockingTypes = UserDefaults.standard.object(forKey: Self.blockingTypesKey) == nil
         if needsDefaultBlockingTypes {

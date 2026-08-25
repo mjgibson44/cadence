@@ -55,8 +55,15 @@ struct WeekView: View {
 /// Column geometry shared by the Summary header and rows.
 enum SummaryLayout {
     static let labelWidth: CGFloat = 64
+    // Two 80pt columns cost 160pt of a 393pt phone, leaving the sessions
+    // timeline — the column that carries the most information — squeezed.
+    #if os(macOS)
     static let sleepColumnWidth: CGFloat = 80
     static let habitColumnWidth: CGFloat = 80
+    #else
+    static let sleepColumnWidth: CGFloat = 46
+    static let habitColumnWidth: CGFloat = 46
+    #endif
     /// Looser than the grid pages: these rows are bars, not cells, so they
     /// need more breathing room to read as separate days.
     static let rowGap: CGFloat = 12
@@ -301,7 +308,8 @@ struct BarLabel: View {
             .font(.system(size: 14, weight: .semibold))
             .foregroundStyle(Theme.textPrimary)
             .lineLimit(1)
-            .padding(.leading, 6)
+            .minimumScaleFactor(0.7)
+            .padding(.leading, 5)
     }
 }
 

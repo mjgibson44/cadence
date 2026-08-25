@@ -5,7 +5,11 @@ import AppKit
 
 @main
 struct CadenceApp: App {
-    @State private var appState = AppState()
+    @State private var appState: AppState = {
+        // Before any store reads UserDefaults.
+        LegacyDefaults.migrateIfNeeded()
+        return AppState()
+    }()
 
     var body: some Scene {
         #if os(macOS)

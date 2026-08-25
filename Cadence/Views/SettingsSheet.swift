@@ -47,6 +47,8 @@ struct SettingsContent: View {
     @FocusState private var focusedHabitId: String?
     @State private var draggedHabitId: String?
     @State private var pendingDeletion: PendingDeletion?
+    @State private var isConfirmingReset = false
+    @State private var didReset = false
 
     private enum PendingDeletion: Identifiable {
         case habit(Habit)
@@ -86,6 +88,8 @@ struct SettingsContent: View {
             syncSection
             sectionDivider
             calendarSection
+            sectionDivider
+            resetSection
         }
         .onDisappear { state.habitStore.pruneEmptyNames() }
         .alert(
@@ -198,6 +202,40 @@ struct SettingsContent: View {
     }
     #endif
 
+    // MARK: - Reset
+
+    private var resetSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Reset")
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(Theme.textPrimary)
+                .scalableTitle()
+                .padding(.bottom, 16)
+
+            HStack {
+                Text("Erase all sessions, habits and sleep")
+                    .font(.system(size: 18))
+                    .foregroundStyle(Theme.textPrimary)
+                Spacer(minLength: 8)
+                ChipButton(label: "Reset…") { isConfirmingReset = true }
+            }
+        }
+        .alert("Erase all Cadence data?", isPresented: $isConfirmingReset) {
+            Button("Cancel", role: .cancel) {}
+            Button("Erase Everything", role: .destructive) {
+                state.resetAllData()
+                didReset = true
+            }
+        } message: {
+            Text("Sessions, habits, sleep, session types and settings will be deleted on this device and in iCloud — including your other devices. This can't be undone.")
+        }
+        .alert("Data erased", isPresented: $didReset) {
+            Button("OK") { state.activePanel = nil }
+        } message: {
+            Text("Quit and reopen Cadence to start fresh.")
+        }
+    }
+
     // MARK: - Sync
 
     private var syncSection: some View {
@@ -209,7 +247,7 @@ struct SettingsContent: View {
                 .padding(.bottom, 16)
 
             HStack {
-                Text(state.syncService.isCloudEnabled ? "iCloud" : "iCloud unavailable")
+                Text(state.syncService.backendName)
                     .font(.system(size: 18))
                     .foregroundStyle(Theme.textPrimary)
                 Spacer(minLength: 8)
@@ -217,6 +255,16 @@ struct SettingsContent: View {
                     .font(.system(size: 15))
                     .foregroundStyle(Theme.textSecondary)
                     .scalableTitle()
+            }
+            if let status = state.syncService.lastStatus {
+                Text(status)
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            if let error = state.syncService.lastError {
+                Text(error)
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.typeRed)
             }
             if state.syncService.isNearCapacity {
                 Text("Synced history is approaching iCloud's size limit.")
