@@ -268,33 +268,60 @@ struct SelectableSleepCells: View {
     var cellHeight: CGFloat = SleepLayout.cellHeight
     var hoveredSlot: Int? = nil
 
-    // Gesture bookkeeping to tell a tap from a drag, and to compare against the
-    // selection as it was when the gesture began (it mutates mid-gesture).
+    // Gesture bookkeeping: whether this touch has become a sideways drag, and
+    // what was selected when it began (the selection mutates mid-gesture).
+    @State private var isPanning = false
     @State private var firstSlot: Int?
     @State private var initialSelected: Int?
     @State private var movedOff = false
+
+    /// How far sideways a touch must travel before it counts as setting times
+    /// rather than scrolling the list.
+    private let panThreshold: CGFloat = 6
 
     var body: some View {
         SleepCellsRow(kind: kind, selectedSlot: selectedSlot, cellWidth: cellWidth,
                       cellGap: cellGap, cellHeight: cellHeight, hoveredSlot: hoveredSlot)
             .contentShape(Rectangle())
-            .gesture(
+            // simultaneousGesture, not gesture: an exclusive recognizer with
+            // minimumDistance 0 swallowed every touch, so the page couldn't be
+            // scrolled by dragging over the grid — the only place you'd
+            // naturally put your thumb. Sharing the touch lets the ScrollView
+            // handle vertical movement while this handles sideways movement.
+            .simultaneousGesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
-                        let slot = slot(at: value.location.x)
-                        if firstSlot == nil {
-                            firstSlot = slot
+                        let dx = abs(value.translation.width)
+                        let dy = abs(value.translation.height)
+                        // Stay out of the way until the drag is clearly sideways,
+                        // so a vertical swipe scrolls instead of editing times.
+                        guard isPanning || (dx > panThreshold && dx > dy) else { return }
+                        if !isPanning {
+                            isPanning = true
                             initialSelected = selectedSlot
-                        } else if slot != firstSlot {
-                            movedOff = true
+                            firstSlot = slot(at: value.startLocation.x)
                         }
+                        let slot = slot(at: value.location.x)
+                        if slot != firstSlot { movedOff = true }
                         onSelect(slot)
                     }
-                    .onEnded { _ in
-                        // A stationary tap on the already-selected cell clears it.
-                        if !movedOff, let onDeselect, firstSlot == initialSelected {
+                    .onEnded { value in
+                        let dx = abs(value.translation.width)
+                        let dy = abs(value.translation.height)
+                        if !isPanning, dx <= panThreshold, dy <= panThreshold {
+                            // A tap: set the time, or clear it when tapping the
+                            // cell that's already the boundary.
+                            let slot = slot(at: value.location.x)
+                            if slot == selectedSlot, let onDeselect {
+                                onDeselect()
+                            } else {
+                                onSelect(slot)
+                            }
+                        } else if isPanning, !movedOff, let onDeselect,
+                                  firstSlot == initialSelected {
                             onDeselect()
                         }
+                        isPanning = false
                         firstSlot = nil
                         initialSelected = nil
                         movedOff = false
