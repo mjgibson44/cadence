@@ -283,50 +283,44 @@ struct SelectableSleepCells: View {
         SleepCellsRow(kind: kind, selectedSlot: selectedSlot, cellWidth: cellWidth,
                       cellGap: cellGap, cellHeight: cellHeight, hoveredSlot: hoveredSlot)
             .contentShape(Rectangle())
-            // simultaneousGesture, not gesture: an exclusive recognizer with
-            // minimumDistance 0 swallowed every touch, so the page couldn't be
-            // scrolled by dragging over the grid — the only place you'd
-            // naturally put your thumb. Sharing the touch lets the ScrollView
-            // handle vertical movement while this handles sideways movement.
-            .simultaneousGesture(
+            #if os(macOS)
+            // Pointer: drag across the cells to slide the boundary.
+            .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { value in
-                        let dx = abs(value.translation.width)
-                        let dy = abs(value.translation.height)
-                        // Stay out of the way until the drag is clearly sideways,
-                        // so a vertical swipe scrolls instead of editing times.
-                        guard isPanning || (dx > panThreshold && dx > dy) else { return }
-                        if !isPanning {
-                            isPanning = true
-                            initialSelected = selectedSlot
-                            firstSlot = slot(at: value.startLocation.x)
-                        }
                         let slot = slot(at: value.location.x)
-                        if slot != firstSlot { movedOff = true }
+                        if firstSlot == nil {
+                            firstSlot = slot
+                            initialSelected = selectedSlot
+                        } else if slot != firstSlot {
+                            movedOff = true
+                        }
                         onSelect(slot)
                     }
-                    .onEnded { value in
-                        let dx = abs(value.translation.width)
-                        let dy = abs(value.translation.height)
-                        if !isPanning, dx <= panThreshold, dy <= panThreshold {
-                            // A tap: set the time, or clear it when tapping the
-                            // cell that's already the boundary.
-                            let slot = slot(at: value.location.x)
-                            if slot == selectedSlot, let onDeselect {
-                                onDeselect()
-                            } else {
-                                onSelect(slot)
-                            }
-                        } else if isPanning, !movedOff, let onDeselect,
-                                  firstSlot == initialSelected {
+                    .onEnded { _ in
+                        // A stationary click on the current boundary clears it.
+                        if !movedOff, let onDeselect, firstSlot == initialSelected {
                             onDeselect()
                         }
-                        isPanning = false
                         firstSlot = nil
                         initialSelected = nil
                         movedOff = false
                     }
             )
+            #else
+            // Touch: tap only. Any DragGesture here — even a simultaneous one —
+            // competes with the enclosing ScrollView, and the grid covers most
+            // of the page, so dragging to set times cost the ability to scroll
+            // at all. A spatial tap doesn't compete.
+            .onTapGesture(coordinateSpace: .local) { point in
+                let slot = slot(at: point.x)
+                if slot == selectedSlot, let onDeselect {
+                    onDeselect()
+                } else {
+                    onSelect(slot)
+                }
+            }
+            #endif
     }
 
     private func slot(at x: CGFloat) -> Int {

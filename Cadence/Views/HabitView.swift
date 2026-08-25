@@ -138,10 +138,14 @@ struct HabitView: View {
                     }
                     .frame(width: geo.size.width, alignment: .leading)
                     .contentShape(Rectangle())
-                    .gesture(
+                    // Simultaneous, and only acts on clearly sideways drags:
+                    // an exclusive gesture here would block the vertical scroll
+                    // the same way it did on the Sleep page.
+                    .simultaneousGesture(
                         overflow > 0
                         ? DragGesture(minimumDistance: 8)
                             .onChanged { value in
+                                guard abs(value.translation.width) > abs(value.translation.height) else { return }
                                 columnOffset = min(0, max(-overflow, panStart + value.translation.width))
                             }
                             .onEnded { _ in panStart = columnOffset }
