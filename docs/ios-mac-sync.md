@@ -3,7 +3,13 @@
 Notes on cross-device Cadence: how sync works, the traps in it, and what's
 left. Sync is **live** as of 2026-08-24.
 
-Last updated: 2026-08-24. Sync landed in PR #7; activated afterwards.
+Last updated: 2026-08-25. Sync landed in PR #7; activated afterwards.
+
+> **If you're here for "Cannot create new type SyncBlob in production
+> schema" (CKError 12):** the CloudKit schema was never deployed to the
+> Production environment, which TestFlight builds use. See
+> [Development and Production are separate databases](#development-and-production-are-separate-databases).
+> It's a one-time console step; no code change can fix it.
 
 ---
 
@@ -13,8 +19,9 @@ Last updated: 2026-08-24. Sync landed in PR #7; activated afterwards.
 |---|---|
 | Active session survives quit/relaunch | **Live** |
 | iOS target (`CadenceiOS`) | **Builds signed**; runs in Simulator |
-| History sync (habits, sleep, sessions) | **Live** — iCloud KVS |
-| Live active-session sync | **Live** — iCloud KVS |
+| History sync (habits, sleep, sessions) | **Live** — CloudKit, KVS fallback |
+| Live active-session sync | **Live** — CloudKit, KVS fallback |
+| CloudKit production schema | **Not deployed** — TestFlight builds fall back to KVS until it is |
 
 Apple Developer Program enrolment completed 2026-08-24 and sync was activated
 the same day. Team ID **`YP8F3MJ2Y3`** (individual enrolment converted the
@@ -61,10 +68,11 @@ Certificates, Identifiers & Profiles → Identifiers. Harmless clutter.
 ## How the sync works (so you don't have to re-derive it)
 
 `Cadence/Services/SyncService.swift` sits behind a `SyncTransport` protocol.
-The real implementation is **iCloud key-value storage**, chosen over CloudKit
-records because the data is tiny (~45KB), already shaped as mergeable maps, and
-KVS pushes between devices within seconds with no schema or change tokens. The
-protocol boundary means CloudKit could replace it without touching merge logic.
+Sync launched on **iCloud key-value storage** (tiny data, no schema, pushes in
+seconds) and later moved to **CloudKit** as the default because the session log
+grows without bound toward the KVS 1MB cap. KVS remains the automatic in-launch
+fallback when CloudKit errors repeatedly. The protocol boundary keeps the merge
+logic identical across both.
 
 Keys: `cadence.sync.habits`, `.sleep`, `.sessions`, `.sessionTypes`,
 `.liveSession`.
@@ -101,7 +109,7 @@ your actual data. Prefer injecting in-memory stores into `AppState`.
 
 ### CloudKit pitfalls, all hit for real
 
-Five defects, in the order they bit. Each looked like "sync doesn't work":
+Six defects, in the order they bit. Each looked like "sync doesn't work":
 
 1. **`CKQuery` on an auto-created schema** → CKError 15. Auto-created record
    types have no queryable index. Fetch by `CKRecord.ID` instead; the record
@@ -122,11 +130,55 @@ Five defects, in the order they bit. Each looked like "sync doesn't work":
 5. **Uploading after a failed read.** A device that can't read is working from a
    stale copy; publishing it overwrites the other device's newer data. That's
    how 54 deleted habits came back on the phone. Failed read ⇒ don't push.
+6. **Production has no just-in-time schema** → CKError 12
+   (`invalidArguments`), *"Cannot create new type SyncBlob in production
+   schema"*, on every upload from a TestFlight build (surfaced 2026-08-25,
+   right after the first TestFlight install). Saving a record of an unknown
+   type auto-creates the type only in the **Development** environment, which
+   is where every Xcode-run build had been writing. TestFlight and App Store
+   builds use **Production**, which never auto-creates. The schema must be
+   deployed by hand — see the next section. No client code can create a
+   production record type, by design.
 
 The through-line: `FakeTransport` models the *interface* faithfully and none of
 the real behaviour — a cache needing refills, per-record failures, schema
 requirements. Tests against it cannot prove CloudKit works; only a second real
 device can.
+
+### Development and Production are separate databases
+
+Which CloudKit environment a build talks to is decided by how the build is
+signed, not by anything in the code:
+
+| Build | Environment |
+|---|---|
+| Run from Xcode (debug) | Development |
+| TestFlight | Production |
+| App Store | Production |
+
+Two consequences:
+
+1. **The schema must be deployed to Production once** (and again after any
+   future schema change): [icloud.developer.apple.com](https://icloud.developer.apple.com)
+   → container `iCloud.com.mjgibson44.cadence` → make sure the environment
+   selector says **Development** → Schema → **Deploy Schema Changes…** →
+   confirm `SyncBlob` (with its `blob` asset field) is in the changeset →
+   Deploy. Until then, production builds fail every upload with pitfall 6.
+   `xcrun cktool` can export/import the development schema but cannot promote
+   it to Production; only the console can. Deploying is additive and safe —
+   record *types* deploy, records don't, and existing data is untouched.
+2. **A debug build and a TestFlight build silently don't sync via CloudKit,
+   even after the schema is deployed and neither shows an error** — they
+   read and write different databases. To verify cross-device CloudKit, put
+   both devices on the same build type (e.g. both TestFlight). A debug build
+   can also be pointed at Production via the
+   `com.apple.developer.icloud-container-environment` entitlement, but that
+   key is only valid in development-signed builds — don't leave it in the
+   entitlements files `testflight.sh` archives with.
+
+Key-value storage has no environment split — one store per user per app —
+which is why KVS sync worked across mixed build types without this ever
+mattering before.
 
 ### Don't query CloudKit for these records
 
@@ -198,8 +250,12 @@ pulls. If sync ever looks one-directional again, check those first.
    Because the default zone has no zone subscription, changes land when you
    next open the app rather than in the background. Options: a
    `CKDatabaseSubscription` (works on the default zone) or a periodic refresh
-   while the app is open. Falling back is one line:
-   `SyncService.backend = .keyValue`.
+   while the app is open. Falling back is automatic now: after three
+   consecutive CloudKit errors, `SyncService` swaps the live transport to
+   key-value storage for the rest of the launch. Nothing is persisted, so
+   every launch retries CloudKit — an earlier build persisted the fallback,
+   which stranded the phone on KVS for good (and split the two devices across
+   different stores, so they stopped syncing with each other entirely).
 4. **Blocked websites and Summary preferences still don't sync.** Session
    types now do (2026-08-24). Blocked sites are Mac-only behaviour so syncing
    them is cosmetic; the Summary view toggles are arguably per-device UI state

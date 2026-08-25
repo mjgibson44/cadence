@@ -107,7 +107,9 @@ final class SyncService {
     /// incoming copy can be compared without re-reading the transport.
     private var liveSessionRecord: Mergeable<Session>?
 
-    private let transport: SyncTransport
+    /// Mutable because a CloudKit transport that can't reach the server is
+    /// swapped for key-value storage mid-launch — see `noteCloudKitFailure`.
+    private var transport: SyncTransport
     private weak var habitStore: HabitStore?
     private weak var sleepStore: SleepStore?
     private weak var statsStore: StatsStore?
@@ -124,11 +126,7 @@ final class SyncService {
 
     init(transport: SyncTransport) {
         self.transport = transport
-        switch transport {
-        case is NoSyncTransport: backendName = "Local only"
-        case is CloudKeyValueTransport: backendName = "iCloud (key-value)"
-        default: backendName = "iCloud (CloudKit)"
-        }
+        backendName = Self.name(for: transport)
         #if canImport(CloudKit)
         (transport as? CloudKitTransport)?.onStatus = { [weak self] message, isError in
             guard let self else { return }
@@ -173,12 +171,56 @@ final class SyncService {
     /// Sync that can't read is worse than no sync — it looks fine on whichever
     /// device you touched last while silently ignoring the other. After a few
     /// consecutive CloudKit failures, fall back to key-value storage, which is
-    /// proven and (post-cleanup) has ample headroom. Takes effect next launch.
+    /// proven and (post-cleanup) has ample headroom.
+    ///
+    /// The fallback swaps the transport *now* and persists nothing, for two
+    /// reasons learned the hard way. Persisting it stranded a device on
+    /// key-value forever — including after the CloudKit problem was fixed
+    /// server-side (an undeployed production schema, say). And a per-device
+    /// permanent fallback splits the fleet: the Mac keeps writing CloudKit
+    /// records the phone no longer reads, so the two stop syncing entirely
+    /// while both report success. Swapping in-launch means every launch
+    /// retries CloudKit and heals itself the moment the server cooperates,
+    /// and a device that can't use CloudKit still meets the others in KVS.
     private func noteCloudKitFailure() {
+        #if canImport(CloudKit)
         cloudKitFailures += 1
-        guard cloudKitFailures >= 3, Self.backend == .cloudKit else { return }
-        Self.backend = .keyValue
-        lastError = (lastError ?? "") + " — falling back to key-value sync on next launch"
+        guard cloudKitFailures >= 3, transport is CloudKitTransport,
+              CloudKeyValueTransport.isAvailable, !isDisabled else { return }
+        fallBack(to: CloudKeyValueTransport())
+        lastError = (lastError ?? "") + " — fell back to key-value sync"
+        #endif
+    }
+
+    /// Swaps the live transport, re-wiring everything `attach` set up on the
+    /// old one, then syncs so the replacement is caught up within this launch.
+    /// Internal rather than private so tests can exercise the re-wiring
+    /// without a real CloudKit container.
+    func fallBack(to newTransport: SyncTransport) {
+        // Silence the old transport: an in-flight CloudKit task completing
+        // late would otherwise overwrite status or double-apply a change.
+        transport.onExternalChange = nil
+        #if canImport(CloudKit)
+        (transport as? CloudKitTransport)?.onStatus = nil
+        #endif
+        newTransport.trackedKeys = transport.trackedKeys
+        newTransport.onExternalChange = { [weak self] keys in
+            self?.pullRemoteChanges(keys: keys)
+        }
+        transport = newTransport
+        backendName = Self.name(for: newTransport)
+        // The sticky lastError keeps telling the story; the transient status
+        // line shouldn't keep describing a transport no longer in use.
+        lastStatus = nil
+        sync()
+    }
+
+    private static func name(for transport: SyncTransport) -> String {
+        switch transport {
+        case is NoSyncTransport: return "Local only"
+        case is CloudKeyValueTransport: return "iCloud (key-value)"
+        default: return "iCloud (CloudKit)"
+        }
     }
 
     /// Clears this device's synced records from the server, so a local reset
@@ -314,39 +356,25 @@ extension SyncService {
             || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
     }
 
-    /// Which backend to sync through.
-    enum Backend: String {
-        /// iCloud key-value storage: simple, instant, capped at 1MB total.
-        case keyValue
-        /// CloudKit: no practical size limit, at the cost of a container,
-        /// asynchronous fetches and push subscriptions.
-        case cloudKit
-    }
-
-    private static let backendKey = "cadence.sync.backend"
-
-    /// Defaults to CloudKit, since the session log grows without bound and
-    /// would eventually hit the KVS ceiling. Override for a device you'd
-    /// rather keep on key-value storage.
-    static var backend: Backend {
-        get {
-            (UserDefaults.standard.string(forKey: backendKey)).flatMap(Backend.init) ?? .cloudKit
-        }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: backendKey) }
-    }
-
     /// Cloud-backed when iCloud is usable, inert otherwise (and always inert
-    /// under tests).
+    /// under tests). CloudKit first — the session log grows without bound and
+    /// would eventually hit the KVS 1MB ceiling — with an automatic in-launch
+    /// fall-back to key-value storage when CloudKit misbehaves
+    /// (`noteCloudKitFailure`).
     static func makeDefault() -> SyncService {
         guard CloudKeyValueTransport.isAvailable, !isRunningTests else {
             return SyncService(transport: NoSyncTransport())
         }
+        // An earlier build *persisted* the key-value fallback here, which
+        // stranded any device that ever saw three CloudKit failures on KVS
+        // for good. The preference is gone; clear stale copies so those
+        // devices retry CloudKit.
+        UserDefaults.standard.removeObject(forKey: "cadence.sync.backend")
         #if canImport(CloudKit)
-        if backend == .cloudKit {
-            return SyncService(transport: CloudKitTransport())
-        }
-        #endif
+        return SyncService(transport: CloudKitTransport())
+        #else
         return SyncService(transport: CloudKeyValueTransport())
+        #endif
     }
 
     var isCloudEnabled: Bool { CloudKeyValueTransport.isAvailable }
