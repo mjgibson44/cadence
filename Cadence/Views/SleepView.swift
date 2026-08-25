@@ -371,22 +371,20 @@ struct SleepWindowsHeader: View {
     private func hourNumbers(_ hours: [Int], highlighted: Int?) -> some View {
         HStack(spacing: cellGap) {
             ForEach(0..<SleepLayout.slots, id: \.self) { slot in
+                // The highlight is the slot's own cell — same width, same
+                // position, same gaps as the grid below — so it lines up with
+                // the column it labels. It used to be a fixed 22pt box centred
+                // on the digits, which had nothing to do with the cell.
                 Color.clear
                     .frame(width: cellWidth, height: 24)
+                    .background(slot == highlighted ? Theme.cellHover : .clear)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
                     .overlay(alignment: .leading) {
                         if slot.isMultiple(of: SleepEntry.slotsPerHour) {
-                            let hourIndex = slot / SleepEntry.slotsPerHour
-                            Text("\(hours[hourIndex])")
+                            Text("\(hours[slot / SleepEntry.slotsPerHour])")
                                 .font(.system(size: 17))
                                 .foregroundStyle(Theme.textPrimary)
                                 .fixedSize()
-                                .background {
-                                    if highlighted.map({ $0 / SleepEntry.slotsPerHour }) == hourIndex {
-                                        RoundedRectangle(cornerRadius: Theme.radius)
-                                            .fill(Theme.cellHover)
-                                            .frame(width: 22, height: 24)
-                                    }
-                                }
                         }
                     }
             }
