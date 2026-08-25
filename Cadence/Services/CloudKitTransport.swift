@@ -23,6 +23,17 @@ final class CloudKitTransport: SyncTransport {
     /// overwrite the failure and make it look fine.
     var onStatus: ((_ message: String, _ isError: Bool) -> Void)?
 
+    /// Guards `cache`, `changeTags`, `pendingKeys` and `isPushing`.
+    ///
+    /// `refresh()` and `synchronize()` hand their work to `Task`, so the fetch
+    /// and upload bodies run on the cooperative pool while the app keeps
+    /// calling `data(forKey:)` and `set(_:forKey:)` from the main thread.
+    /// Swift dictionaries are not safe under concurrent mutation, and this
+    /// crashed on launch (SIGSEGV inside `Dictionary.subscript.setter`).
+    /// Never held across an `await`: each async step snapshots what it needs,
+    /// does its I/O unlocked, then applies the result.
+    private let lock = NSLock()
+
     private let database: CKDatabase
     /// The **default** zone, not a custom one. A custom zone has to be created
     /// before it can be read, and fetching from one that the server doesn't
@@ -46,14 +57,22 @@ final class CloudKitTransport: SyncTransport {
         // init-time fetch would silently do nothing. SyncService refreshes.
     }
 
+    private func locked<T>(_ body: () -> T) -> T {
+        lock.lock()
+        defer { lock.unlock() }
+        return body()
+    }
+
     // MARK: - SyncTransport
 
-    func data(forKey key: String) -> Data? { cache[key] }
+    func data(forKey key: String) -> Data? { locked { cache[key] } }
 
     func set(_ data: Data, forKey key: String) {
-        guard cache[key] != data else { return }
-        cache[key] = data
-        pendingKeys.insert(key)
+        locked {
+            guard cache[key] != data else { return }
+            cache[key] = data
+            pendingKeys.insert(key)
+        }
     }
 
     func synchronize() {
@@ -66,9 +85,11 @@ final class CloudKitTransport: SyncTransport {
 
     func deleteAll() {
         let ids = trackedKeys.map { CKRecord.ID(recordName: $0, zoneID: zoneID) }
-        cache.removeAll()
-        changeTags.removeAll()
-        pendingKeys.removeAll()
+        locked {
+            cache.removeAll()
+            changeTags.removeAll()
+            pendingKeys.removeAll()
+        }
         Task {
             do {
                 _ = try await database.modifyRecords(saving: [], deleting: ids)
@@ -120,7 +141,7 @@ final class CloudKitTransport: SyncTransport {
         let ids = trackedKeys.map { CKRecord.ID(recordName: $0, zoneID: zoneID) }
         do {
             let results = try await database.records(for: ids)
-            var changed: [String] = []
+            var fetched: [String: (Data, CKRecord)] = [:]
             var missing = 0
             var failure: Error?
             for (id, result) in results {
@@ -141,12 +162,22 @@ final class CloudKitTransport: SyncTransport {
                 guard let asset = record["blob"] as? CKAsset,
                       let url = asset.fileURL,
                       let data = try? Data(contentsOf: url) else { continue }
-                let key = id.recordName
-                changeTags[key] = record
-                if cache[key] != data {
-                    cache[key] = data
-                    changed.append(key)
+                fetched[id.recordName] = (data, record)
+            }
+            // One critical section for the whole batch, after the file reads:
+            // `changed` has to be decided against the same cache it updates,
+            // or a concurrent `set` could slip between the compare and the
+            // write and lose an edit.
+            let changed = locked { () -> [String] in
+                var changed: [String] = []
+                for (key, entry) in fetched {
+                    changeTags[key] = entry.1
+                    if cache[key] != entry.0 {
+                        cache[key] = entry.0
+                        changed.append(key)
+                    }
                 }
+                return changed
             }
             if let failure {
                 report("fetch failed: \(Self.describe(failure))", isError: true)
@@ -168,29 +199,42 @@ final class CloudKitTransport: SyncTransport {
     /// Writes pending blobs, newest-wins on conflict — the stores have already
     /// merged, so our copy is the union.
     private func flush() async {
-        guard !isPushing, !pendingKeys.isEmpty else { return }
-        isPushing = true
-        defer { isPushing = false }
+        // Claim the pending set atomically: two overlapping synchronize() calls
+        // would otherwise both read it, both upload, and race on `changeTags`.
+        let claimed: [String: (Data, CKRecord?)]? = locked {
+            guard !isPushing, !pendingKeys.isEmpty else { return nil }
+            isPushing = true
+            var claimed: [String: (Data, CKRecord?)] = [:]
+            for key in pendingKeys {
+                guard let data = cache[key] else { continue }
+                claimed[key] = (data, changeTags[key])
+            }
+            pendingKeys.removeAll()
+            return claimed
+        }
+        guard let claimed else { return }
+        defer { locked { isPushing = false } }
 
-        let keys = pendingKeys
-        pendingKeys.removeAll()
         var records: [CKRecord] = []
         var scratch: [URL] = []
+        let keys = Set(claimed.keys)
 
-        for key in keys {
-            guard let data = cache[key] else { continue }
+        for (key, entry) in claimed {
             let url = FileManager.default.temporaryDirectory
                 .appendingPathComponent("\(key)-\(UUID().uuidString)")
-            guard (try? data.write(to: url)) != nil else { continue }
+            guard (try? entry.0.write(to: url)) != nil else { continue }
             scratch.append(url)
 
-            let record = changeTags[key]
+            let record = entry.1
                 ?? CKRecord(recordType: Self.recordType,
                             recordID: CKRecord.ID(recordName: key, zoneID: zoneID))
             record["blob"] = CKAsset(fileURL: url)
             records.append(record)
         }
-        guard !records.isEmpty else { return }
+        guard !records.isEmpty else {
+            locked { pendingKeys.formUnion(keys) }
+            return
+        }
 
         do {
             let (saved, _) = try await database.modifyRecords(
@@ -201,17 +245,19 @@ final class CloudKitTransport: SyncTransport {
             // one hid every upload failure behind "uploaded 4 record(s)".
             var succeeded = 0
             var failure: Error?
-            for (id, result) in saved {
-                switch result {
-                case .success(let record):
-                    changeTags[id.recordName] = record
-                    succeeded += 1
-                case .failure(let error):
-                    if failure == nil { failure = error }
+            locked {
+                for (id, result) in saved {
+                    switch result {
+                    case .success(let record):
+                        changeTags[id.recordName] = record
+                        succeeded += 1
+                    case .failure(let error):
+                        if failure == nil { failure = error }
+                    }
                 }
+                if failure != nil { pendingKeys.formUnion(keys) }
             }
             if let failure {
-                pendingKeys.formUnion(keys)
                 report("upload failed (\(succeeded)/\(saved.count)): \(Self.describe(failure))",
                        isError: true)
             } else {
@@ -219,7 +265,7 @@ final class CloudKitTransport: SyncTransport {
             }
         } catch {
             // Put them back so the next synchronize() retries.
-            pendingKeys.formUnion(keys)
+            locked { pendingKeys.formUnion(keys) }
             report("upload failed: \(Self.describe(error))", isError: true)
         }
         for url in scratch { try? FileManager.default.removeItem(at: url) }
