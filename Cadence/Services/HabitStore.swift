@@ -30,11 +30,20 @@ final class HabitStore {
 
     /// Shipped on a fresh install so the Habit page has something to show
     /// and explains itself; all editable in Settings.
-    static let starterHabits: [(name: String, icon: String, color: NamedColor)] = [
-        ("Sleep 8 hours", "face.smiling", .green),
-        ("Movement", "bolt.fill", .red),
-        ("Brush teeth at night", "face.smiling", .green),
+    ///
+    /// The ids are fixed rather than generated, exactly like the session-type
+    /// defaults. Records merge by id, so random ids meant two devices seeding
+    /// the same three habits produced six.
+    static let starterHabits: [(id: String, name: String, icon: String, color: NamedColor)] = [
+        ("starter.sleep", "Sleep 8 hours", "face.smiling", .green),
+        ("starter.movement", "Movement", "bolt.fill", .red),
+        ("starter.brush-teeth", "Brush teeth at night", "face.smiling", .green),
     ]
+
+    /// The timestamp every seeded starter carries. Nothing else writes it —
+    /// every other path stamps `Date()` — so this date alone identifies a
+    /// record as stock content the user has never edited.
+    private static let seedStamp = Date(timeIntervalSince1970: 0)
 
     init(persisted: Bool = true) {
         self.persisted = persisted
@@ -46,17 +55,50 @@ final class HabitStore {
         }
     }
 
-    private func seedStarterHabits() {
+    /// Internal rather than private so tests can seed without touching the
+    /// real on-disk data.
+    func seedStarterHabits() {
         for (index, starter) in Self.starterHabits.enumerated() {
-            var habit = Habit(name: starter.name, sortOrder: index)
-            habit.icon = starter.icon
-            habit.colorName = starter.color
-            // Backdated like the session-type defaults, so a device that syncs
-            // in real habits wins over another device's untouched starters.
-            records.habits[habit.id] = Mergeable(habit, modified: Date(timeIntervalSince1970: 0))
+            let habit = Habit(id: starter.id, name: starter.name, icon: starter.icon,
+                              colorName: starter.color, sortOrder: index)
+            // Backdated so a device that syncs in an edited copy of the same
+            // starter wins, and so `isUntouchedStarter` can recognise stock
+            // content later.
+            records.habits[habit.id] = Mergeable(habit, modified: Self.seedStamp)
         }
         rebuild()
         save()
+    }
+
+    /// True when `id` is stock starter content the user has never touched.
+    /// Renaming, recolouring, reordering or ticking it all restamp the record
+    /// with `Date()`, so the epoch stamp plus the absence of any completion
+    /// means "shipped, never used".
+    private func isUntouchedStarter(_ id: String) -> Bool {
+        guard let record = records.habits[id], !record.isDeleted,
+              record.modified == Self.seedStamp else { return false }
+        return !records.completions.contains { key, value in
+            key.hasSuffix("|\(id)") && !value.isDeleted
+        }
+    }
+
+    /// Deletes the shipped starters once the account turns out to already
+    /// have real habits.
+    ///
+    /// A fresh install cannot know whether the account is new: it seeds
+    /// starters before iCloud has answered, and the answer can take seconds —
+    /// or days, if the device is offline. So the starters are placeholders.
+    /// The moment a merge brings in habits that aren't stock content, any
+    /// starter the user never touched is tombstoned rather than left sitting
+    /// alongside them. Without this, every new device silently added three
+    /// habits to an established list.
+    ///
+    /// Tombstones (not bare removals) because the other devices need to drop
+    /// their copies too, including legacy starters seeded with random ids.
+    private func deleteUntouchedStarters() {
+        for id in records.habits.keys.filter(isUntouchedStarter) {
+            records.habits[id] = .tombstone()
+        }
     }
 
     // MARK: - Completions
@@ -169,7 +211,7 @@ final class HabitStore {
     /// On-disk shape: every habit and every (day, habit) completion is its own
     /// timestamped record, so two devices can merge per key. The previous
     /// whole-blob format is migrated on first load.
-    private struct Snapshot: Codable {
+    private struct Snapshot: Codable, Equatable {
         var version: Int = 2
         var habits: MergeableMap<Habit> = [:]
         /// Key is "yyyy-MM-dd|habitID".
@@ -269,12 +311,33 @@ final class HabitStore {
         try? JSONEncoder().encode(records)
     }
 
-    /// Merges another device's file in (last-write-wins per key).
-    func merge(remoteData: Data) {
-        guard let remote = try? JSONDecoder().decode(Snapshot.self, from: remoteData) else { return }
+    /// Merges another device's file in (last-write-wins per key). Returns true
+    /// when this device's own records changed, so the caller can publish them
+    /// — a merge that only absorbs the other device's data has nothing new to
+    /// say, but one that tombstones starters does.
+    ///
+    /// Compared semantically rather than by re-encoding: dictionary key order
+    /// isn't stable across encodes, so comparing payload bytes would report a
+    /// change every time and the two devices would push at each other
+    /// indefinitely.
+    @discardableResult
+    func merge(remoteData: Data) -> Bool {
+        guard let remote = try? JSONDecoder().decode(Snapshot.self, from: remoteData) else { return false }
+        // Did the other device send habits of its own, or only its own copy of
+        // the same shipped starters? Just the former means the account is
+        // already in use, and this device's placeholders aren't wanted.
+        let remoteHasRealHabits = remote.habits.values.contains {
+            !$0.isDeleted && $0.modified != Self.seedStamp
+        }
+        let before = records
         records.habits = Merge.maps(local: records.habits, remote: remote.habits)
         records.completions = Merge.maps(local: records.completions, remote: remote.completions)
+        // After the merge, so a starter the other device has since edited or
+        // ticked counts as touched and survives.
+        if remoteHasRealHabits { deleteUntouchedStarters() }
+        guard records != before else { return false }
         rebuild()
         save()
+        return true
     }
 }
