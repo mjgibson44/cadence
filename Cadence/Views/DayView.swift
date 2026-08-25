@@ -95,6 +95,15 @@ private struct DayGrid: View {
                 now: now
             )
         } ?? Array(repeating: nil, count: DayTimeline.blocksPerDay)
+        // Meetings still to come, sketched in so the shape of the rest of the
+        // day is visible before anything has been logged into it.
+        let upcoming = DayTimeline.calendarPreview(
+            for: now,
+            events: state.calendarService.timedEventsToday.map { ($0.startDate, $0.endDate) },
+            actual: blocks,
+            projected: projected,
+            now: now
+        )
         let calendar = Calendar.current
         let currentBlock = (calendar.component(.hour, from: now) * 60 + calendar.component(.minute, from: now)) / 5
 
@@ -105,7 +114,8 @@ private struct DayGrid: View {
 
             let grid = VStack(spacing: rowGap) {
                 ForEach(0..<24, id: \.self) { hour in
-                    hourRow(hour: hour, cell: cell, blocks: blocks, projected: projected, currentBlock: currentBlock)
+                    hourRow(hour: hour, cell: cell, blocks: blocks, projected: projected,
+                            upcoming: upcoming, currentBlock: currentBlock)
                 }
             }
             .frame(maxWidth: .infinity)
@@ -119,7 +129,8 @@ private struct DayGrid: View {
         }
     }
 
-    private func hourRow(hour: Int, cell: CGFloat, blocks: [String?], projected: [String?], currentBlock: Int) -> some View {
+    private func hourRow(hour: Int, cell: CGFloat, blocks: [String?], projected: [String?],
+                         upcoming: DayTimeline.CalendarPreview, currentBlock: Int) -> some View {
         let isCurrentHour = currentBlock / 12 == hour
         return HStack(spacing: 0) {
             EdgeTab(side: .leading, height: min(24, cell * 0.85))
@@ -138,7 +149,10 @@ private struct DayGrid: View {
                         ForEach(0..<3, id: \.self) { slot in
                             let index = hour * 12 + group * 3 + slot
                             blockCell(index: index, size: cell, typeId: blocks[index],
-                                      projectedTypeId: projected[index], isCurrent: index == currentBlock)
+                                      projectedTypeId: projected[index],
+                                      isUpcomingEvent: upcoming.blocks[index],
+                                      showsEventIcon: upcoming.iconBlocks.contains(index),
+                                      isCurrent: index == currentBlock)
                         }
                     }
                 }
@@ -157,19 +171,31 @@ private struct DayGrid: View {
             : state.sessionTypeStore.displayConfig(for: typeId)?.color ?? Theme.cellEmpty
     }
 
-    private func blockCell(index: Int, size: CGFloat, typeId: String?, projectedTypeId: String?, isCurrent: Bool) -> some View {
+    private func blockCell(index: Int, size: CGFloat, typeId: String?, projectedTypeId: String?,
+                           isUpcomingEvent: Bool, showsEventIcon: Bool, isCurrent: Bool) -> some View {
         // Solid where a session/sleep actually landed; dimmed where the active
-        // session still plans to reach; empty otherwise.
+        // session still plans to reach; grey where a meeting is due; empty
+        // otherwise.
         let fill: Color = if let typeId {
             blockColor(typeId)
         } else if let projectedTypeId {
             blockColor(projectedTypeId).opacity(0.5)
+        } else if isUpcomingEvent {
+            Theme.cellCalendar
         } else {
             Theme.cellEmpty
         }
         return RoundedRectangle(cornerRadius: Theme.radius)
             .fill(fill)
             .frame(width: size, height: size)
+            .overlay {
+                // The event's first block is badged so a grey run reads as a
+                // meeting rather than as some other kind of empty.
+                if showsEventIcon {
+                    TypeIcon(symbol: "calendar", size: size * 0.62)
+                        .foregroundStyle(Theme.textSecondary)
+                }
+            }
             .overlay {
                 if isCurrent {
                     RoundedRectangle(cornerRadius: Theme.radius)

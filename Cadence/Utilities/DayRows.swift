@@ -154,6 +154,63 @@ enum DayTimeline {
         return result
     }
 
+    /// The upcoming calendar events painted onto the grid as a faint
+    /// placeholder: `blocks` marks each five-minute block a meeting is due to
+    /// cover, and `iconBlocks` the first block of each contiguous run, which
+    /// carries the calendar icon.
+    struct CalendarPreview: Equatable {
+        var blocks: [Bool]
+        var iconBlocks: Set<Int>
+
+        static let empty = CalendarPreview(
+            blocks: [Bool](repeating: false, count: DayTimeline.blocksPerDay),
+            iconBlocks: []
+        )
+    }
+
+    /// Where today's remaining meetings are due to land, so the day ahead is
+    /// visible before anything has been logged into it. The placeholder only
+    /// ever covers empty future blocks: everything before `now` is history the
+    /// grid already answers for, and a block a real session claimed says what
+    /// actually happened, so it keeps its colour. A meeting therefore fades
+    /// away block by block as it is lived through or worked over, rather than
+    /// vanishing whole.
+    static func calendarPreview(
+        for day: Date,
+        events: [(start: Date, end: Date)],
+        actual: [String?],
+        projected: [String?] = [],
+        now: Date = Date()
+    ) -> CalendarPreview {
+        let dayStart = Calendar.current.startOfDay(for: day)
+        var preview = CalendarPreview.empty
+
+        for event in events where event.end > now {
+            for index in 0..<blocksPerDay {
+                let blockStart = dayStart.addingTimeInterval(Double(index) * blockSeconds)
+                let blockEnd = blockStart.addingTimeInterval(blockSeconds)
+                let overlap = min(event.end, blockEnd).timeIntervalSince(max(event.start, blockStart))
+                guard overlap > blockSeconds / 2 else { continue }
+                // Past blocks, and blocks a session already claimed or plans
+                // to, aren't the placeholder's to draw.
+                guard blockEnd > now,
+                      actual[index] == nil || actual[index] == sleepTypeId,
+                      index >= projected.count || projected[index] == nil
+                else { continue }
+                preview.blocks[index] = true
+            }
+        }
+
+        // Badge the head of every surviving run, so a fragment left either side
+        // of a session still reads as a meeting.
+        for index in 0..<blocksPerDay where preview.blocks[index] {
+            if index == 0 || !preview.blocks[index - 1] {
+                preview.iconBlocks.insert(index)
+            }
+        }
+        return preview
+    }
+
     /// Blocks the active session still plans to cover (now → its target end),
     /// drawn dimmed as a preview. Excludes blocks already actually filled, so a
     /// block flips from projected to solid once the majority of it has elapsed.

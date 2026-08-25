@@ -35,6 +35,9 @@ enum Theme {
     static let cellEmpty = Color(hex: 0x262626)
     /// Empty cell in the column the pointer is hovering over.
     static let cellHover = Color(hex: 0x3D3D3D)
+    /// Placeholder fill for an upcoming calendar event on the Day grid — a
+    /// step lighter than an empty cell, well short of any session colour.
+    static let cellCalendar = Color(hex: 0x3A3A3A)
     static let divider = Color.white.opacity(0.10)
     static let cancelButton = Color(hex: 0x3A3A3A)
 
