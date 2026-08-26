@@ -186,13 +186,32 @@ final class SafariBlocker: @unchecked Sendable {
         NSWorkspace.shared.open(url)
     }
 
+    static var isSafariRunning: Bool {
+        !NSRunningApplication.runningApplications(withBundleIdentifier: safariBundleID).isEmpty
+    }
+
     private static func permission(askUserIfNeeded: Bool) -> SafariAutomationStatus {
-        guard let target = NSAppleEventDescriptor(bundleIdentifier: safariBundleID).aeDesc else { return .unknown }
+        // Address Safari by pid rather than bundle id. macOS answers a
+        // bundle-id descriptor for Safari with procNotFound — "no application
+        // found for address descriptor", because Safari ships from a Cryptex
+        // volume — so this check could only ever report a false "Safari isn't
+        // running", the prompt was never requested, and blocking failed for
+        // whole sessions with the app believing nothing was wrong.
+        guard let safari = NSRunningApplication
+            .runningApplications(withBundleIdentifier: safariBundleID).first
+        else { return .safariNotRunning }
+
+        guard let target = NSAppleEventDescriptor(
+            processIdentifier: safari.processIdentifier
+        ).aeDesc else { return .unknown }
+
         switch AEDeterminePermissionToAutomateTarget(target, typeWildCard, typeWildCard, askUserIfNeeded) {
         case noErr: return .granted
         case -1743: return .denied              // errAEEventNotPermitted
         case -1744: return .notDetermined       // errAEEventWouldRequireUserConsent
-        case -600: return .safariNotRunning     // procNotFound
+        // Safari's absence is already handled above, so a live target that
+        // still can't be reached is a refusal, not a closed browser.
+        case -600: return .denied               // procNotFound
         default: return .unknown
         }
     }

@@ -91,6 +91,7 @@ struct SettingsContent: View {
             sectionDivider
             resetSection
         }
+        .onAppear { state.websiteBlocker.refreshSafariAccess() }
         .onDisappear { state.habitStore.pruneEmptyNames() }
         .alert(
             "Delete “\(pendingDeletion?.name ?? "")”?",
@@ -477,6 +478,8 @@ struct SettingsContent: View {
                 isAddingSite = true
             }
 
+            safariAccessNotice
+
             if isAddingSite {
                 HStack {
                     TextField("example.com", text: $newSiteText)
@@ -505,6 +508,31 @@ struct SettingsContent: View {
                     deleteButton { state.websiteBlocker.removeSite(site) }
                 }
             }
+        }
+    }
+
+    /// Safari blocking runs on an Automation grant macOS can withhold, and a
+    /// withheld one fails silently — the sites stay listed and enforced
+    /// everywhere else. Say so here rather than letting the list imply it.
+    @ViewBuilder
+    private var safariAccessNotice: some View {
+        switch state.websiteBlocker.safariAccess {
+        case .denied, .notDetermined:
+            HStack(spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.statusWarn)
+                Text("Safari blocking needs permission to control Safari.")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                ChipButton(label: "Allow", prominent: true) {
+                    state.websiteBlocker.requestSafariAccess()
+                }
+            }
+        case .granted, .safariNotRunning, .unknown:
+            EmptyView()
         }
     }
 

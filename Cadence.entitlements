@@ -18,6 +18,21 @@
     <!-- SafariBlocker drives Safari (and Music) over Apple Events. -->
     <key>com.apple.security.automation.apple-events</key>
     <true/>
+    <!-- The key above only answers the hardened runtime. The sandbox gates
+         Apple Events separately, per target, and without this it denies the
+         send in the kernel before TCC is ever consulted:
+
+             Sandbox: Cadence(46998) deny(1) appleevent-send com.apple.safari
+
+         Which is silent from inside the app: no prompt, no entry in Privacy &
+         Security, just procNotFound on every sweep. Safari blocking has been
+         dead since the sandbox went on, even though the blocklist, the
+         control server and the Chrome path all kept working. -->
+    <key>com.apple.security.temporary-exception.apple-events</key>
+    <array>
+        <string>com.apple.Safari</string>
+        <string>com.apple.Music</string>
+    </array>
     <!-- Key-value storage: unique via the team prefix, no container needed. -->
     <key>com.apple.developer.ubiquity-kvstore-identifier</key>
     <string>$(TeamIdentifierPrefix)$(CFBundleIdentifier)</string>

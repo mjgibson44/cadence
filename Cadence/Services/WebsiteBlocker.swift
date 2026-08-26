@@ -147,6 +147,30 @@ final class WebsiteBlocker {
     func activate() {
         isSessionActive = true
         safari.start(domains: activeSites)
+        // Ask now, at the one moment the answer matters. Nothing used to
+        // trigger the macOS Automation prompt at all, so whether Safari
+        // blocking worked came down to whether a grant happened to exist for
+        // this build of the app — and when it didn't, the sweep failed
+        // silently for the whole session.
+        ensureSafariAccess()
+    }
+
+    /// Refreshes the Automation grant, asking macOS for it whenever we don't
+    /// already have it.
+    ///
+    /// Deliberately not gated on `.notDetermined`. macOS reports an
+    /// un-granted Safari as procNotFound rather than "would require consent",
+    /// so gating on the tidy answer meant the prompt was never requested at
+    /// all. Asking is cheap and macOS shows the dialog at most once; if it
+    /// won't, the status still lands in Settings.
+    func ensureSafariAccess() {
+        DispatchQueue.global(qos: .userInitiated).async {
+            var status = SafariBlocker.automationStatus()
+            if status != .granted {
+                status = SafariBlocker.requestAutomationAccess()
+            }
+            DispatchQueue.main.async { self.safariAccess = status }
+        }
     }
 
     /// Mark blocking as inactive. The next extension poll clears the rules, and
