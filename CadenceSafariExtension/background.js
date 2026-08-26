@@ -1,20 +1,23 @@
 // Keeps Safari's declarativeNetRequest rules in step with the running session.
 //
-// Deliberately the least-privileged shape that still blocks. The rules are
-// evaluated inside Safari, and a `block` action needs no host permissions, so
-// this extension can never read a page, a URL or a tab — it only hands Safari
-// a list of hostnames and lets Safari enforce it.
+// The rules are evaluated inside Safari; this extension only hands over a list
+// of hostnames. It ships with no granted host permissions, so out of the box
+// it can read nothing — no page, no URL, no tab.
 //
-// Redirecting blocked sites to a branded page, which is what the Chrome
-// extension does, would need `<all_urls>`: declarativeNetRequest requires host
-// access for a redirect even though it never exposes the URL to the extension.
-// Safari surfaces that as "would be able to see all your browsing history",
-// which is a fair reading of the permission and a bad trade for a nicer error
-// page. Blocked sites get Safari's own cannot-open-page instead.
+// Two ways to stop a site, and the difference is entirely about permission:
 //
-// The session state comes from the containing app over a native message.
-// That needs no host permission either, and it sidesteps App Transport
-// Security, which applies to an extension's own fetch but not to the app's.
+//   block     needs no host access. The default. Safari shows its own
+//             cannot-open-page.
+//   redirect  needs host access to the site being redirected, even though the
+//             URL is never handed to us. Gets Cadence's own block screen.
+//
+// So the branded page is opt-in per site. `<all_urls>` sits in
+// optional_host_permissions, which grants nothing at install and raises no
+// prompt; the user allows Cadence Blocker on a site in Safari Settings >
+// Websites if they want the nicer page there. Anything not granted is blocked,
+// which is the same enforcement either way — only the screen differs. Asking
+// for browsing-history access up front to prettify an error page would be a
+// bad trade; letting someone opt into it site by site is not.
 
 // Safari clamps alarm periods to 30s, so ask for the floor rather than
 // pretending a shorter one will be honoured.
@@ -30,25 +33,48 @@ async function fetchState() {
     }
 }
 
-function rulesForState(state) {
+/// Whether the user has allowed us on this site, which is what decides
+/// between the branded page and Safari's own.
+async function canRedirect(site) {
+    try {
+        return await browser.permissions.contains({
+            origins: [`*://${site}/*`, `*://*.${site}/*`]
+        });
+    } catch (_e) {
+        return false;
+    }
+}
+
+async function rulesForState(state) {
     if (!state || !state.active || !Array.isArray(state.sites) || state.sites.length === 0) {
         return [];
     }
-    return state.sites.map((site, i) => ({
-        id: i + 1,
-        priority: 1,
-        action: { type: "block" },
-        condition: {
-            // ||host^ matches any URL whose host is `host` or a subdomain.
-            urlFilter: `||${site}^`,
-            resourceTypes: ["main_frame", "sub_frame"]
-        }
-    }));
+    const rules = [];
+    for (let i = 0; i < state.sites.length; i++) {
+        const site = state.sites[i];
+        rules.push({
+            id: i + 1,
+            priority: 1,
+            action: (await canRedirect(site))
+                // extensionPath resolves to the current extension ID at
+                // request time, so a rule outlives an ID change.
+                ? { type: "redirect", redirect: { extensionPath: "/blocked.html" } }
+                : { type: "block" },
+            condition: {
+                // ||host^ matches any URL whose host is `host` or a subdomain.
+                urlFilter: `||${site}^`,
+                resourceTypes: ["main_frame", "sub_frame"]
+            }
+        });
+    }
+    return rules;
 }
 
 function rulesEqual(a, b) {
     if (a.length !== b.length) return false;
-    const key = (r) => `${r.id}|${r.condition.urlFilter}|${r.action.type}`;
+    // Includes the action, so granting a site mid-session swaps that rule from
+    // block to redirect on the next poll instead of looking unchanged.
+    const key = (r) => `${r.id}|${r.condition.urlFilter}|${r.action.type}|${r.action.redirect?.extensionPath || ""}`;
     const aKeys = a.map(key).sort();
     const bKeys = b.map(key).sort();
     return aKeys.every((k, i) => k === bKeys[i]);
@@ -59,7 +85,7 @@ async function syncRules() {
     // Failing to read the state clears the rules. Holding the last set would
     // keep sites blocked after Cadence quit, with nothing left running to
     // explain why or turn it off.
-    const desired = rulesForState(state);
+    const desired = await rulesForState(state);
     const existing = await browser.declarativeNetRequest.getDynamicRules();
 
     if (rulesEqual(existing, desired)) return;
@@ -89,6 +115,15 @@ browser.runtime.onStartup.addListener(() => {
 browser.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === "cadence-poll") syncRules();
 });
+
+// A site granted or revoked in Safari's settings changes which screen it gets,
+// so re-sync rather than waiting out the poll.
+if (browser.permissions.onAdded) {
+    browser.permissions.onAdded.addListener(syncRules);
+}
+if (browser.permissions.onRemoved) {
+    browser.permissions.onRemoved.addListener(syncRules);
+}
 
 // Run once when the worker spins up so a fresh load is responsive.
 ensureAlarm();

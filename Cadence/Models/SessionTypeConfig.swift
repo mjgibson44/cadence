@@ -29,13 +29,11 @@ struct SessionTypeConfig: Codable, Identifiable, Equatable {
     var mode: SessionMode
     var sitStandEnabled: Bool
     var dailyGoalMinutes: Int
-    var musicEnabled: Bool
-    var musicPlaylist: String
     var sortOrder: Int
 
     var color: Color { colorName.color }
 
-    init(id: String, name: String, icon: String, colorName: NamedColor, mode: SessionMode, sitStandEnabled: Bool = false, dailyGoalMinutes: Int = 0, musicEnabled: Bool = false, musicPlaylist: String = "", sortOrder: Int) {
+    init(id: String, name: String, icon: String, colorName: NamedColor, mode: SessionMode, sitStandEnabled: Bool = false, dailyGoalMinutes: Int = 0, sortOrder: Int) {
         self.id = id
         self.name = name
         self.icon = icon
@@ -43,8 +41,6 @@ struct SessionTypeConfig: Codable, Identifiable, Equatable {
         self.mode = mode
         self.sitStandEnabled = sitStandEnabled
         self.dailyGoalMinutes = dailyGoalMinutes
-        self.musicEnabled = musicEnabled
-        self.musicPlaylist = musicPlaylist
         self.sortOrder = sortOrder
     }
 
@@ -64,8 +60,6 @@ struct SessionTypeConfig: Codable, Identifiable, Equatable {
         default: defaultGoal = 0
         }
         dailyGoalMinutes = try container.decodeIfPresent(Int.self, forKey: .dailyGoalMinutes) ?? defaultGoal
-        musicEnabled = try container.decodeIfPresent(Bool.self, forKey: .musicEnabled) ?? false
-        musicPlaylist = try container.decodeIfPresent(String.self, forKey: .musicPlaylist) ?? ""
         sortOrder = try container.decode(Int.self, forKey: .sortOrder)
     }
 
@@ -86,6 +80,9 @@ struct SessionTypeConfig: Codable, Identifiable, Equatable {
         "stretch": "move",
         "relax": "needs",
         "lunch": "needs",
+        // Sessions logged under the old "music" type, not the Music.app
+        // playlist feature that was removed — dropping this would strand that
+        // history as an unknown type.
         "music": "media",
     ]
 

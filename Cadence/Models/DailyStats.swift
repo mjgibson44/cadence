@@ -12,10 +12,6 @@ struct SessionEntry: Codable, Equatable, Identifiable {
     var reflection: SessionReflection?
 
     var durationMinutes: Int { Int(durationSeconds / 60) }
-
-    var categoryEnum: SessionCategory? {
-        SessionCategory(rawValue: category)
-    }
 }
 
 struct DailyStats: Codable, Equatable {
@@ -25,7 +21,6 @@ struct DailyStats: Codable, Equatable {
     var totalFocusSeconds: TimeInterval = 0
     var totalBreakSeconds: TimeInterval = 0
     var totalMeetingSeconds: TimeInterval = 0
-    var totalMusicSeconds: TimeInterval = 0
     var totalStandingSeconds: TimeInterval = 0
     var activeBreakSeconds: TimeInterval = 0
     var stretchBreakSeconds: TimeInterval = 0
@@ -38,7 +33,6 @@ struct DailyStats: Codable, Equatable {
          totalFocusSeconds: TimeInterval = 0,
          totalBreakSeconds: TimeInterval = 0,
          totalMeetingSeconds: TimeInterval = 0,
-         totalMusicSeconds: TimeInterval = 0,
          totalStandingSeconds: TimeInterval = 0,
          activeBreakSeconds: TimeInterval = 0,
          stretchBreakSeconds: TimeInterval = 0,
@@ -50,7 +44,6 @@ struct DailyStats: Codable, Equatable {
         self.totalFocusSeconds = totalFocusSeconds
         self.totalBreakSeconds = totalBreakSeconds
         self.totalMeetingSeconds = totalMeetingSeconds
-        self.totalMusicSeconds = totalMusicSeconds
         self.totalStandingSeconds = totalStandingSeconds
         self.activeBreakSeconds = activeBreakSeconds
         self.stretchBreakSeconds = stretchBreakSeconds
@@ -66,7 +59,6 @@ struct DailyStats: Codable, Equatable {
         totalFocusSeconds = try container.decodeIfPresent(TimeInterval.self, forKey: .totalFocusSeconds) ?? 0
         totalBreakSeconds = try container.decodeIfPresent(TimeInterval.self, forKey: .totalBreakSeconds) ?? 0
         totalMeetingSeconds = try container.decodeIfPresent(TimeInterval.self, forKey: .totalMeetingSeconds) ?? 0
-        totalMusicSeconds = try container.decodeIfPresent(TimeInterval.self, forKey: .totalMusicSeconds) ?? 0
         totalStandingSeconds = try container.decodeIfPresent(TimeInterval.self, forKey: .totalStandingSeconds) ?? 0
         activeBreakSeconds = try container.decodeIfPresent(TimeInterval.self, forKey: .activeBreakSeconds) ?? 0
         stretchBreakSeconds = try container.decodeIfPresent(TimeInterval.self, forKey: .stretchBreakSeconds) ?? 0
@@ -76,7 +68,6 @@ struct DailyStats: Codable, Equatable {
 
     var totalFocusMinutes: Int { Int(totalFocusSeconds / 60) }
     var totalMeetingMinutes: Int { Int(totalMeetingSeconds / 60) }
-    var totalMusicMinutes: Int { Int(totalMusicSeconds / 60) }
     var totalBreakMinutes: Int { Int(totalBreakSeconds / 60) }
     var totalStandingMinutes: Int { Int(totalStandingSeconds / 60) }
     var activeBreakMinutes: Int { Int(activeBreakSeconds / 60) }

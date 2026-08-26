@@ -16,7 +16,6 @@ final class StatsStore {
             merged.totalFocusSeconds += day.totalFocusSeconds
             merged.totalBreakSeconds += day.totalBreakSeconds
             merged.totalMeetingSeconds += day.totalMeetingSeconds
-            merged.totalMusicSeconds += day.totalMusicSeconds
             merged.totalStandingSeconds += day.totalStandingSeconds
             merged.activeBreakSeconds += day.activeBreakSeconds
             merged.stretchBreakSeconds += day.stretchBreakSeconds

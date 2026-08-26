@@ -72,6 +72,37 @@ final class DailyStatsTests: XCTestCase {
         XCTAssertEqual(stats.minutes(for: "needs"), 5) // relax
     }
 
+    /// The Music.app playlist feature is gone, and so are the fields that
+    /// carried it. Stored files still hold them, so decoding has to ignore
+    /// them rather than fail — which is what makes the removal safe without a
+    /// migration.
+    func testDecodesStoredDataStillCarryingRemovedMusicFields() throws {
+        let json = Data("""
+        {"date":"2026-08-01","focusSessionsCompleted":2,"totalFocusSeconds":3600,
+         "totalMusicSeconds":1800,
+         "sessionLog":[{"id":"\(UUID().uuidString)","category":"music",
+                        "durationSeconds":1800,
+                        "startDate":0,"endDate":1800}]}
+        """.utf8)
+        let stats = try JSONDecoder().decode(DailyStats.self, from: json)
+        XCTAssertEqual(stats.focusSessionsCompleted, 2)
+        XCTAssertEqual(stats.sessionLog.count, 1)
+        // And the session logged under the retired "music" type still lands on
+        // Media rather than becoming an unknown type.
+        XCTAssertEqual(stats.minutes(for: "media"), 30)
+    }
+
+    func testSessionTypeConfigDecodesWithoutRemovedMusicFields() throws {
+        let json = Data("""
+        {"id":"focus","name":"Focus","icon":"cursorarrow","colorName":"orange",
+         "mode":"focus","musicEnabled":true,"musicPlaylist":"Deep Work",
+         "sortOrder":0}
+        """.utf8)
+        let config = try JSONDecoder().decode(SessionTypeConfig.self, from: json)
+        XCTAssertEqual(config.id, "focus")
+        XCTAssertEqual(config.name, "Focus")
+    }
+
     func testTotalSittingSeconds() {
         var stats = DailyStats.empty()
         stats.recordFocusSession(durationSeconds: 3600, standingSeconds: 600, typeId: "focus", startDate: Date())
