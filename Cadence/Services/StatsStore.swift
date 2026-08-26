@@ -66,6 +66,16 @@ final class StatsStore {
         return entry
     }
 
+    /// Files a standalone entry — a thought with no session behind it —
+    /// against today.
+    @discardableResult
+    func recordNote(_ reflection: SessionReflection, at date: Date = Date()) -> SessionEntry {
+        ensureToday()
+        let entry = today.recordNote(reflection, at: date)
+        save()
+        return entry
+    }
+
     /// Attaches a reflection to an already-logged session, wherever it lives.
     /// Searches every day rather than just today so a session that ended just
     /// before midnight can still be reflected on afterwards.

@@ -62,7 +62,10 @@ struct SessionSummaryRow: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Text(TimeFormatting.clockRange(from: entry.startDate, to: entry.endDate))
+            // A note happened at an instant; only a session spans one.
+            Text(entry.isNote
+                 ? TimeFormatting.clockLabel(minutesFromMidnight: TimeFormatting.minutesFromMidnight(of: entry.startDate))
+                 : TimeFormatting.clockRange(from: entry.startDate, to: entry.endDate))
                 .font(.system(size: 15))
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
@@ -93,14 +96,27 @@ struct SessionSummaryRow: View {
         }
     }
 
+    /// A note has no type to name, but a row that opened with bare grey text
+    /// would read as a session whose type failed to load. Say what it is.
+    @ViewBuilder
     private var typeLabel: some View {
-        HStack(spacing: 7) {
-            TypeIcon(symbol: config?.icon ?? "clock", size: 15)
-            Text(config?.name ?? entry.category.capitalized)
-                .font(.system(size: 15, weight: .semibold))
+        if entry.isNote {
+            HStack(spacing: 7) {
+                Image(systemName: "square.and.pencil")
+                    .font(.system(size: 13, weight: .semibold))
+                Text("Entry")
+                    .font(.system(size: 15, weight: .semibold))
+            }
+            .foregroundStyle(Theme.textSecondary)
+        } else {
+            HStack(spacing: 7) {
+                TypeIcon(symbol: config?.icon ?? "clock", size: 15)
+                Text(config?.name ?? entry.category.capitalized)
+                    .font(.system(size: 15, weight: .semibold))
+            }
+            // The only colour in the row, now that it isn't carrying a fill.
+            .foregroundStyle(config?.color ?? Theme.textPrimary)
         }
-        // The only colour in the row, now that it isn't carrying a fill.
-        .foregroundStyle(config?.color ?? Theme.textPrimary)
     }
 
     private func moodLabel(_ mood: SessionMood) -> some View {
@@ -160,13 +176,22 @@ struct SessionSummaryList: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Stable chronological order: earliest finish first, latest finish last.
+    /// Stable chronological order by when each row *began*, which is the time
+    /// its left column leads with — so the column reads straight down.
+    ///
+    /// Sorting by finish put a note written at 10:30 above the session that
+    /// ran 9:00–11:00, because the session ended later. True, and unreadable:
+    /// the times appeared to jump backwards. Ties fall back to the finish, and
+    /// then to the original position, so the order stays stable.
     static func chronological(_ entries: [SessionEntry]) -> [SessionEntry] {
         entries.enumerated().sorted { left, right in
-            if left.element.endDate == right.element.endDate {
-                return left.offset < right.offset
+            if left.element.startDate != right.element.startDate {
+                return left.element.startDate < right.element.startDate
             }
-            return left.element.endDate < right.element.endDate
+            if left.element.endDate != right.element.endDate {
+                return left.element.endDate < right.element.endDate
+            }
+            return left.offset < right.offset
         }.map(\.element)
     }
 

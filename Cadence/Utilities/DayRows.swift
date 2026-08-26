@@ -81,9 +81,10 @@ enum DayTimeline {
         now: Date = Date()
     ) -> [String?] {
         let dayStart = Calendar.current.startOfDay(for: day)
-        var intervals: [(typeId: String, start: Date, end: Date)] = log.map {
-            ($0.category, $0.startDate, $0.endDate)
-        }
+        // Notes are moments, not spans, and have no type to paint with.
+        var intervals: [(typeId: String, start: Date, end: Date)] = log
+            .filter { !$0.isNote }
+            .map { ($0.category, $0.startDate, $0.endDate) }
         if let active = activeSession, now > active.startDate {
             intervals.append((active.typeId, active.startDate, now))
         }

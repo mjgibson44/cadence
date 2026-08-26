@@ -55,7 +55,10 @@ struct SessionReflectionSheet: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             SheetFooter(
                 primaryLabel: "Save",
-                cancelLabel: pending.isEditingSummary ? "Cancel" : "Skip",
+                // "Skip" only makes sense against a session that was logged
+                // regardless; walking away from an entry you opened yourself
+                // cancels it.
+                cancelLabel: pending.source == .completedSession ? "Skip" : "Cancel",
                 tint: tint,
                 onCancel: { state.dismissReflection() },
                 onPrimary: {
@@ -77,16 +80,30 @@ struct SessionReflectionSheet: View {
         // line comfortably; the range drops below rather than truncating.
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 12) {
-                typeChip
+                headline
                 Spacer(minLength: 8)
                 timeRange
             }
             VStack(alignment: .leading, spacing: 8) {
-                typeChip
+                headline
                 timeRange
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// A session says what it was and how long it ran. A standalone entry has
+    /// neither, so it says what it is instead.
+    @ViewBuilder
+    private var headline: some View {
+        if pending.isNote {
+            Text("New Entry")
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(Theme.textPrimary)
+                .lineLimit(1)
+        } else {
+            typeChip
+        }
     }
 
     private var typeChip: some View {
@@ -106,7 +123,11 @@ struct SessionReflectionSheet: View {
     }
 
     private var timeRange: some View {
-        Text(Self.rangeLabel(from: pending.startDate, to: pending.endDate))
+        // A note happened at an instant, so a range of it to itself would read
+        // as "3:20-3:20pm".
+        Text(pending.isNote
+             ? TimeFormatting.clockLabel(minutesFromMidnight: TimeFormatting.minutesFromMidnight(of: pending.startDate))
+             : Self.rangeLabel(from: pending.startDate, to: pending.endDate))
             .font(.system(size: 18))
             .foregroundStyle(Theme.textSecondary)
             .lineLimit(1)
