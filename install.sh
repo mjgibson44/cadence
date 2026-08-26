@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Build Release, replace /Applications/Cadence.app, and launch it.
+#
+# This is the build to look at: run.sh builds Debug into DerivedData, which is
+# not what ends up in /Applications.
+set -euo pipefail
+
+cd "$(dirname "$0")"
+
+PBX=Cadence.xcodeproj/project.pbxproj
+if [ ! -f "$PBX" ] || [ project.yml -nt "$PBX" ] || [ -n "$(find Cadence CadenceSafariExtension -type f -newer "$PBX" -print -quit)" ]; then
+    echo "→ Regenerating Xcode project..."
+    xcodegen generate
+fi
+
+echo "→ Quitting any running Cadence..."
+osascript -e 'tell application "Cadence" to quit' 2>/dev/null || true
+for _ in 1 2 3 4 5; do
+    pgrep -x Cadence >/dev/null || break
+    sleep 0.2
+done
+
+echo "→ Building Cadence (Release)..."
+xcodebuild \
+    -project Cadence.xcodeproj \
+    -scheme Cadence \
+    -configuration Release \
+    -destination 'platform=macOS' \
+    -allowProvisioningUpdates \
+    -quiet \
+    build
+
+APP_PATH=$(xcodebuild \
+    -project Cadence.xcodeproj \
+    -scheme Cadence \
+    -configuration Release \
+    -showBuildSettings 2>/dev/null \
+    | awk -F' = ' '/ BUILT_PRODUCTS_DIR =/{print $2}' \
+    | head -n 1)/Cadence.app
+
+if [ ! -d "$APP_PATH" ]; then
+    echo "✗ Could not find built app at: $APP_PATH" >&2
+    exit 1
+fi
+
+echo "→ Installing to /Applications..."
+rm -rf /Applications/Cadence.app
+ditto "$APP_PATH" /Applications/Cadence.app
+# ditto inherits the source bundle's mtime, so Finder would show a stale date.
+touch /Applications/Cadence.app
+
+# Safari lists one entry per app bundle it can see carrying the extension, and
+# Xcode registers every build directory copy with LaunchServices. Three
+# identical "Cadence Blocker" rows had accumulated in Safari's Extensions pane
+# — one for /Applications, one for Debug, one for Release. Only the installed
+# copy should be offered, so drop the rest.
+LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+if [ -x "$LSREGISTER" ]; then
+    "$LSREGISTER" -dump 2>/dev/null \
+        | grep -o "/[^ ]*Cadence\.app" \
+        | sort -u \
+        | while read -r bundle; do
+            case "$bundle" in
+                /Applications/Cadence.app) continue ;;
+            esac
+            [ -d "$bundle/Contents/PlugIns/CadenceSafariExtension.appex" ] || continue
+            echo "→ Unregistering duplicate extension host: $bundle"
+            "$LSREGISTER" -u "$bundle" || true
+        done
+fi
+
+echo "→ Launching /Applications/Cadence.app"
+open /Applications/Cadence.app
