@@ -7,19 +7,10 @@
     "service_worker": "background.js",
     "persistent": false
   },
-  "//": "host_permissions is empty and optional_host_permissions is not granted at install, so there is no permission prompt and no access to browsing data. declarativeNetRequest evaluates rules inside the browser; a block action needs no host access, which is the default. A redirect to the branded block page does need access to the site being redirected — so that is offered as an opt-in the user grants per site in Safari Settings > Websites, and every site they haven't granted is simply blocked instead.",
+  "//": "No host permissions, by design. declarativeNetRequest evaluates rules inside the browser, and a block action needs no access to the sites it matches — so the extension is never in a position to read a page, a URL or a tab. Redirecting to a branded block screen would have required <all_urls>, which Safari rightly reports as 'able to see all your browsing history'. A nicer blocked page is not worth that sentence. The session state arrives by native message from the containing app, which needs no host permission either.",
   "permissions": [
     "declarativeNetRequest",
     "alarms",
     "nativeMessaging"
-  ],
-  "optional_host_permissions": [
-    "<all_urls>"
-  ],
-  "web_accessible_resources": [
-    {
-      "resources": ["blocked.html"],
-      "matches": ["<all_urls>"]
-    }
   ]
 }
