@@ -15,12 +15,9 @@ import Observation
 /// another app over Apple Events.
 @Observable
 final class WebsiteBlocker {
-    /// Port the local control server binds to. Hard-coded so the Chrome
-    /// extension can address it without configuration.
+    /// Port the local control server binds to. Hard-coded so both extensions
+    /// can address it without configuration.
     static let port: UInt16 = 53117
-
-    /// Where Safari tabs on a blocked host get sent.
-    static var blockedPageURL: String { "http://127.0.0.1:\(port)/blocked" }
 
     private(set) var blockedSites: [String] = []
     /// Sites on the list the user has toggled off in Settings — kept on the
@@ -190,9 +187,8 @@ struct ControlState: Codable, Sendable {
     let sites: [String]
 }
 
-/// Minimal HTTP server with two routes: `/state` returns a JSON snapshot for
-/// the Chrome extension, `/blocked` serves the block screen that Safari tabs
-/// get redirected to. Anything else falls through to `/state`.
+/// Minimal HTTP server with a single reply: a JSON snapshot of the session
+/// for whichever extension asked. Every path gets it.
 final class LocalControlServer: @unchecked Sendable {
     private let port: UInt16
     private var listener: NWListener?
@@ -229,24 +225,17 @@ final class LocalControlServer: @unchecked Sendable {
         listener = nil
     }
 
+    /// One route. Both extensions ask the same question — is a session
+    /// running, and what's on the list — and render their own block page from
+    /// the answer, so anything that isn't the state endpoint still gets it.
     private func handle(_ connection: NWConnection) {
         connection.start(queue: queue)
         // Read up to 8KB — enough for any request line these two clients send.
         connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { [weak self] data, _, _, _ in
             guard let self else { connection.cancel(); return }
-            let target = Self.requestTarget(from: data)
-            let response: Data
-            if target.path == "/blocked" {
-                let page = BlockedPage.html(
-                    site: Self.queryValue("site", in: target.query),
-                    returnURL: Self.returnURL(in: target.query)
-                )
-                response = Self.httpResponse(body: Data(page.utf8), contentType: "text/html; charset=utf-8")
-            } else {
-                let body = (try? JSONEncoder().encode(self.stateProvider()))
-                    ?? Data("{\"active\":false,\"sites\":[]}".utf8)
-                response = Self.httpResponse(body: body, contentType: "application/json")
-            }
+            let body = (try? JSONEncoder().encode(self.stateProvider()))
+                ?? Data("{\"active\":false,\"sites\":[]}".utf8)
+            let response = Self.httpResponse(body: body, contentType: "application/json")
             connection.send(content: response, completion: .contentProcessed { _ in
                 connection.cancel()
             })
@@ -269,43 +258,4 @@ final class LocalControlServer: @unchecked Sendable {
         return response
     }
 
-    /// Pulls the path and query out of the request line ("GET /blocked?x=1 HTTP/1.1").
-    static func requestTarget(from data: Data?) -> (path: String, query: String) {
-        guard let data, let text = String(data: data, encoding: .utf8),
-              let line = text.split(separator: "\r\n", maxSplits: 1, omittingEmptySubsequences: false).first
-        else { return ("/state", "") }
-        let fields = line.split(separator: " ")
-        guard fields.count >= 2 else { return ("/state", "") }
-        let target = String(fields[1])
-        guard let mark = target.firstIndex(of: "?") else { return (target, "") }
-        return (String(target[..<mark]), String(target[target.index(after: mark)...]))
-    }
-
-    static func queryValue(_ name: String, in query: String) -> String? {
-        for pair in query.split(separator: "&") {
-            guard let equals = pair.firstIndex(of: "=") else { continue }
-            guard pair[..<equals] == name else { continue }
-            return percentDecoded(String(pair[pair.index(after: equals)...]))
-        }
-        return nil
-    }
-
-    /// `url` is deliberately the last parameter and is *not* percent-encoded —
-    /// AppleScript has no encoder worth the trouble — so take the rest of the
-    /// query string verbatim rather than splitting it on the original URL's own
-    /// `&` separators.
-    static func returnURL(in query: String) -> String? {
-        guard let range = query.range(of: "url=") else { return nil }
-        let isParameterStart = range.lowerBound == query.startIndex
-            || query[query.index(before: range.lowerBound)] == "&"
-        guard isParameterStart else { return nil }
-        let value = String(query[range.upperBound...])
-        return value.isEmpty ? nil : percentDecoded(value)
-    }
-
-    /// Deliberately no `+`-as-space handling: neither parameter is form-encoded,
-    /// and a `+` in a returning URL is a literal one.
-    private static func percentDecoded(_ value: String) -> String {
-        value.removingPercentEncoding ?? value
-    }
 }

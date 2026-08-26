@@ -1,21 +1,18 @@
 import Foundation
 import SafariServices
 
-/// Native half of the Safari web extension.
+/// Native half of the Safari web extension: it answers the extension's
+/// question "is a session running, and what's on the list?".
 ///
-/// The JavaScript half does the blocking on its own — it polls Cadence's
-/// control server directly and keeps its `declarativeNetRequest` rules in
-/// step. This handler exists as the fallback for that poll: Safari applies
-/// App Transport Security to the extension's own `fetch`, and if a future
-/// release stops exempting loopback the JavaScript loses its only way to
-/// read the session. A native message runs outside that restriction, so the
-/// extension can ask us instead and carry on blocking.
+/// The extension asks us rather than fetching the app's control endpoint
+/// itself, and that indirection is the privacy design. A `fetch` from the
+/// extension would need `http://127.0.0.1/*` in its host permissions, and
+/// Safari presents any host permission as access to browsing data. Asking
+/// the containing app costs no permission at all, so the extension ships
+/// with none — it hands Safari a list of hostnames and can read nothing.
 ///
-/// Replaces the Apple Events sweep the Mac app used to run. That needed a
-/// sandbox temporary exception to talk to Safari, blocked only top-level
-/// tabs, and left a blocked page visible until the next two-second poll
-/// caught it. Rules registered inside Safari cover subresources and frames
-/// and stop the load before it starts.
+/// It also sidesteps App Transport Security, which applies to an extension's
+/// own requests but not to ours.
 final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
 
     /// Same endpoint the Chrome extension polls, so both browsers read one

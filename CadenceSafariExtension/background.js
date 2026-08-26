@@ -1,39 +1,33 @@
-// Keeps Safari's declarativeNetRequest rules in step with the running
-// session, the same way the Chrome extension does.
+// Keeps Safari's declarativeNetRequest rules in step with the running session.
 //
-// Reading the state has two routes. Direct fetch is the fast one and is what
-// Chrome uses. Safari applies App Transport Security to the extension's own
-// requests, so if loopback ever stops being exempt the fetch fails — and the
-// native handler, which runs outside that restriction, answers instead.
-// Falling back rather than giving up is the point: an extension that can't
-// read the session either blocks nothing or blocks forever.
+// Deliberately the least-privileged shape that still blocks. The rules are
+// evaluated inside Safari, and a `block` action needs no host permissions, so
+// this extension can never read a page, a URL or a tab — it only hands Safari
+// a list of hostnames and lets Safari enforce it.
+//
+// Redirecting blocked sites to a branded page, which is what the Chrome
+// extension does, would need `<all_urls>`: declarativeNetRequest requires host
+// access for a redirect even though it never exposes the URL to the extension.
+// Safari surfaces that as "would be able to see all your browsing history",
+// which is a fair reading of the permission and a bad trade for a nicer error
+// page. Blocked sites get Safari's own cannot-open-page instead.
+//
+// The session state comes from the containing app over a native message.
+// That needs no host permission either, and it sidesteps App Transport
+// Security, which applies to an extension's own fetch but not to the app's.
 
-const ENDPOINT = "http://127.0.0.1:53117/state";
-// Safari clamps alarm periods to 30s, so this asks for the floor rather than
-// pretending a shorter one will be honoured. A session that has just started
-// is picked up on the next tick at the latest.
+// Safari clamps alarm periods to 30s, so ask for the floor rather than
+// pretending a shorter one will be honoured.
 const POLL_PERIOD_MINUTES = 0.5;
 
-async function fetchStateDirect() {
+async function fetchState() {
     try {
-        const res = await fetch(ENDPOINT, { cache: "no-store" });
-        if (!res.ok) return null;
-        return await res.json();
-    } catch (_e) {
-        return null;
-    }
-}
-
-async function fetchStateNative() {
-    try {
+        // Safari ignores the first argument and routes to the containing
+        // app's extension handler; the name is required but arbitrary.
         return await browser.runtime.sendNativeMessage("application.id", { name: "state" });
     } catch (_e) {
         return null;
     }
-}
-
-async function fetchState() {
-    return (await fetchStateDirect()) ?? (await fetchStateNative());
 }
 
 function rulesForState(state) {
@@ -43,12 +37,7 @@ function rulesForState(state) {
     return state.sites.map((site, i) => ({
         id: i + 1,
         priority: 1,
-        action: {
-            type: "redirect",
-            // extensionPath resolves to the current extension ID at request
-            // time, so persisted rules survive a reload.
-            redirect: { extensionPath: "/blocked.html" }
-        },
+        action: { type: "block" },
         condition: {
             // ||host^ matches any URL whose host is `host` or a subdomain.
             urlFilter: `||${site}^`,
@@ -59,7 +48,7 @@ function rulesForState(state) {
 
 function rulesEqual(a, b) {
     if (a.length !== b.length) return false;
-    const key = (r) => `${r.id}|${r.condition.urlFilter}|${r.action.redirect?.extensionPath || r.action.redirect?.url || ""}`;
+    const key = (r) => `${r.id}|${r.condition.urlFilter}|${r.action.type}`;
     const aKeys = a.map(key).sort();
     const bKeys = b.map(key).sort();
     return aKeys.every((k, i) => k === bKeys[i]);
@@ -67,9 +56,9 @@ function rulesEqual(a, b) {
 
 async function syncRules() {
     const state = await fetchState();
-    // A total failure to read the state clears the rules. Leaving them in
-    // place would keep sites blocked after the app quit, with no running
-    // Cadence left to explain why or turn it off.
+    // Failing to read the state clears the rules. Holding the last set would
+    // keep sites blocked after Cadence quit, with nothing left running to
+    // explain why or turn it off.
     const desired = rulesForState(state);
     const existing = await browser.declarativeNetRequest.getDynamicRules();
 
