@@ -6,6 +6,10 @@ struct SessionEntry: Codable, Equatable, Identifiable {
     var durationSeconds: TimeInterval
     var startDate: Date
     var endDate: Date
+    /// What the user said about this session when it ended, if they answered.
+    /// Optional so every session logged before the prompt existed still
+    /// decodes — a missing key is simply "not answered".
+    var reflection: SessionReflection?
 
     var durationMinutes: Int { Int(durationSeconds / 60) }
 
@@ -106,29 +110,44 @@ struct DailyStats: Codable, Equatable {
         DailyStats(date: todayKey())
     }
 
-    mutating func recordFocusSession(durationSeconds: TimeInterval, standingSeconds: TimeInterval, typeId: String, startDate: Date) {
+    /// Returns the entry it logged, so the caller can hang a reflection off it.
+    @discardableResult
+    mutating func recordFocusSession(durationSeconds: TimeInterval, standingSeconds: TimeInterval, typeId: String, startDate: Date) -> SessionEntry {
         focusSessionsCompleted += 1
         totalFocusSeconds += durationSeconds
         totalStandingSeconds += standingSeconds
-        sessionLog.append(SessionEntry(
+        let entry = SessionEntry(
             id: UUID(),
             category: typeId,
             durationSeconds: durationSeconds,
             startDate: startDate,
             endDate: Date()
-        ))
+        )
+        sessionLog.append(entry)
+        return entry
     }
 
-    mutating func recordBreakSession(durationSeconds: TimeInterval, typeId: String, startDate: Date) {
+    @discardableResult
+    mutating func recordBreakSession(durationSeconds: TimeInterval, typeId: String, startDate: Date) -> SessionEntry {
         breakSessionsCompleted += 1
         totalBreakSeconds += durationSeconds
-        sessionLog.append(SessionEntry(
+        let entry = SessionEntry(
             id: UUID(),
             category: typeId,
             durationSeconds: durationSeconds,
             startDate: startDate,
             endDate: Date()
-        ))
+        )
+        sessionLog.append(entry)
+        return entry
+    }
+
+    /// Attaches (or clears) a reflection on one of today's entries.
+    @discardableResult
+    mutating func setReflection(_ reflection: SessionReflection?, forEntry id: UUID) -> Bool {
+        guard let index = sessionLog.firstIndex(where: { $0.id == id }) else { return false }
+        sessionLog[index].reflection = reflection
+        return true
     }
 
     /// Drops sessionLog entries with duration <= maxSeconds and reverses

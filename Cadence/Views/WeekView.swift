@@ -8,9 +8,6 @@ struct WeekView: View {
 
     var body: some View {
         let rows = DayRows.rows(from: earliestDataDate)
-        // Today is pinned at the bottom, so the scroll list stops before it.
-        let todayRow = rows.last(where: \.isToday)
-        let scrollRows = todayRow == nil ? rows : rows.dropLast().map { $0 }
 
         GeometryReader { geo in
             // Row height matches the Day grid's rendered cell so all pages
@@ -22,20 +19,18 @@ struct WeekView: View {
                     .padding(.bottom, 12)
                 ScrollViewReader { proxy in
                     ScrollView {
-                        WeekList(state: state, rows: scrollRows, barHeight: barHeight)
+                        WeekList(state: state, rows: rows, barHeight: barHeight)
                             .padding(.bottom, 16)
                     }
                     .onAppear {
-                        if let last = scrollRows.last {
-                            proxy.scrollTo(last.key, anchor: .bottom)
+                        // Wait one layout turn so the target includes its
+                        // optional session-summary rows before aligning it.
+                        DispatchQueue.main.async {
+                            if let today = rows.last(where: \.isToday) {
+                                proxy.scrollTo(today.key, anchor: .bottom)
+                            }
                         }
                     }
-                }
-
-                if let todayRow {
-                    Rectangle().fill(Theme.divider).frame(height: 1)
-                    WeekList(state: state, rows: [todayRow], barHeight: barHeight, pinnedToday: true)
-                        .padding(.vertical, 16)
                 }
             }
             .frame(width: geo.size.width, alignment: .leading)
@@ -104,9 +99,6 @@ struct WeekList: View {
     let state: AppState
     let rows: [DayRow]
     var barHeight: CGFloat = 26
-    /// Rendering the pinned bottom row: no month divider or edge tabs, and
-    /// the label reads "Today".
-    var pinnedToday: Bool = false
 
     private let labelWidth = SummaryLayout.labelWidth
     private let sleepColumnWidth = SummaryLayout.sleepColumnWidth
@@ -116,19 +108,44 @@ struct WeekList: View {
         let statsByDay = Dictionary(uniqueKeysWithValues: state.statsStore.allDays.map { ($0.date, $0) })
         VStack(spacing: SummaryLayout.rowGap) {
             ForEach(rows) { row in
-                if row.isFirstOfMonth && !pinnedToday {
+                if row.isFirstOfMonth {
                     MonthDivider(label: row.monthLabel, labelColumnWidth: labelWidth)
                         .padding(.horizontal, 20)
                 }
-                weekRow(row, stats: statsByDay[row.key])
+                dayGroup(row, stats: statsByDay[row.key])
                     .id(row.key)
+            }
+        }
+    }
+
+    /// A day's summary row, plus that day's sessions beneath it when the
+    /// setting is on. The two are one unit — the divider closes the group, so
+    /// a day and its sessions never read as belonging to the day below.
+    @ViewBuilder
+    private func dayGroup(_ row: DayRow, stats: DailyStats?) -> some View {
+        let entries = state.summaryShowSessions ? (stats?.sessionLog ?? []) : []
+        if entries.isEmpty {
+            weekRow(row, stats: stats)
+        } else {
+            VStack(alignment: .leading, spacing: SummaryLayout.rowGap) {
+                weekRow(row, stats: stats)
+                SessionSummaryList(
+                    entries: entries,
+                    typeStore: state.sessionTypeStore,
+                    onSelect: { state.editReflection(for: $0) }
+                )
+                .padding(.horizontal, 20)
+                Rectangle()
+                    .fill(Theme.divider)
+                    .frame(height: 1)
+                    .padding(.top, 4)
             }
         }
     }
 
     private func weekRow(_ row: DayRow, stats: DailyStats?) -> some View {
         HStack(spacing: 12) {
-            DayRowLabel(dayNumber: row.dayNumber, weekdayLetter: row.weekdayLetter, isToday: pinnedToday)
+            DayRowLabel(dayNumber: row.dayNumber, weekdayLetter: row.weekdayLetter, isToday: false)
                 .frame(width: labelWidth, alignment: .leading)
 
             if state.weekShowSleep {
@@ -163,7 +180,7 @@ struct WeekList: View {
         }
         .padding(.horizontal, 20)
         .overlay {
-            if row.isToday && !pinnedToday {
+            if row.isToday {
                 HStack {
                     EdgeTab(side: .leading)
                     Spacer()

@@ -141,25 +141,26 @@ struct IconButton: View {
     }
 }
 
-/// A two-option labeled toggle ("Avg" | "Time"): the active side fills amber,
-/// the inactive side stays a chip.
-struct SegmentedToggle: View {
-    let first: String
-    let second: String
-    @Binding var isSecondSelected: Bool
+/// A row of mutually exclusive labeled segments ("Time" | "Sessions" |
+/// "Hybrid"): the active one fills amber, the rest stay chip-colored.
+struct SegmentedPicker<Option: Hashable>: View {
+    let options: [Option]
+    let label: (Option) -> String
+    @Binding var selection: Option
 
     var body: some View {
         HStack(spacing: 0) {
-            segment(first, selected: !isSecondSelected) { isSecondSelected = false }
-            segment(second, selected: isSecondSelected) { isSecondSelected = true }
+            ForEach(options, id: \.self) { option in
+                segment(label(option), selected: option == selection) { selection = option }
+            }
         }
         .background(Theme.chip)
         .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
     }
 
-    private func segment(_ label: String, selected: Bool, action: @escaping () -> Void) -> some View {
+    private func segment(_ text: String, selected: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(label)
+            Text(text)
                 .font(.system(size: 14, weight: .semibold))
                 .lineLimit(1)
                 .fixedSize()
@@ -169,6 +170,18 @@ struct SegmentedToggle: View {
                 .background(selected ? Theme.accent : .clear)
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// The two-option case ("Avg" | "Time") over a Bool binding.
+struct SegmentedToggle: View {
+    let first: String
+    let second: String
+    @Binding var isSecondSelected: Bool
+
+    var body: some View {
+        SegmentedPicker(options: [false, true], label: { $0 ? second : first },
+                        selection: $isSecondSelected)
     }
 }
 
@@ -225,16 +238,19 @@ struct SheetFooter: View {
     let primaryLabel: String
     var primaryEnabled: Bool = true
     var showArrow: Bool = false
+    /// The left button's label — "Skip" on the reflection prompt.
+    var cancelLabel: String = "Cancel"
     /// The primary button's fill — session sheets pass the selected type's
     /// color so the footer matches the chips above it.
     var tint: Color = Theme.accent
+
     let onCancel: () -> Void
     let onPrimary: () -> Void
 
     var body: some View {
         HStack(spacing: 0) {
             Button(action: onCancel) {
-                Text("Cancel")
+                Text(cancelLabel)
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(Theme.textPrimary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

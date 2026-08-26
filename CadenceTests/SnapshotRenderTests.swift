@@ -24,9 +24,14 @@ final class SnapshotRenderTests: XCTestCase {
             XCTFail("Could not render \(name)")
             return
         }
-        let dir = URL(fileURLWithPath: "/tmp/cadence-snapshots")
+        // The test host is sandboxed, so a literal /tmp path is redirected
+        // into its container and silently unwritable — take the temp
+        // directory the sandbox actually gives us and print where it landed.
+        let dir = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("cadence-snapshots", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try? png.write(to: dir.appendingPathComponent("\(name).png"))
+        print("SNAPSHOT-DIR \(dir.path)")
     }
 
     private func seededState() -> AppState {
@@ -53,6 +58,16 @@ final class SnapshotRenderTests: XCTestCase {
                 entry("needs", dayOffset: offset, startHour: 8.5, minutes: 20),
                 entry("media", dayOffset: offset, startHour: 20, minutes: 45),
             ]
+            // A couple of reflected sessions per day, so the summary lists
+            // have moods, feelings and a note to lay out.
+            dayStats.sessionLog[0].reflection = SessionReflection(
+                mood: .meh, feelings: ["Tired", "Frustrated", "Angry"],
+                health: ["Headache", "Hungry"],
+                notes: "Adding some thoughts about this session. Here are my thoughts"
+            )
+            dayStats.sessionLog[2].reflection = SessionReflection(
+                mood: .great, feelings: ["Motivated", "Energized"]
+            )
             days.append(dayStats)
         }
         stats.seed(days: days)
@@ -125,11 +140,49 @@ final class SnapshotRenderTests: XCTestCase {
                canvas: CGSize(width: 900, height: 720))
     }
 
+    /// The post-session prompt, and the session lists it feeds.
+    func testRenderSessionReflection() {
+        let state = seededState()
+        let end = Calendar.current.date(bySettingHour: 9, minute: 15, second: 0, of: Date())!
+        let pending = PendingReflection(
+            entryId: UUID(), typeId: "focus",
+            startDate: end.addingTimeInterval(-15 * 60), endDate: end,
+            initialReflection: nil, source: .completedSession
+        )
+        render(SessionReflectionSheet(state: state, pending: pending), name: "7-reflection-prompt")
+        // The questions live inside a ScrollView, which ImageRenderer leaves
+        // blank — so the form is rendered on its own as well.
+        render(
+            SessionReflectionForm(
+                tint: Theme.typeGold,
+                mood: .constant(.meh),
+                feelings: .constant(["Tired", "Frustrated"]),
+                health: .constant(["Headache", "Hungry"]),
+                notes: .constant("")
+            ),
+            name: "7b-reflection-form"
+        )
+        render(
+            SessionSummaryList(
+                entries: state.statsStore.today.sessionLog,
+                typeStore: state.sessionTypeStore
+            )
+            .padding(20),
+            name: "7c-session-list"
+        )
+    }
+
     func testRenderAllModes() {
         let state = seededState()
 
         state.mode = .day
         render(RootView(state: state), name: "1-day")
+
+        let originalDayDisplayMode = state.dayDisplayMode
+        state.dayDisplayMode = .hybrid
+        render(RootView(state: state), name: "1f-day-hybrid-wide",
+               canvas: CGSize(width: 900, height: 940))
+        state.dayDisplayMode = originalDayDisplayMode
 
         state.mode = .summary
         render(RootView(state: state), name: "2-week")
@@ -160,6 +213,14 @@ final class SnapshotRenderTests: XCTestCase {
         // with the Day grid.
         let rowHeight = DayGridLayout.matchingCell(pageWidth: size.width)
         render(WeekList(state: state, rows: rows, barHeight: rowHeight), name: "2b-week-list")
+        // Each day grouped with its sessions underneath. This preference is
+        // persisted, and the test host *is* the app — so whatever the user
+        // had set has to go back exactly as it was.
+        let showSessions = state.summaryShowSessions
+        defer { state.summaryShowSessions = showSessions }
+        state.summaryShowSessions = true
+        render(WeekList(state: state, rows: Array(rows.suffix(3)), barHeight: rowHeight),
+               name: "2c-week-list-sessions")
         let habits = state.habitStore.enabledHabits
         let habitCellWidth = HabitLayout.cellWidth(available: size.width - 40, habitCount: habits.count, maxCell: rowHeight)
         render(
