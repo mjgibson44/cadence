@@ -244,6 +244,15 @@ final class StatsStore {
             day.sessionLog = entries.sorted { $0.startDate < $1.startDate }
             days.append(day)
         }
+        let before = allDays
         seed(days: days.sorted { $0.date < $1.date })
+        // What arrived has to reach disk, as the habit and sleep merges do.
+        // Held only in memory, the other device's sessions — and the
+        // reflections written on them — lasted until the app was next killed,
+        // and iOS kills a backgrounded app routinely. Every launch then
+        // started from this device's own file and depended on a fresh fetch
+        // landing before anything was read.
+        guard allDays != before else { return }
+        save()
     }
 }
