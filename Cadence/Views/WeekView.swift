@@ -50,6 +50,13 @@ struct WeekView: View {
 /// Column geometry shared by the Summary header and rows.
 enum SummaryLayout {
     static let labelWidth: CGFloat = 64
+    /// Wider than `labelWidth`: the session rows carry a start–end range
+    /// rather than a single time, so they get their own column rather than
+    /// squeezing every other page's labels to fit theirs. Sized for the
+    /// longest range there is — one crossing noon, which has to spell out
+    /// both suffixes ("11:30am-12:30pm") — so no row shrinks against its
+    /// neighbours.
+    static let sessionTimeColumnWidth: CGFloat = 122
     // Two 80pt columns cost 160pt of a 393pt phone, leaving the sessions
     // timeline — the column that carries the most information — squeezed.
     #if os(macOS)

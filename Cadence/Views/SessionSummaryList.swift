@@ -45,39 +45,41 @@ struct MoodFace: View {
     }
 }
 
-/// One finished session as a row: when it ended, what it was and how long,
-/// then the mood and feelings recorded for it, with any note underneath.
+/// One finished session as a row: the span it ran for, what it was, then the
+/// mood and feelings recorded for it, with any note underneath.
 /// Sessions that were never reflected on still appear — the row is the
 /// session log, and the reflection is what it picked up afterwards.
+///
+/// Nothing here is boxed. The row is a line of text at three weights — the
+/// type in its own colour, the answers a step back from it, the span quieter
+/// still — so a day's worth of them reads as a list rather than as rows of
+/// competing coloured tiles.
 struct SessionSummaryRow: View {
     let entry: SessionEntry
     let config: SessionTypeConfig?
-    /// Width of the left-hand time column, matched to the grid/Summary labels.
-    var timeColumnWidth: CGFloat = SummaryLayout.labelWidth
+    /// Width of the left-hand time column, sized for a start–end range.
+    var timeColumnWidth: CGFloat = SummaryLayout.sessionTimeColumnWidth
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
-            Text(TimeFormatting.clockLabel(minutesFromMidnight: minutesFromMidnight))
+            Text(TimeFormatting.clockRange(from: entry.startDate, to: entry.endDate))
                 .font(.system(size: 15))
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
                 .frame(width: timeColumnWidth, alignment: .leading)
-                // Nudge the label onto the chips' text baseline; the chips
-                // carry vertical padding the bare text doesn't.
-                .padding(.top, 5)
 
-            VStack(alignment: .leading, spacing: 8) {
-                FlowLayout(spacing: 8) {
-                    typeChip
+            VStack(alignment: .leading, spacing: 4) {
+                FlowLayout(spacing: 12) {
+                    typeLabel
                     if let mood = entry.reflection?.mood {
-                        moodChip(mood)
+                        moodLabel(mood)
                     }
                     ForEach(entry.reflection?.feelings ?? [], id: \.self) { feeling in
-                        feelingChip(feeling)
+                        answerLabel(feeling)
                     }
                     ForEach(entry.reflection?.health ?? [], id: \.self) { symptom in
-                        healthChip(symptom)
+                        healthLabel(symptom)
                     }
                 }
                 if let notes = entry.reflection?.trimmedNotes, !notes.isEmpty {
@@ -91,61 +93,41 @@ struct SessionSummaryRow: View {
         }
     }
 
-    private var minutesFromMidnight: Int {
-        let parts = Calendar.current.dateComponents([.hour, .minute], from: entry.endDate)
-        return (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
-    }
-
-    private var typeChip: some View {
-        HStack(spacing: 8) {
+    private var typeLabel: some View {
+        HStack(spacing: 7) {
             TypeIcon(symbol: config?.icon ?? "clock", size: 15)
             Text(config?.name ?? entry.category.capitalized)
                 .font(.system(size: 15, weight: .semibold))
-            Text(TimeFormatting.shortDuration(entry.durationSeconds))
-                .font(.system(size: 15))
         }
-        .foregroundStyle(Theme.onFill)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(config?.color ?? Theme.chip)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+        // The only colour in the row, now that it isn't carrying a fill.
+        .foregroundStyle(config?.color ?? Theme.textPrimary)
     }
 
-    private func moodChip(_ mood: SessionMood) -> some View {
+    private func moodLabel(_ mood: SessionMood) -> some View {
         HStack(spacing: 7) {
             MoodFace(mood: mood, size: 16)
             Text(mood.label)
                 .font(.system(size: 15))
         }
-        .foregroundStyle(Theme.textPrimary)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(Theme.chip)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+        .foregroundStyle(Theme.textTertiary)
     }
 
-    private func feelingChip(_ feeling: String) -> some View {
+    private func answerLabel(_ feeling: String) -> some View {
         Text(feeling)
             .font(.system(size: 15))
-            .foregroundStyle(Theme.textPrimary)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(Theme.chip)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+            .foregroundStyle(Theme.textTertiary)
     }
 
-    private func healthChip(_ symptom: String) -> some View {
+    /// Health carries its icon still: without a fill to separate them, the
+    /// symptoms and the feelings are otherwise the same grey word.
+    private func healthLabel(_ symptom: String) -> some View {
         HStack(spacing: 7) {
             Image(systemName: "cross.case.fill")
                 .font(.system(size: 12, weight: .semibold))
             Text(symptom)
                 .font(.system(size: 15))
         }
-        .foregroundStyle(Theme.textPrimary)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(Theme.chip)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+        .foregroundStyle(Theme.textTertiary)
     }
 }
 
@@ -154,7 +136,7 @@ struct SessionSummaryRow: View {
 struct SessionSummaryList: View {
     let entries: [SessionEntry]
     let typeStore: SessionTypeStore
-    var timeColumnWidth: CGFloat = SummaryLayout.labelWidth
+    var timeColumnWidth: CGFloat = SummaryLayout.sessionTimeColumnWidth
     var spacing: CGFloat = 14
     var onSelect: ((SessionEntry) -> Void)?
 

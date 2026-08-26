@@ -53,12 +53,35 @@ enum TimeFormatting {
     /// Minutes relative to midnight (may be negative for the previous
     /// evening) → "9:30pm". Used by the Sleep views.
     static func clockLabel(minutesFromMidnight: Int) -> String {
+        let (time, suffix) = clockParts(minutesFromMidnight: minutesFromMidnight)
+        return time + suffix
+    }
+
+    /// A session's span as "9:00-10:30am". The am/pm is written once when both
+    /// ends share it and on both when they don't ("11:30am-1:15pm"), which
+    /// keeps the common case short enough for the summary's time column
+    /// without leaving a morning session indistinguishable from an evening one.
+    static func clockRange(from start: Date, to end: Date) -> String {
+        let (startTime, startSuffix) = clockParts(minutesFromMidnight: minutesFromMidnight(of: start))
+        let (endTime, endSuffix) = clockParts(minutesFromMidnight: minutesFromMidnight(of: end))
+        guard startSuffix == endSuffix else {
+            return "\(startTime)\(startSuffix)-\(endTime)\(endSuffix)"
+        }
+        return "\(startTime)-\(endTime)\(endSuffix)"
+    }
+
+    static func minutesFromMidnight(of date: Date) -> Int {
+        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+    }
+
+    /// The clock face and its suffix separately, so a range can share one.
+    private static func clockParts(minutesFromMidnight: Int) -> (time: String, suffix: String) {
         let normalized = ((minutesFromMidnight % 1440) + 1440) % 1440
         let hour24 = normalized / 60
         let minute = normalized % 60
-        let suffix = hour24 < 12 ? "am" : "pm"
         var hour = hour24 % 12
         if hour == 0 { hour = 12 }
-        return String(format: "%d:%02d%@", hour, minute, suffix)
+        return (String(format: "%d:%02d", hour, minute), hour24 < 12 ? "am" : "pm")
     }
 }
