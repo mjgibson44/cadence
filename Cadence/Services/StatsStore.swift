@@ -49,15 +49,33 @@ final class StatsStore {
         updateTodayInAllDays()
     }
 
-    func recordFocusSession(durationSeconds: TimeInterval, standingSeconds: TimeInterval, typeId: String, startDate: Date) {
+    /// Returns the logged entry so the caller can prompt for a reflection
+    /// against it.
+    @discardableResult
+    func recordFocusSession(durationSeconds: TimeInterval, standingSeconds: TimeInterval, typeId: String, startDate: Date) -> SessionEntry {
         ensureToday()
-        today.recordFocusSession(durationSeconds: durationSeconds, standingSeconds: standingSeconds, typeId: typeId, startDate: startDate)
+        let entry = today.recordFocusSession(durationSeconds: durationSeconds, standingSeconds: standingSeconds, typeId: typeId, startDate: startDate)
         save()
+        return entry
     }
 
-    func recordBreakSession(durationSeconds: TimeInterval, typeId: String, startDate: Date) {
+    @discardableResult
+    func recordBreakSession(durationSeconds: TimeInterval, typeId: String, startDate: Date) -> SessionEntry {
         ensureToday()
-        today.recordBreakSession(durationSeconds: durationSeconds, typeId: typeId, startDate: startDate)
+        let entry = today.recordBreakSession(durationSeconds: durationSeconds, typeId: typeId, startDate: startDate)
+        save()
+        return entry
+    }
+
+    /// Attaches a reflection to an already-logged session, wherever it lives.
+    /// Searches every day rather than just today so a session that ended just
+    /// before midnight can still be reflected on afterwards.
+    func setReflection(_ reflection: SessionReflection?, forEntry id: UUID) {
+        var changed = today.setReflection(reflection, forEntry: id)
+        for index in allDays.indices where allDays[index].date != today.date {
+            if allDays[index].setReflection(reflection, forEntry: id) { changed = true }
+        }
+        guard changed else { return }
         save()
     }
 
@@ -187,14 +205,17 @@ final class StatsStore {
     }
 
     /// Every logged session as mergeable records, stamped at the moment the
-    /// session ended (its natural modification time).
+    /// session last changed: when it ended, or later if a reflection was
+    /// written for it. Without the reflection stamp, two devices holding the
+    /// same session would tie on `endDate` and the merge would keep the local
+    /// copy — silently discarding a reflection saved on the other device.
     func sessionRecords() -> SessionRecords {
         var records = SessionRecords()
         for day in allDays {
             for entry in day.sessionLog {
                 records.sessions[entry.id.uuidString] = Mergeable(
                     LoggedSession(dateKey: day.date, entry: entry),
-                    modified: entry.endDate
+                    modified: max(entry.endDate, entry.reflection?.savedAt ?? entry.endDate)
                 )
             }
         }

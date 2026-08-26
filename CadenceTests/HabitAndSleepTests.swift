@@ -98,6 +98,112 @@ final class DayTimelineTests: XCTestCase {
         XCTAssertTrue(projected.allSatisfy { $0 == nil })
     }
 
+    func testCalendarPreviewMarksUpcomingEvent() {
+        // 2:00–3:00pm meeting seen from midday: blocks 168..179, icon on 168.
+        let empty = [String?](repeating: nil, count: DayTimeline.blocksPerDay)
+        let preview = DayTimeline.calendarPreview(
+            for: Date(),
+            events: [(date(14, 0), date(15, 0))],
+            actual: empty,
+            now: date(12, 0)
+        )
+        XCTAssertTrue(preview.blocks[168])   // 2:00–2:05
+        XCTAssertTrue(preview.blocks[179])   // 2:55–3:00
+        XCTAssertFalse(preview.blocks[180])  // 3:00–3:05
+        XCTAssertEqual(preview.iconBlocks, [168])
+    }
+
+    func testCalendarPreviewDropsPastEvent() {
+        let empty = [String?](repeating: nil, count: DayTimeline.blocksPerDay)
+        let preview = DayTimeline.calendarPreview(
+            for: Date(),
+            events: [(date(9, 0), date(10, 0))],
+            actual: empty,
+            now: date(12, 0)
+        )
+        XCTAssertEqual(preview, .empty)
+    }
+
+    func testCalendarPreviewClearsOnlyTheBlocksASessionCovered() {
+        var actual = [String?](repeating: nil, count: DayTimeline.blocksPerDay)
+        for index in 170..<173 { actual[index] = "meeting" } // 2:10–2:25 of a 2:00–3:00 window
+        let preview = DayTimeline.calendarPreview(
+            for: Date(),
+            events: [(date(14, 0), date(15, 0))],
+            actual: actual,
+            now: date(12, 0)
+        )
+        XCTAssertTrue(preview.blocks[169])   // 2:05–2:10 still previewed
+        XCTAssertFalse(preview.blocks[170])  // covered by the session
+        XCTAssertFalse(preview.blocks[172])
+        XCTAssertTrue(preview.blocks[173])   // 2:25–2:30 back to the preview
+        // Both surviving fragments are badged.
+        XCTAssertEqual(preview.iconBlocks, [168, 173])
+    }
+
+    func testCalendarPreviewKeepsPlaceholderOverSleep() {
+        // Sleep fill isn't a session choice, so it doesn't clear a meeting.
+        var actual = [String?](repeating: nil, count: DayTimeline.blocksPerDay)
+        actual[170] = DayTimeline.sleepTypeId
+        let preview = DayTimeline.calendarPreview(
+            for: Date(),
+            events: [(date(14, 0), date(15, 0))],
+            actual: actual,
+            now: date(12, 0)
+        )
+        XCTAssertTrue(preview.blocks[170])
+        XCTAssertEqual(preview.iconBlocks, [168])
+    }
+
+    func testCalendarPreviewOnlyDrawsRemainderOfEventInProgress() {
+        // Half past a 2:00–3:00 meeting: only 2:30 onward is still ahead.
+        let empty = [String?](repeating: nil, count: DayTimeline.blocksPerDay)
+        let preview = DayTimeline.calendarPreview(
+            for: Date(),
+            events: [(date(14, 0), date(15, 0))],
+            actual: empty,
+            now: date(14, 30)
+        )
+        XCTAssertFalse(preview.blocks[173]) // 2:25–2:30 already gone
+        XCTAssertTrue(preview.blocks[174])  // 2:30–2:35
+        XCTAssertEqual(preview.iconBlocks, [174])
+    }
+
+    func testCalendarPreviewYieldsToProjectedSession() {
+        let empty = [String?](repeating: nil, count: DayTimeline.blocksPerDay)
+        var projected = [String?](repeating: nil, count: DayTimeline.blocksPerDay)
+        for index in 168..<172 { projected[index] = "focus" }
+        let preview = DayTimeline.calendarPreview(
+            for: Date(),
+            events: [(date(14, 0), date(15, 0))],
+            actual: empty,
+            projected: projected,
+            now: date(12, 0)
+        )
+        XCTAssertFalse(preview.blocks[168])
+        XCTAssertTrue(preview.blocks[172])
+        XCTAssertEqual(preview.iconBlocks, [172]) // icon moves to the first drawn block
+    }
+
+    func testCalendarPreviewDropsPastBlocksOfAnEventItAlsoWorkedThrough() {
+        // A 2:00–3:00 meeting, seen at 2:40, with a session logged 2:40–2:50:
+        // everything before now is gone and the worked blocks stay coloured,
+        // leaving only the 2:50–3:00 tail.
+        var actual = [String?](repeating: nil, count: DayTimeline.blocksPerDay)
+        for index in 176..<178 { actual[index] = "focus" }
+        let preview = DayTimeline.calendarPreview(
+            for: Date(),
+            events: [(date(14, 0), date(15, 0))],
+            actual: actual,
+            now: date(14, 40)
+        )
+        XCTAssertFalse(preview.blocks[175]) // 2:35–2:40, past
+        XCTAssertFalse(preview.blocks[176]) // worked
+        XCTAssertTrue(preview.blocks[178])  // 2:50–2:55
+        XCTAssertTrue(preview.blocks[179])  // 2:55–3:00
+        XCTAssertEqual(preview.iconBlocks, [178])
+    }
+
     func testSessionWinsBlockOverSleep() {
         // A logged session inside the sleep window keeps its blocks.
         let entry = SessionEntry(id: UUID(), category: "focus", durationSeconds: 10 * 60,

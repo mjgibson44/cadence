@@ -6,17 +6,109 @@ struct DayView: View {
     var body: some View {
         GeometryReader { geo in
             VStack(spacing: 0) {
-                TimelineView(.periodic(from: .now, by: 15)) { context in
-                    DayGrid(state: state, now: context.date)
+                switch state.dayDisplayMode {
+                case .time:
+                    TimelineView(.periodic(from: .now, by: 15)) { context in
+                        DayGrid(state: state, now: context.date)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                case .sessions:
+                    DaySessionsPane(state: state)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                case .hybrid:
+                    if DayPageLayout.hybridUsesColumns(width: geo.size.width) {
+                        HStack(spacing: 0) {
+                            TimelineView(.periodic(from: .now, by: 15)) { context in
+                                DayGrid(state: state, now: context.date)
+                            }
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                            Rectangle().fill(Theme.divider).frame(width: 1)
+
+                            DaySessionsPane(state: state)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                    } else {
+                        DayHybridScroll(state: state, width: geo.size.width)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                 Rectangle().fill(Theme.divider).frame(height: 1)
 
                 // The bottom bar's progress bar matches the grid's cell size,
                 // as the other pages' rows do.
-                DayBottomBar(state: state, cellHeight: DayGridLayout.matchingCell(pageWidth: geo.size.width))
+                let gridWidth = state.dayDisplayMode == .hybrid
+                    && DayPageLayout.hybridUsesColumns(width: geo.size.width)
+                    ? (geo.size.width - 1) / 2
+                    : geo.size.width
+                DayBottomBar(state: state, cellHeight: DayGridLayout.matchingCell(pageWidth: gridWidth))
             }
+        }
+    }
+}
+
+enum DayPageLayout {
+    /// At this width, each side keeps enough room for a useful grid and a
+    /// readable summary list. Narrower layouts become one vertical document.
+    static let hybridColumnMinimumWidth: CGFloat = 760
+
+    static func hybridUsesColumns(width: CGFloat) -> Bool {
+        width >= hybridColumnMinimumWidth
+    }
+}
+
+/// Compact Hybrid layout: the complete time grid followed by today's
+/// sessions in one scroll view, rather than two independently scrolling panes.
+private struct DayHybridScroll: View {
+    let state: AppState
+    let width: CGFloat
+
+    var body: some View {
+        ScrollView {
+            TimelineView(.periodic(from: .now, by: 15)) { context in
+                DayGrid(state: state, now: context.date, embeddedWidth: width)
+            }
+
+            Rectangle().fill(Theme.divider).frame(height: 1)
+
+            DaySessionsContent(state: state)
+        }
+    }
+}
+
+/// Today's finished sessions and how each one felt. Shown on its own in
+/// "Sessions", and beside the grid in a wide "Hybrid" layout.
+private struct DaySessionsPane: View {
+    let state: AppState
+
+    var body: some View {
+        ScrollView {
+            DaySessionsContent(state: state)
+        }
+    }
+}
+
+/// Scroll-free session-list content, reused by the standalone pane and the
+/// compact Hybrid page's shared scroll view.
+private struct DaySessionsContent: View {
+    let state: AppState
+
+    var body: some View {
+        let entries = state.statsStore.today.sessionLog
+        if entries.isEmpty {
+            Text("No sessions yet today")
+                .font(.system(size: 15))
+                .foregroundStyle(Theme.textSecondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(20)
+        } else {
+            SessionSummaryList(
+                entries: entries,
+                typeStore: state.sessionTypeStore,
+                onSelect: { state.editReflection(for: $0) }
+            )
+            .padding(20)
         }
     }
 }
@@ -71,6 +163,9 @@ enum DayGridLayout {
 private struct DayGrid: View {
     let state: AppState
     let now: Date
+    /// Set when a parent ScrollView owns vertical scrolling. This lets the
+    /// grid resolve its cells without nesting another vertical scroll view.
+    var embeddedWidth: CGFloat?
 
     private let cellGap = DayGridLayout.cellGap
     private let groupGap = DayGridLayout.groupGap
@@ -86,40 +181,72 @@ private struct DayGrid: View {
             sleepIntervals: state.sleepStore.intervals(forDayKey: DayRows.key(for: now)),
             now: now
         )
-        // The active session's remaining planned time, drawn dimmed.
-        let projected: [String?] = state.activeSession.map { session in
+        // Dimmed blocks ahead of now: while the New Session panel is open,
+        // the session being defined — so its length is visible on the grid
+        // before it starts. Otherwise the active session's remaining planned
+        // time. The pending one wins because starting it would replace the
+        // session currently running.
+        let pendingSeconds = state.activePanel == .newSession ? state.resolvedDuration() : 0
+        let preview: (typeId: String, end: Date)? = pendingSeconds > 0
+            ? (state.selectedTypeId, now.addingTimeInterval(pendingSeconds))
+            : state.activeSession.map { ($0.typeId, $0.targetEndDate) }
+        let projected: [String?] = preview.map { session in
             DayTimeline.projectedBlocks(
                 for: now,
-                session: (session.typeId, session.targetEndDate),
+                session: session,
                 actual: blocks,
                 now: now
             )
         } ?? Array(repeating: nil, count: DayTimeline.blocksPerDay)
+        // Meetings still to come, sketched in so the shape of the rest of the
+        // day is visible before anything has been logged into it.
+        let upcoming = DayTimeline.calendarPreview(
+            for: now,
+            events: state.calendarService.timedEventsToday.map { ($0.startDate, $0.endDate) },
+            actual: blocks,
+            projected: projected,
+            now: now
+        )
         let calendar = Calendar.current
         let currentBlock = (calendar.component(.hour, from: now) * 60 + calendar.component(.minute, from: now)) / 5
 
-        GeometryReader { geo in
-            let resolution = DayGridLayout.resolve(gridWidth: geo.size.width, gridHeight: geo.size.height)
-            let cell = resolution.cell
-            let needsScroll = resolution.needsScroll
+        if let embeddedWidth {
+            grid(
+                cell: DayGridLayout.cell(forWidth: embeddedWidth),
+                blocks: blocks,
+                projected: projected,
+                upcoming: upcoming,
+                currentBlock: currentBlock
+            )
+        } else {
+            GeometryReader { geo in
+                let resolution = DayGridLayout.resolve(gridWidth: geo.size.width, gridHeight: geo.size.height)
+                let grid = grid(cell: resolution.cell, blocks: blocks, projected: projected,
+                                upcoming: upcoming, currentBlock: currentBlock)
 
-            let grid = VStack(spacing: rowGap) {
-                ForEach(0..<24, id: \.self) { hour in
-                    hourRow(hour: hour, cell: cell, blocks: blocks, projected: projected, currentBlock: currentBlock)
+                if resolution.needsScroll {
+                    ScrollView { grid }
+                } else {
+                    grid.frame(maxHeight: .infinity)
                 }
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
-
-            if needsScroll {
-                ScrollView { grid }
-            } else {
-                grid.frame(maxHeight: .infinity)
             }
         }
     }
 
-    private func hourRow(hour: Int, cell: CGFloat, blocks: [String?], projected: [String?], currentBlock: Int) -> some View {
+    private func grid(cell: CGFloat, blocks: [String?], projected: [String?],
+                      upcoming: DayTimeline.CalendarPreview, currentBlock: Int) -> some View {
+        VStack(spacing: rowGap) {
+            ForEach(0..<24, id: \.self) { hour in
+                hourRow(hour: hour, cell: cell, blocks: blocks, projected: projected,
+                        upcoming: upcoming, currentBlock: currentBlock)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+    }
+
+    private func hourRow(hour: Int, cell: CGFloat, blocks: [String?], projected: [String?],
+                         upcoming: DayTimeline.CalendarPreview, currentBlock: Int) -> some View {
         let isCurrentHour = currentBlock / 12 == hour
         return HStack(spacing: 0) {
             EdgeTab(side: .leading, height: min(24, cell * 0.85))
@@ -138,7 +265,10 @@ private struct DayGrid: View {
                         ForEach(0..<3, id: \.self) { slot in
                             let index = hour * 12 + group * 3 + slot
                             blockCell(index: index, size: cell, typeId: blocks[index],
-                                      projectedTypeId: projected[index], isCurrent: index == currentBlock)
+                                      projectedTypeId: projected[index],
+                                      isUpcomingEvent: upcoming.blocks[index],
+                                      showsEventIcon: upcoming.iconBlocks.contains(index),
+                                      isCurrent: index == currentBlock)
                         }
                     }
                 }
@@ -157,19 +287,31 @@ private struct DayGrid: View {
             : state.sessionTypeStore.displayConfig(for: typeId)?.color ?? Theme.cellEmpty
     }
 
-    private func blockCell(index: Int, size: CGFloat, typeId: String?, projectedTypeId: String?, isCurrent: Bool) -> some View {
+    private func blockCell(index: Int, size: CGFloat, typeId: String?, projectedTypeId: String?,
+                           isUpcomingEvent: Bool, showsEventIcon: Bool, isCurrent: Bool) -> some View {
         // Solid where a session/sleep actually landed; dimmed where the active
-        // session still plans to reach; empty otherwise.
+        // session still plans to reach; grey where a meeting is due; empty
+        // otherwise.
         let fill: Color = if let typeId {
             blockColor(typeId)
         } else if let projectedTypeId {
             blockColor(projectedTypeId).opacity(0.5)
+        } else if isUpcomingEvent {
+            Theme.cellCalendar
         } else {
             Theme.cellEmpty
         }
         return RoundedRectangle(cornerRadius: Theme.radius)
             .fill(fill)
             .frame(width: size, height: size)
+            .overlay {
+                // The event's first block is badged so a grey run reads as a
+                // meeting rather than as some other kind of empty.
+                if showsEventIcon {
+                    TypeIcon(symbol: "calendar", size: size * 0.62)
+                        .foregroundStyle(Theme.textSecondary)
+                }
+            }
             .overlay {
                 if isCurrent {
                     RoundedRectangle(cornerRadius: Theme.radius)

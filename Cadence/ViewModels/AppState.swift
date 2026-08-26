@@ -14,6 +14,39 @@ enum ActivePanel {
     case settings
 }
 
+/// What the Day page puts between its header and its bottom bar: the
+/// 24-hour grid, the list of finished sessions and how they felt, or both.
+enum DayDisplayMode: String, CaseIterable, Identifiable {
+    case time, sessions, hybrid
+
+    var id: String { rawValue }
+    var label: String { rawValue.capitalized }
+
+    var showsGrid: Bool { self != .sessions }
+    var showsSessions: Bool { self != .time }
+}
+
+/// A session being reflected on after completion or reopened from a summary.
+/// Carries its own copy of the details so the prompt still reads correctly
+/// after the active session itself has been cleared.
+struct PendingReflection: Identifiable {
+    enum Source {
+        case completedSession
+        case summaryEdit
+    }
+
+    let entryId: UUID
+    let typeId: String
+    let startDate: Date
+    let endDate: Date
+    let initialReflection: SessionReflection?
+    let source: Source
+
+    var id: UUID { entryId }
+    var durationSeconds: TimeInterval { endDate.timeIntervalSince(startDate) }
+    var isEditingSummary: Bool { source == .summaryEdit }
+}
+
 /// What Cadence recommends the user do next, with a short line of context
 /// explaining why ("It's been 45 min since your last break").
 struct SessionSuggestion {
@@ -39,6 +72,17 @@ final class AppState {
     var weekTimelineMode: Bool = UserDefaults.standard.object(forKey: "cadence.week.timeline") as? Bool ?? true {
         didSet { UserDefaults.standard.set(weekTimelineMode, forKey: "cadence.week.timeline") }
     }
+    /// Whether each Summary day also lists that day's finished sessions.
+    var summaryShowSessions: Bool = UserDefaults.standard.object(forKey: "cadence.summary.showSessions") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(summaryShowSessions, forKey: "cadence.summary.showSessions") }
+    }
+
+    // MARK: - Day page options (persisted)
+    var dayDisplayMode: DayDisplayMode = DayDisplayMode(
+        rawValue: UserDefaults.standard.string(forKey: "cadence.day.display") ?? ""
+    ) ?? .time {
+        didSet { UserDefaults.standard.set(dayDisplayMode.rawValue, forKey: "cadence.day.display") }
+    }
 
     // MARK: - Session setup state (New Session panel)
     var selectedTypeId: String = "focus"
@@ -53,6 +97,10 @@ final class AppState {
     /// Set once the planned duration elapses; the session keeps running (and
     /// recording) until the user ends it or starts the next one.
     private(set) var isInOvertime: Bool = false
+
+    // MARK: - Post-session reflection (full-screen prompt)
+    /// The session waiting to be reflected on. Non-nil puts the prompt up.
+    var pendingReflection: PendingReflection?
 
     // MARK: - Posture prompt (inline banner in the Day bottom bar)
     var posturePrompt: PosturePhase?
@@ -264,6 +312,7 @@ final class AppState {
         activeSession = nil
         isIdleNudgeVisible = false
         posturePrompt = nil
+        pendingReflection = nil
 
         // iCloud first, and sync stays off for the rest of this process: a
         // fetch landing mid-wipe would merge everything straight back.
@@ -317,10 +366,14 @@ final class AppState {
         guard duration > 0 else { return }
         guard let config = sessionTypeStore.config(for: selectedTypeId) else { return }
 
+        // Switching ends the outgoing session as surely as End does, so it
+        // gets the same prompt — otherwise sessions you switch away from
+        // could never be reflected on.
         if let session = activeSession {
-            recordSession(session: session, elapsed: session.elapsed)
+            let entry = recordSession(session: session, elapsed: session.elapsed)
             _ = sitStandManager.stop()
             timerEngine.stop()
+            if let entry { promptForReflection(entry) }
         }
         stopOvertime()
 
@@ -349,10 +402,11 @@ final class AppState {
         }
     }
 
-    /// "End" — record the session and drop back to idle.
+    /// "End" — record the session, ask how it went, and drop back to idle.
     func endSession() {
-        if let session = activeSession {
-            recordSession(session: session, elapsed: session.elapsed)
+        if let session = activeSession,
+           let entry = recordSession(session: session, elapsed: session.elapsed) {
+            promptForReflection(entry)
         }
         cleanupSession()
         syncService.push()
@@ -660,18 +714,67 @@ final class AppState {
         overtimeTimer = nil
     }
 
-    private func recordSession(session: Session, elapsed: TimeInterval) {
+    /// Logs the session and returns its entry, or nil when it was too short
+    /// to keep — which is also the signal not to ask how it went.
+    @discardableResult
+    private func recordSession(session: Session, elapsed: TimeInterval) -> SessionEntry? {
         // Drop trivially short sessions so they don't clutter the day's log.
-        guard elapsed > 120 else { return }
+        guard elapsed > 120 else { return nil }
         switch session.mode {
         case .focus:
             // The sit/stand timer is shared across focus-mode sessions, so
             // record only the standing accrued during this session.
             let standingTime = sitStandManager.consumeStandingForRecord()
-            statsStore.recordFocusSession(durationSeconds: elapsed, standingSeconds: standingTime, typeId: session.typeId, startDate: session.startDate)
+            return statsStore.recordFocusSession(durationSeconds: elapsed, standingSeconds: standingTime, typeId: session.typeId, startDate: session.startDate)
         case .break:
-            statsStore.recordBreakSession(durationSeconds: elapsed, typeId: session.typeId, startDate: session.startDate)
+            return statsStore.recordBreakSession(durationSeconds: elapsed, typeId: session.typeId, startDate: session.startDate)
         }
+    }
+
+    // MARK: - Post-session reflection
+
+    /// Puts the reflection prompt up for a session that just finished.
+    private func promptForReflection(_ entry: SessionEntry) {
+        pendingReflection = PendingReflection(
+            entryId: entry.id,
+            typeId: entry.category,
+            startDate: entry.startDate,
+            endDate: entry.endDate,
+            initialReflection: nil,
+            source: .completedSession
+        )
+        bringWindowToFront?()
+    }
+
+    /// Reopens the reflection form from a Day or Summary list row. Sessions
+    /// without a reflection open an empty form, so an earlier Skip can be
+    /// filled in later too.
+    func editReflection(for entry: SessionEntry) {
+        pendingReflection = PendingReflection(
+            entryId: entry.id,
+            typeId: entry.category,
+            startDate: entry.startDate,
+            endDate: entry.endDate,
+            initialReflection: entry.reflection,
+            source: .summaryEdit
+        )
+        bringWindowToFront?()
+    }
+
+    /// Save on the prompt. An untouched just-completed form saves nothing, so
+    /// it reads the same as Skip. In edit mode, an empty reflection acts as a
+    /// dated clearing marker so another device cannot resurrect old answers.
+    func saveReflection(_ reflection: SessionReflection) {
+        guard let pending = pendingReflection else { return }
+        if !reflection.isEmpty || pending.isEditingSummary {
+            statsStore.setReflection(reflection, forEntry: pending.entryId)
+            syncService.push()
+        }
+        pendingReflection = nil
+    }
+
+    func dismissReflection() {
+        pendingReflection = nil
     }
 
     private func cleanupSession() {

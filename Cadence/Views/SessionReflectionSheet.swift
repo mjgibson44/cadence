@@ -1,0 +1,267 @@
+import SwiftUI
+
+/// The full-screen prompt that follows a finished session: what it was and
+/// how long it ran, an overall mood, any number of feelings, and room for a
+/// note. Skip leaves the session logged with nothing attached.
+struct SessionReflectionSheet: View {
+    let state: AppState
+    let pending: PendingReflection
+
+    @State private var mood: SessionMood?
+    @State private var feelings: Set<String> = []
+    @State private var health: Set<String> = []
+    @State private var notes = ""
+
+    init(state: AppState, pending: PendingReflection) {
+        self.state = state
+        self.pending = pending
+        _mood = State(initialValue: pending.initialReflection?.mood)
+        _feelings = State(initialValue: Set(pending.initialReflection?.feelings ?? []))
+        _health = State(initialValue: Set(pending.initialReflection?.health ?? []))
+        _notes = State(initialValue: pending.initialReflection?.notes ?? "")
+    }
+
+    private var config: SessionTypeConfig? {
+        state.sessionTypeStore.displayConfig(for: pending.typeId)
+    }
+
+    private var tint: Color { config?.color ?? Theme.accent }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+                .padding(.horizontal, 24)
+                .padding(.top, 20)
+                .padding(.bottom, 20)
+
+            Rectangle().fill(Theme.divider).frame(height: 1)
+
+            // Centered like the mockup on a roomy window, scrollable when the
+            // questions and the keyboard together outgrow the screen.
+            GeometryReader { geo in
+                ScrollView {
+                    SessionReflectionForm(
+                        tint: tint,
+                        mood: $mood,
+                        feelings: $feelings,
+                        health: $health,
+                        notes: $notes
+                    )
+                    .frame(minHeight: geo.size.height)
+                }
+            }
+        }
+        .background(Theme.background)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            SheetFooter(
+                primaryLabel: "Save",
+                cancelLabel: pending.isEditingSummary ? "Cancel" : "Skip",
+                tint: tint,
+                onCancel: { state.dismissReflection() },
+                onPrimary: {
+                    state.saveReflection(SessionReflection(
+                        mood: mood,
+                        feelings: SessionReflection.feelingOptions.filter { feelings.contains($0) },
+                        health: SessionReflection.healthOptions.filter { health.contains($0) },
+                        notes: notes
+                    ))
+                }
+            )
+        }
+    }
+
+    // MARK: - Header
+
+    private var header: some View {
+        // On a narrow window the type chip and the time range don't share a
+        // line comfortably; the range drops below rather than truncating.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                typeChip
+                Spacer(minLength: 8)
+                timeRange
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                typeChip
+                timeRange
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var typeChip: some View {
+        HStack(spacing: 9) {
+            TypeIcon(symbol: config?.icon ?? "clock", size: 17)
+            Text(config?.name ?? pending.typeId.capitalized)
+                .font(.system(size: 18, weight: .semibold))
+            Text(TimeFormatting.shortDuration(pending.durationSeconds))
+                .font(.system(size: 18))
+        }
+        .foregroundStyle(Theme.onFill)
+        .lineLimit(1)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(tint)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+    }
+
+    private var timeRange: some View {
+        Text(Self.rangeLabel(from: pending.startDate, to: pending.endDate))
+            .font(.system(size: 18))
+            .foregroundStyle(Theme.textSecondary)
+            .lineLimit(1)
+    }
+
+    /// "9:00-9:15am" — the am/pm is stated once when both ends share it, and
+    /// on both when the session crossed noon or midnight.
+    static func rangeLabel(from start: Date, to end: Date) -> String {
+        let calendar = Calendar.current
+        func minutes(_ date: Date) -> Int {
+            let parts = calendar.dateComponents([.hour, .minute], from: date)
+            return (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+        }
+        let startMinutes = minutes(start)
+        let endMinutes = minutes(end)
+        let endLabel = TimeFormatting.clockLabel(minutesFromMidnight: endMinutes)
+        let sameHalf = (startMinutes < 12 * 60) == (endMinutes < 12 * 60)
+            && calendar.isDate(start, inSameDayAs: end)
+        let startLabel = TimeFormatting.clockLabel(minutesFromMidnight: startMinutes)
+        if sameHalf {
+            return "\(startLabel.dropLast(2))-\(endLabel)"
+        }
+        return "\(startLabel)-\(endLabel)"
+    }
+}
+
+/// The prompt's questions — extracted from the sheet so snapshots can render
+/// it directly; ScrollView contents don't draw under ImageRenderer.
+struct SessionReflectionForm: View {
+    let tint: Color
+    @Binding var mood: SessionMood?
+    @Binding var feelings: Set<String>
+    @Binding var health: Set<String>
+    @Binding var notes: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 28) {
+            Spacer(minLength: 0)
+            moodQuestion
+            feelingsQuestion
+            healthQuestion
+            notesQuestion
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 24)
+        .padding(.vertical, 24)
+    }
+
+    private var moodQuestion: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            questionLabel("How are you feeling?")
+            FlowLayout(spacing: 10) {
+                ForEach(SessionMood.allCases) { option in
+                    // One mood at a time, and tapping the chosen one clears
+                    // it — there's no "no answer" chip to go back to.
+                    chip(isOn: mood == option) {
+                        mood = mood == option ? nil : option
+                    } content: {
+                        HStack(spacing: 8) {
+                            MoodFace(mood: option, size: 17)
+                            Text(option.label)
+                                .font(.system(size: 16, weight: .semibold))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var feelingsQuestion: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            questionLabel("What are you feeling?")
+            FlowLayout(spacing: 10) {
+                ForEach(SessionReflection.feelingOptions, id: \.self) { feeling in
+                    chip(isOn: feelings.contains(feeling)) {
+                        if feelings.contains(feeling) {
+                            feelings.remove(feeling)
+                        } else {
+                            feelings.insert(feeling)
+                        }
+                    } content: {
+                        Text(feeling)
+                            .font(.system(size: 16, weight: .semibold))
+                    }
+                }
+            }
+        }
+    }
+
+    private var notesQuestion: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            questionLabel("Add some thoughts")
+            ZStack(alignment: .topLeading) {
+                TextEditor(text: $notes)
+                    .font(.system(size: 16))
+                    .foregroundStyle(Theme.textPrimary)
+                    .scrollContentBackground(.hidden)
+                    .frame(height: 110)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                if notes.isEmpty {
+                    Text("Enter thoughts here")
+                        .font(.system(size: 16))
+                        .foregroundStyle(Theme.textSecondary)
+                        .padding(.horizontal, 13)
+                        .padding(.vertical, 14)
+                        // The real field is underneath and must stay hittable.
+                        .allowsHitTesting(false)
+                }
+            }
+            .background(Theme.chip.opacity(0.7))
+            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+        }
+    }
+
+    private var healthQuestion: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            questionLabel("Health")
+            FlowLayout(spacing: 10) {
+                ForEach(SessionReflection.healthOptions, id: \.self) { symptom in
+                    chip(isOn: health.contains(symptom)) {
+                        if health.contains(symptom) {
+                            health.remove(symptom)
+                        } else {
+                            health.insert(symptom)
+                        }
+                    } content: {
+                        Text(symptom)
+                            .font(.system(size: 16, weight: .semibold))
+                    }
+                }
+            }
+        }
+    }
+
+    private func questionLabel(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 17))
+            .foregroundStyle(Theme.textSecondary)
+    }
+
+    private func chip<Content: View>(
+        isOn: Bool,
+        action: @escaping () -> Void,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        Button(action: action) {
+            content()
+                .foregroundStyle(isOn ? Theme.onFill : Theme.textPrimary)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(isOn ? tint : Theme.chip)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+        }
+        .buttonStyle(.plain)
+    }
+}

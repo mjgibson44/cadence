@@ -37,6 +37,18 @@ struct RootView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        .overlay {
+            // Above Settings deliberately: a session can end while Settings is
+            // open, and the prompt is the thing that needs answering.
+            if let pending = state.pendingReflection {
+                SessionReflectionSheet(state: state, pending: pending)
+                    // A fresh identity per session, so the chips and note from
+                    // the last one don't carry over into the next.
+                    .id(pending.entryId)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: state.pendingReflection?.entryId)
         .background(Theme.background)
         // Belt and braces: a child that insists on being too wide should be
         // clipped, not allowed to drag the whole layout off both edges.
