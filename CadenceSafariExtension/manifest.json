@@ -1,0 +1,25 @@
+{
+  "manifest_version": 3,
+  "name": "Cadence Blocker",
+  "version": "1.0.0",
+  "description": "Blocks websites while a Cadence focus session is active.",
+  "background": {
+    "service_worker": "background.js",
+    "persistent": false
+  },
+  "permissions": [
+    "declarativeNetRequest",
+    "alarms",
+    "nativeMessaging"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "<all_urls>"
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["blocked.html"],
+      "matches": ["<all_urls>"]
+    }
+  ]
+}

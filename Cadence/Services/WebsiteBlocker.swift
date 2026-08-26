@@ -2,14 +2,17 @@ import Foundation
 import Network
 import Observation
 
-/// Owns the user's website blocklist and enforces it in two ways:
+/// Owns the user's website blocklist and publishes the session state that
+/// enforces it.
 ///
-/// - **Chrome**: exposes the current session state over a tiny HTTP endpoint on
-///   127.0.0.1 that the bundled extension polls and turns into local block rules.
-/// - **Safari**: drives Safari over Apple Events via ``SafariBlocker``, since
-///   Safari has no unpacked-extension flow to install into.
+/// Both browsers are handled the same way now: a tiny HTTP endpoint on
+/// 127.0.0.1 reports whether a session is running and what's on the list, and
+/// an extension in each browser turns that into local block rules. Chrome's
+/// loads unpacked from `chrome-extension/`; Safari's ships as an app
+/// extension inside the app bundle and is enabled in Safari's own settings.
 ///
-/// Either way: no /etc/hosts edits, no admin prompts.
+/// Either way: no /etc/hosts edits, no admin prompts, and nothing driving
+/// another app over Apple Events.
 @Observable
 final class WebsiteBlocker {
     /// Port the local control server binds to. Hard-coded so the Chrome
@@ -28,15 +31,16 @@ final class WebsiteBlocker {
     /// Session typeIds that should trigger blocking when active.
     /// Defaults to Focus + meetings on a fresh install.
     private(set) var blockingTypeIds: Set<String> = []
-    /// Whether macOS lets Cadence control Safari. Surfaced in Settings.
-    private(set) var safariAccess: SafariAutomationStatus = .unknown
+    /// Whether Safari has Cadence's extension switched on. Surfaced in
+    /// Settings, because a disabled extension means Safari blocks nothing and
+    /// the app has no way to tell from the blocklist alone.
+    private(set) var safariExtension: SafariExtensionStatus = .unknown
 
     private static let defaultsKey = "cadence.blockedSites"
     private static let disabledSitesKey = "cadence.disabledSites"
     private static let blockingTypesKey = "cadence.blockingTypeIds"
     private static let meetingFocusBlockingMigrationKey = "cadence.blockingMeetingFocusMigrated"
     private let server: LocalControlServer
-    private let safari = SafariBlocker(redirectBase: WebsiteBlocker.blockedPageURL)
 
     /// The sites actually enforced: the list minus any toggled off.
     var activeSites: [String] {
@@ -75,7 +79,6 @@ final class WebsiteBlocker {
     }
 
     deinit {
-        safari.stop()
         server.stop()
     }
 
@@ -124,11 +127,9 @@ final class WebsiteBlocker {
     private func persist() {
         UserDefaults.standard.set(blockedSites, forKey: Self.defaultsKey)
         UserDefaults.standard.set(Array(disabledSites), forKey: Self.disabledSitesKey)
-        // Editing the list mid-session should take effect right away. Chrome
-        // picks it up on its next poll; Safari needs a fresh script.
-        if isSessionActive {
-            safari.start(domains: activeSites)
-        }
+        // Editing the list mid-session takes effect on each extension's next
+        // poll of the control endpoint; both read `activeSites` from there,
+        // so there is nothing to push.
     }
 
     static func normalize(_ raw: String) -> String? {
@@ -142,65 +143,34 @@ final class WebsiteBlocker {
 
     // MARK: - Session lifecycle
 
-    /// Mark blocking as active. The next Chrome extension poll picks it up;
-    /// Safari starts getting swept immediately.
+    /// Mark blocking as active. Both extensions pick it up on their next
+    /// poll of the control endpoint.
     func activate() {
         isSessionActive = true
-        safari.start(domains: activeSites)
-        // Ask now, at the one moment the answer matters. Nothing used to
-        // trigger the macOS Automation prompt at all, so whether Safari
-        // blocking worked came down to whether a grant happened to exist for
-        // this build of the app — and when it didn't, the sweep failed
-        // silently for the whole session.
-        ensureSafariAccess()
+        // Check at the one moment the answer matters. A Safari extension the
+        // user never switched on blocks nothing, and the blocklist in
+        // Settings looks identical either way.
+        refreshSafariExtensionState()
     }
 
-    /// Refreshes the Automation grant, asking macOS for it whenever we don't
-    /// already have it.
-    ///
-    /// Deliberately not gated on `.notDetermined`. macOS reports an
-    /// un-granted Safari as procNotFound rather than "would require consent",
-    /// so gating on the tidy answer meant the prompt was never requested at
-    /// all. Asking is cheap and macOS shows the dialog at most once; if it
-    /// won't, the status still lands in Settings.
-    func ensureSafariAccess() {
-        DispatchQueue.global(qos: .userInitiated).async {
-            var status = SafariBlocker.automationStatus()
-            if status != .granted {
-                status = SafariBlocker.requestAutomationAccess()
-            }
-            DispatchQueue.main.async { self.safariAccess = status }
-        }
-    }
-
-    /// Mark blocking as inactive. The next extension poll clears the rules, and
-    /// Safari tabs parked on the blocked page navigate themselves back.
+    /// Mark blocking as inactive. The next poll clears each browser's rules.
     func deactivate() {
         isSessionActive = false
-        safari.stop()
     }
 
-    // MARK: - Safari permission
+    // MARK: - Safari extension
 
-    /// Refresh ``safariAccess`` without prompting.
-    func refreshSafariAccess() {
-        DispatchQueue.global(qos: .userInitiated).async {
-            let status = SafariBlocker.automationStatus()
-            DispatchQueue.main.async { self.safariAccess = status }
+    /// Refresh ``safariExtension`` from Safari.
+    func refreshSafariExtensionState() {
+        SafariExtensionBridge.refreshState { [weak self] status in
+            self?.safariExtension = status
         }
     }
 
-    /// Show the macOS Automation prompt, or send the user to System Settings if
-    /// they've already declined and the prompt won't reappear.
-    func requestSafariAccess() {
-        if safariAccess == .denied {
-            SafariBlocker.openAutomationSettings()
-            return
-        }
-        DispatchQueue.global(qos: .userInitiated).async {
-            let status = SafariBlocker.requestAutomationAccess()
-            DispatchQueue.main.async { self.safariAccess = status }
-        }
+    /// Open Safari's extension settings so the user can switch it on. macOS
+    /// deliberately offers no way to enable an extension on their behalf.
+    func openSafariExtensionSettings() {
+        SafariExtensionBridge.openSettings()
     }
 
     // MARK: - Server

@@ -1,8 +1,9 @@
 import XCTest
 @testable import Cadence
 
-/// Covers the Safari blocking path: request routing for the blocked page, and
-/// the escaping that keeps a hostile URL from reaching the page or the script.
+/// Covers the control endpoint both browser extensions read: request routing
+/// for the blocked page, and the escaping that keeps a hostile URL from
+/// reaching that page.
 final class SafariBlockingTests: XCTestCase {
 
     // MARK: - Request routing
@@ -77,19 +78,6 @@ final class SafariBlockingTests: XCTestCase {
     func testBlockedPageCannotBreakOutOfTheScriptTag() {
         let html = BlockedPage.html(site: "a.com", returnURL: "https://a.com/\"</script><script>evil()</script>")
         XCTAssertFalse(html.contains("</script><script>evil()"))
-    }
-
-    // MARK: - Generated AppleScript
-
-    func testScriptQuotesEachDomain() {
-        let source = SafariBlocker.source(domains: ["twitter.com", "reddit.com"], redirectBase: "http://127.0.0.1:53117/blocked")
-        XCTAssertTrue(source.contains("set blockedDomains to {\"twitter.com\", \"reddit.com\"}"))
-        XCTAssertTrue(source.contains("set redirectBase to \"http://127.0.0.1:53117/blocked\""))
-    }
-
-    func testScriptEscapesQuotesInDomains() {
-        let source = SafariBlocker.source(domains: ["a\"b.com"], redirectBase: "http://x")
-        XCTAssertTrue(source.contains("{\"a\\\"b.com\"}"))
     }
 
     // MARK: - Blocklist normalization feeding the matcher

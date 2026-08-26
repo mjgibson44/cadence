@@ -28,7 +28,5 @@
     <string>Cadence uses your calendar to show upcoming events and help you plan focus sessions around meetings.</string>
     <key>NSCalendarsUsageDescription</key>
     <string>Cadence uses your calendar to show upcoming events and help you plan focus sessions around meetings.</string>
-    <key>NSAppleEventsUsageDescription</key>
-    <string>Cadence controls Safari to redirect blocked websites during a focus session, and Music to start your playlist.</string>
 </dict>
 </plist>

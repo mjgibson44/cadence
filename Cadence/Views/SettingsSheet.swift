@@ -91,7 +91,7 @@ struct SettingsContent: View {
             sectionDivider
             resetSection
         }
-        .onAppear { state.websiteBlocker.refreshSafariAccess() }
+        .onAppear { state.websiteBlocker.refreshSafariExtensionState() }
         .onDisappear { state.habitStore.pruneEmptyNames() }
         .alert(
             "Delete “\(pendingDeletion?.name ?? "")”?",
@@ -478,7 +478,7 @@ struct SettingsContent: View {
                 isAddingSite = true
             }
 
-            safariAccessNotice
+            safariExtensionNotice
 
             if isAddingSite {
                 HStack {
@@ -511,27 +511,32 @@ struct SettingsContent: View {
         }
     }
 
-    /// Safari blocking runs on an Automation grant macOS can withhold, and a
-    /// withheld one fails silently — the sites stay listed and enforced
-    /// everywhere else. Say so here rather than letting the list imply it.
+    /// Safari does its own blocking, through an extension only the user can
+    /// switch on. Switched off, it blocks nothing while this list carries on
+    /// looking authoritative — so say so here rather than letting the list
+    /// imply a coverage it doesn't have.
     @ViewBuilder
-    private var safariAccessNotice: some View {
-        switch state.websiteBlocker.safariAccess {
-        case .denied, .notDetermined:
+    private var safariExtensionNotice: some View {
+        switch state.websiteBlocker.safariExtension {
+        case .disabled, .notFound:
             HStack(spacing: 10) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.statusWarn)
-                Text("Safari blocking needs permission to control Safari.")
+                Text(state.websiteBlocker.safariExtension == .disabled
+                     ? "Safari isn’t blocking: turn on the Cadence extension in Safari."
+                     : "Safari can’t see the Cadence extension. Keep Cadence in your Applications folder.")
                     .font(.system(size: 15))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
-                ChipButton(label: "Allow", prominent: true) {
-                    state.websiteBlocker.requestSafariAccess()
+                if state.websiteBlocker.safariExtension == .disabled {
+                    ChipButton(label: "Open Safari", prominent: true) {
+                        state.websiteBlocker.openSafariExtensionSettings()
+                    }
                 }
             }
-        case .granted, .safariNotRunning, .unknown:
+        case .enabled, .unknown:
             EmptyView()
         }
     }

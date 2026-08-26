@@ -17,6 +17,10 @@ targets:
     platform: macOS
     sources:
       - path: Cadence
+    dependencies:
+      - target: CadenceSafariExtension
+        embed: true
+        codeSign: true
     settings:
       base:
         INFOPLIST_FILE: Cadence/Info.plist
@@ -38,6 +42,37 @@ targets:
         # "Cadence" entries had piled up in Privacy & Security → Automation
         # while Safari blocking silently did nothing. Release ships without it
         # so one grant survives across rebuilds.
+        Release:
+          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: "NO"
+
+  # Safari has no "load unpacked" flow — a web extension has to ship as a
+  # signed app-extension target inside the app. This replaces the Apple Events
+  # sweep, which needed a sandbox temporary exception, only saw top-level tabs,
+  # and rendered a blocked page before redirecting it.
+  CadenceSafariExtension:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: CadenceSafariExtension
+        excludes:
+          - Info.plist
+          - CadenceSafariExtension.entitlements
+    settings:
+      base:
+        INFOPLIST_FILE: CadenceSafariExtension/Info.plist
+        CODE_SIGN_ENTITLEMENTS: CadenceSafariExtension/CadenceSafariExtension.entitlements
+        DEVELOPMENT_TEAM: YP8F3MJ2Y3
+        CODE_SIGN_STYLE: Automatic
+        PRODUCT_BUNDLE_IDENTIFIER: com.mjgibson44.cadence.SafariExtension
+        PRODUCT_NAME: CadenceSafariExtension
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        GENERATE_INFOPLIST_FILE: false
+        SKIP_INSTALL: "YES"
+        SWIFT_EMIT_LOC_STRINGS: "YES"
+      configs:
+        # Matches the app: a grant keyed to one build is a grant lost on the
+        # next reinstall.
         Release:
           CODE_SIGN_INJECT_BASE_ENTITLEMENTS: "NO"
 
