@@ -242,6 +242,26 @@ final class SessionReflectionTests: XCTestCase {
         )
     }
 
+    /// Ordering follows the time each row shows, which is when it started. A
+    /// note written during a long session belongs after that session began,
+    /// not after it ended.
+    func testANoteSortsByWhenItWasWrittenNotWhenTheSessionEnded() {
+        let start = Date(timeIntervalSince1970: 0)
+        let longSession = SessionEntry(
+            id: UUID(), category: "focus", durationSeconds: 7200,
+            startDate: start, endDate: start.addingTimeInterval(7200)
+        )
+        let note = SessionEntry.note(
+            reflection: SessionReflection(notes: "mid-session thought"),
+            at: start.addingTimeInterval(3600)
+        )
+
+        XCTAssertEqual(
+            SessionSummaryList.chronological([note, longSession]).map(\.id),
+            [longSession.id, note.id]
+        )
+    }
+
     @MainActor
     func testEditingSummaryPrefillsItsReflection() {
         let state = AppState(

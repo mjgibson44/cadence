@@ -68,6 +68,14 @@ final class SnapshotRenderTests: XCTestCase {
             dayStats.sessionLog[2].reflection = SessionReflection(
                 mood: .great, feelings: ["Motivated", "Energized"]
             )
+            // A standalone entry, so the lists show one filed among sessions.
+            dayStats.sessionLog.append(SessionEntry.note(
+                reflection: SessionReflection(
+                    mood: .low, feelings: ["Stuck"],
+                    notes: "Stuck on the sync bug. Writing it down to stop circling it."
+                ),
+                at: todayStart.addingTimeInterval(Double(offset) * 86400 + 10.5 * 3600)
+            ))
             days.append(dayStats)
         }
         stats.seed(days: days)
@@ -170,6 +178,12 @@ final class SnapshotRenderTests: XCTestCase {
             .padding(20),
             name: "7c-session-list"
         )
+        let newEntry = PendingReflection(
+            entryId: UUID(), typeId: "",
+            startDate: end, endDate: end,
+            initialReflection: nil, source: .newEntry, isNote: true
+        )
+        render(SessionReflectionSheet(state: state, pending: newEntry), name: "7d-new-entry")
     }
 
     func testRenderAllModes() {
@@ -177,6 +191,10 @@ final class SnapshotRenderTests: XCTestCase {
 
         state.mode = .day
         render(RootView(state: state), name: "1-day")
+        // iPhone width. The idle row carries two buttons plus its title, and
+        // this is the width where they have to share.
+        render(RootView(state: state), name: "1g-day-phone",
+               canvas: CGSize(width: 393, height: 852))
 
         let originalDayDisplayMode = state.dayDisplayMode
         state.dayDisplayMode = .hybrid

@@ -33,6 +33,9 @@ struct PendingReflection: Identifiable {
     enum Source {
         case completedSession
         case summaryEdit
+        /// A standalone entry being written now; no logged entry exists yet,
+        /// so saving creates one rather than attaching to it.
+        case newEntry
     }
 
     let entryId: UUID
@@ -41,6 +44,20 @@ struct PendingReflection: Identifiable {
     let endDate: Date
     let initialReflection: SessionReflection?
     let source: Source
+    /// True when there is no session behind this, either because it's being
+    /// written now or because it was written that way earlier.
+    let isNote: Bool
+
+    init(entryId: UUID, typeId: String, startDate: Date, endDate: Date,
+         initialReflection: SessionReflection?, source: Source, isNote: Bool = false) {
+        self.entryId = entryId
+        self.typeId = typeId
+        self.startDate = startDate
+        self.endDate = endDate
+        self.initialReflection = initialReflection
+        self.source = source
+        self.isNote = isNote
+    }
 
     var id: UUID { entryId }
     var durationSeconds: TimeInterval { endDate.timeIntervalSince(startDate) }
@@ -746,6 +763,23 @@ final class AppState {
         bringWindowToFront?()
     }
 
+    /// Opens an empty form with nothing behind it, for a thought worth
+    /// recording that no session prompted.
+    func beginNewEntry() {
+        let now = Date()
+        activePanel = nil
+        pendingReflection = PendingReflection(
+            entryId: UUID(),
+            typeId: "",
+            startDate: now,
+            endDate: now,
+            initialReflection: nil,
+            source: .newEntry,
+            isNote: true
+        )
+        bringWindowToFront?()
+    }
+
     /// Reopens the reflection form from a Day or Summary list row. Sessions
     /// without a reflection open an empty form, so an earlier Skip can be
     /// filled in later too.
@@ -756,7 +790,8 @@ final class AppState {
             startDate: entry.startDate,
             endDate: entry.endDate,
             initialReflection: entry.reflection,
-            source: .summaryEdit
+            source: .summaryEdit,
+            isNote: entry.isNote
         )
         bringWindowToFront?()
     }
@@ -766,9 +801,18 @@ final class AppState {
     /// dated clearing marker so another device cannot resurrect old answers.
     func saveReflection(_ reflection: SessionReflection) {
         guard let pending = pendingReflection else { return }
-        if !reflection.isEmpty || pending.isEditingSummary {
-            statsStore.setReflection(reflection, forEntry: pending.entryId)
+        switch pending.source {
+        case .newEntry:
+            // Nothing was written, so there is nothing to file — an empty
+            // standalone entry would be a timestamp and no content.
+            guard !reflection.isEmpty else { break }
+            statsStore.recordNote(reflection, at: pending.startDate)
             syncService.push()
+        case .completedSession, .summaryEdit:
+            if !reflection.isEmpty || pending.isEditingSummary {
+                statsStore.setReflection(reflection, forEntry: pending.entryId)
+                syncService.push()
+            }
         }
         pendingReflection = nil
     }

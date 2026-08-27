@@ -9,14 +9,11 @@
     <key>com.apple.security.network.client</key>
     <true/>
     <!-- WebsiteBlocker's LocalControlServer binds 127.0.0.1:53117 for the
-         Chrome extension to poll. -->
+         Chrome and Safari extensions to poll. -->
     <key>com.apple.security.network.server</key>
     <true/>
     <!-- CalendarService reads events via EventKit. -->
     <key>com.apple.security.personal-information.calendars</key>
-    <true/>
-    <!-- SafariBlocker drives Safari (and Music) over Apple Events. -->
-    <key>com.apple.security.automation.apple-events</key>
     <true/>
     <!-- Key-value storage: unique via the team prefix, no container needed. -->
     <key>com.apple.developer.ubiquity-kvstore-identifier</key>

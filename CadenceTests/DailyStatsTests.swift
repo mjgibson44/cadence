@@ -72,6 +72,107 @@ final class DailyStatsTests: XCTestCase {
         XCTAssertEqual(stats.minutes(for: "needs"), 5) // relax
     }
 
+    /// The Music.app playlist feature is gone, and so are the fields that
+    /// carried it. Stored files still hold them, so decoding has to ignore
+    /// them rather than fail — which is what makes the removal safe without a
+    /// migration.
+    func testDecodesStoredDataStillCarryingRemovedMusicFields() throws {
+        let json = Data("""
+        {"date":"2026-08-01","focusSessionsCompleted":2,"totalFocusSeconds":3600,
+         "totalMusicSeconds":1800,
+         "sessionLog":[{"id":"\(UUID().uuidString)","category":"music",
+                        "durationSeconds":1800,
+                        "startDate":0,"endDate":1800}]}
+        """.utf8)
+        let stats = try JSONDecoder().decode(DailyStats.self, from: json)
+        XCTAssertEqual(stats.focusSessionsCompleted, 2)
+        XCTAssertEqual(stats.sessionLog.count, 1)
+        // And the session logged under the retired "music" type still lands on
+        // Media rather than becoming an unknown type.
+        XCTAssertEqual(stats.minutes(for: "media"), 30)
+    }
+
+    func testSessionTypeConfigDecodesWithoutRemovedMusicFields() throws {
+        let json = Data("""
+        {"id":"focus","name":"Focus","icon":"cursorarrow","colorName":"orange",
+         "mode":"focus","musicEnabled":true,"musicPlaylist":"Deep Work",
+         "sortOrder":0}
+        """.utf8)
+        let config = try JSONDecoder().decode(SessionTypeConfig.self, from: json)
+        XCTAssertEqual(config.id, "focus")
+        XCTAssertEqual(config.name, "Focus")
+    }
+
+    // MARK: - Standalone entries
+
+    /// A note has no duration, so a length-based prune would delete every one
+    /// of them on the next launch.
+    func testNotesSurviveTheShortSessionPrune() {
+        var stats = DailyStats(date: DailyStats.todayKey())
+        stats.recordNote(SessionReflection(mood: .great, notes: "a thought"))
+        stats.recordFocusSession(durationSeconds: 30, standingSeconds: 0,
+                                 typeId: "focus", startDate: Date())
+
+        let pruned = stats.pruneShortSessions(maxSeconds: 120) { _ in .focus }
+
+        XCTAssertTrue(pruned, "the 30s session should still go")
+        XCTAssertEqual(stats.sessionLog.count, 1)
+        XCTAssertTrue(stats.sessionLog[0].isNote)
+    }
+
+    /// It isn't a session, so nothing that counts sessions or time may move.
+    func testNoteDoesNotCountAsASession() {
+        var stats = DailyStats(date: DailyStats.todayKey())
+        stats.recordNote(SessionReflection(notes: "thinking"))
+
+        XCTAssertEqual(stats.totalSessions, 0)
+        XCTAssertEqual(stats.focusSessionsCompleted, 0)
+        XCTAssertEqual(stats.breakSessionsCompleted, 0)
+        XCTAssertEqual(stats.totalFocusSeconds, 0)
+        XCTAssertEqual(stats.minutes(for: "focus"), 0)
+    }
+
+    func testNoteKeepsWhatWasWrittenAndWhen() {
+        var stats = DailyStats(date: DailyStats.todayKey())
+        let at = Date().addingTimeInterval(-600)
+        let entry = stats.recordNote(
+            SessionReflection(mood: .low, feelings: ["Tired"], notes: "flagging"),
+            at: at
+        )
+
+        XCTAssertEqual(entry.startDate, at)
+        XCTAssertEqual(entry.endDate, at, "a note is an instant, not a span")
+        XCTAssertEqual(entry.durationSeconds, 0)
+        XCTAssertEqual(entry.reflection?.notes, "flagging")
+        XCTAssertEqual(entry.reflection?.mood, .low)
+    }
+
+    /// It rides in the session log, so it has to survive the trip a session
+    /// makes — and old entries, which have no isNote key, must still decode.
+    func testNoteRoundTripsAndLegacyEntriesDefaultToSession() throws {
+        var stats = DailyStats(date: DailyStats.todayKey())
+        stats.recordNote(SessionReflection(notes: "keep me"))
+        let decoded = try JSONDecoder().decode(
+            DailyStats.self, from: JSONEncoder().encode(stats)
+        )
+        XCTAssertTrue(decoded.sessionLog[0].isNote)
+        XCTAssertEqual(decoded.sessionLog[0].reflection?.notes, "keep me")
+
+        let legacy = Data(#"{"id":"\#(UUID().uuidString)","category":"focus","durationSeconds":900,"startDate":0,"endDate":900}"#.utf8)
+        XCTAssertFalse(try JSONDecoder().decode(SessionEntry.self, from: legacy).isNote)
+    }
+
+    /// The grid paints spans. A note has none, and no type to paint with.
+    func testNoteDoesNotPaintTheDayGrid() {
+        let day = Calendar.current.startOfDay(for: Date())
+        let note = SessionEntry.note(
+            reflection: SessionReflection(notes: "hi"),
+            at: day.addingTimeInterval(10 * 3600)
+        )
+        let blocks = DayTimeline.blockTypes(for: day, log: [note], activeSession: nil)
+        XCTAssertTrue(blocks.allSatisfy { $0 == nil })
+    }
+
     func testTotalSittingSeconds() {
         var stats = DailyStats.empty()
         stats.recordFocusSession(durationSeconds: 3600, standingSeconds: 600, typeId: "focus", startDate: Date())

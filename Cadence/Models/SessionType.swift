@@ -11,8 +11,3 @@ enum SessionMode: String, Codable, CaseIterable {
         }
     }
 }
-
-/// Kept as minimal skeleton for decoding old persisted session log entries only.
-enum SessionCategory: String, Codable, CaseIterable {
-    case focus, meeting, music, active, stretch, relax
-}

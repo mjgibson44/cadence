@@ -2,22 +2,22 @@ import Foundation
 import Network
 import Observation
 
-/// Owns the user's website blocklist and enforces it in two ways:
+/// Owns the user's website blocklist and publishes the session state that
+/// enforces it.
 ///
-/// - **Chrome**: exposes the current session state over a tiny HTTP endpoint on
-///   127.0.0.1 that the bundled extension polls and turns into local block rules.
-/// - **Safari**: drives Safari over Apple Events via ``SafariBlocker``, since
-///   Safari has no unpacked-extension flow to install into.
+/// Both browsers are handled the same way now: a tiny HTTP endpoint on
+/// 127.0.0.1 reports whether a session is running and what's on the list, and
+/// an extension in each browser turns that into local block rules. Chrome's
+/// loads unpacked from `chrome-extension/`; Safari's ships as an app
+/// extension inside the app bundle and is enabled in Safari's own settings.
 ///
-/// Either way: no /etc/hosts edits, no admin prompts.
+/// Either way: no /etc/hosts edits, no admin prompts, and nothing driving
+/// another app over Apple Events.
 @Observable
 final class WebsiteBlocker {
-    /// Port the local control server binds to. Hard-coded so the Chrome
-    /// extension can address it without configuration.
+    /// Port the local control server binds to. Hard-coded so both extensions
+    /// can address it without configuration.
     static let port: UInt16 = 53117
-
-    /// Where Safari tabs on a blocked host get sent.
-    static var blockedPageURL: String { "http://127.0.0.1:\(port)/blocked" }
 
     private(set) var blockedSites: [String] = []
     /// Sites on the list the user has toggled off in Settings — kept on the
@@ -28,15 +28,16 @@ final class WebsiteBlocker {
     /// Session typeIds that should trigger blocking when active.
     /// Defaults to Focus + meetings on a fresh install.
     private(set) var blockingTypeIds: Set<String> = []
-    /// Whether macOS lets Cadence control Safari. Surfaced in Settings.
-    private(set) var safariAccess: SafariAutomationStatus = .unknown
+    /// Whether Safari has Cadence's extension switched on. Surfaced in
+    /// Settings, because a disabled extension means Safari blocks nothing and
+    /// the app has no way to tell from the blocklist alone.
+    private(set) var safariExtension: SafariExtensionStatus = .unknown
 
     private static let defaultsKey = "cadence.blockedSites"
     private static let disabledSitesKey = "cadence.disabledSites"
     private static let blockingTypesKey = "cadence.blockingTypeIds"
     private static let meetingFocusBlockingMigrationKey = "cadence.blockingMeetingFocusMigrated"
     private let server: LocalControlServer
-    private let safari = SafariBlocker(redirectBase: WebsiteBlocker.blockedPageURL)
 
     /// The sites actually enforced: the list minus any toggled off.
     var activeSites: [String] {
@@ -75,7 +76,6 @@ final class WebsiteBlocker {
     }
 
     deinit {
-        safari.stop()
         server.stop()
     }
 
@@ -124,11 +124,9 @@ final class WebsiteBlocker {
     private func persist() {
         UserDefaults.standard.set(blockedSites, forKey: Self.defaultsKey)
         UserDefaults.standard.set(Array(disabledSites), forKey: Self.disabledSitesKey)
-        // Editing the list mid-session should take effect right away. Chrome
-        // picks it up on its next poll; Safari needs a fresh script.
-        if isSessionActive {
-            safari.start(domains: activeSites)
-        }
+        // Editing the list mid-session takes effect on each extension's next
+        // poll of the control endpoint; both read `activeSites` from there,
+        // so there is nothing to push.
     }
 
     static func normalize(_ raw: String) -> String? {
@@ -142,41 +140,34 @@ final class WebsiteBlocker {
 
     // MARK: - Session lifecycle
 
-    /// Mark blocking as active. The next Chrome extension poll picks it up;
-    /// Safari starts getting swept immediately.
+    /// Mark blocking as active. Both extensions pick it up on their next
+    /// poll of the control endpoint.
     func activate() {
         isSessionActive = true
-        safari.start(domains: activeSites)
+        // Check at the one moment the answer matters. A Safari extension the
+        // user never switched on blocks nothing, and the blocklist in
+        // Settings looks identical either way.
+        refreshSafariExtensionState()
     }
 
-    /// Mark blocking as inactive. The next extension poll clears the rules, and
-    /// Safari tabs parked on the blocked page navigate themselves back.
+    /// Mark blocking as inactive. The next poll clears each browser's rules.
     func deactivate() {
         isSessionActive = false
-        safari.stop()
     }
 
-    // MARK: - Safari permission
+    // MARK: - Safari extension
 
-    /// Refresh ``safariAccess`` without prompting.
-    func refreshSafariAccess() {
-        DispatchQueue.global(qos: .userInitiated).async {
-            let status = SafariBlocker.automationStatus()
-            DispatchQueue.main.async { self.safariAccess = status }
+    /// Refresh ``safariExtension`` from Safari.
+    func refreshSafariExtensionState() {
+        SafariExtensionBridge.refreshState { [weak self] status in
+            self?.safariExtension = status
         }
     }
 
-    /// Show the macOS Automation prompt, or send the user to System Settings if
-    /// they've already declined and the prompt won't reappear.
-    func requestSafariAccess() {
-        if safariAccess == .denied {
-            SafariBlocker.openAutomationSettings()
-            return
-        }
-        DispatchQueue.global(qos: .userInitiated).async {
-            let status = SafariBlocker.requestAutomationAccess()
-            DispatchQueue.main.async { self.safariAccess = status }
-        }
+    /// Open Safari's extension settings so the user can switch it on. macOS
+    /// deliberately offers no way to enable an extension on their behalf.
+    func openSafariExtensionSettings() {
+        SafariExtensionBridge.openSettings()
     }
 
     // MARK: - Server
@@ -196,9 +187,8 @@ struct ControlState: Codable, Sendable {
     let sites: [String]
 }
 
-/// Minimal HTTP server with two routes: `/state` returns a JSON snapshot for
-/// the Chrome extension, `/blocked` serves the block screen that Safari tabs
-/// get redirected to. Anything else falls through to `/state`.
+/// Minimal HTTP server with a single reply: a JSON snapshot of the session
+/// for whichever extension asked. Every path gets it.
 final class LocalControlServer: @unchecked Sendable {
     private let port: UInt16
     private var listener: NWListener?
@@ -235,24 +225,17 @@ final class LocalControlServer: @unchecked Sendable {
         listener = nil
     }
 
+    /// One route. Both extensions ask the same question — is a session
+    /// running, and what's on the list — and render their own block page from
+    /// the answer, so anything that isn't the state endpoint still gets it.
     private func handle(_ connection: NWConnection) {
         connection.start(queue: queue)
         // Read up to 8KB — enough for any request line these two clients send.
         connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { [weak self] data, _, _, _ in
             guard let self else { connection.cancel(); return }
-            let target = Self.requestTarget(from: data)
-            let response: Data
-            if target.path == "/blocked" {
-                let page = BlockedPage.html(
-                    site: Self.queryValue("site", in: target.query),
-                    returnURL: Self.returnURL(in: target.query)
-                )
-                response = Self.httpResponse(body: Data(page.utf8), contentType: "text/html; charset=utf-8")
-            } else {
-                let body = (try? JSONEncoder().encode(self.stateProvider()))
-                    ?? Data("{\"active\":false,\"sites\":[]}".utf8)
-                response = Self.httpResponse(body: body, contentType: "application/json")
-            }
+            let body = (try? JSONEncoder().encode(self.stateProvider()))
+                ?? Data("{\"active\":false,\"sites\":[]}".utf8)
+            let response = Self.httpResponse(body: body, contentType: "application/json")
             connection.send(content: response, completion: .contentProcessed { _ in
                 connection.cancel()
             })
@@ -275,43 +258,4 @@ final class LocalControlServer: @unchecked Sendable {
         return response
     }
 
-    /// Pulls the path and query out of the request line ("GET /blocked?x=1 HTTP/1.1").
-    static func requestTarget(from data: Data?) -> (path: String, query: String) {
-        guard let data, let text = String(data: data, encoding: .utf8),
-              let line = text.split(separator: "\r\n", maxSplits: 1, omittingEmptySubsequences: false).first
-        else { return ("/state", "") }
-        let fields = line.split(separator: " ")
-        guard fields.count >= 2 else { return ("/state", "") }
-        let target = String(fields[1])
-        guard let mark = target.firstIndex(of: "?") else { return (target, "") }
-        return (String(target[..<mark]), String(target[target.index(after: mark)...]))
-    }
-
-    static func queryValue(_ name: String, in query: String) -> String? {
-        for pair in query.split(separator: "&") {
-            guard let equals = pair.firstIndex(of: "=") else { continue }
-            guard pair[..<equals] == name else { continue }
-            return percentDecoded(String(pair[pair.index(after: equals)...]))
-        }
-        return nil
-    }
-
-    /// `url` is deliberately the last parameter and is *not* percent-encoded —
-    /// AppleScript has no encoder worth the trouble — so take the rest of the
-    /// query string verbatim rather than splitting it on the original URL's own
-    /// `&` separators.
-    static func returnURL(in query: String) -> String? {
-        guard let range = query.range(of: "url=") else { return nil }
-        let isParameterStart = range.lowerBound == query.startIndex
-            || query[query.index(before: range.lowerBound)] == "&"
-        guard isParameterStart else { return nil }
-        let value = String(query[range.upperBound...])
-        return value.isEmpty ? nil : percentDecoded(value)
-    }
-
-    /// Deliberately no `+`-as-space handling: neither parameter is form-encoded,
-    /// and a `+` in a returning URL is a literal one.
-    private static func percentDecoded(_ value: String) -> String {
-        value.removingPercentEncoding ?? value
-    }
 }

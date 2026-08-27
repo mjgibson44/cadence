@@ -16,7 +16,6 @@ final class StatsStore {
             merged.totalFocusSeconds += day.totalFocusSeconds
             merged.totalBreakSeconds += day.totalBreakSeconds
             merged.totalMeetingSeconds += day.totalMeetingSeconds
-            merged.totalMusicSeconds += day.totalMusicSeconds
             merged.totalStandingSeconds += day.totalStandingSeconds
             merged.activeBreakSeconds += day.activeBreakSeconds
             merged.stretchBreakSeconds += day.stretchBreakSeconds
@@ -63,6 +62,16 @@ final class StatsStore {
     func recordBreakSession(durationSeconds: TimeInterval, typeId: String, startDate: Date) -> SessionEntry {
         ensureToday()
         let entry = today.recordBreakSession(durationSeconds: durationSeconds, typeId: typeId, startDate: startDate)
+        save()
+        return entry
+    }
+
+    /// Files a standalone entry — a thought with no session behind it —
+    /// against today.
+    @discardableResult
+    func recordNote(_ reflection: SessionReflection, at date: Date = Date()) -> SessionEntry {
+        ensureToday()
+        let entry = today.recordNote(reflection, at: date)
         save()
         return entry
     }
@@ -244,6 +253,15 @@ final class StatsStore {
             day.sessionLog = entries.sorted { $0.startDate < $1.startDate }
             days.append(day)
         }
+        let before = allDays
         seed(days: days.sorted { $0.date < $1.date })
+        // What arrived has to reach disk, as the habit and sleep merges do.
+        // Held only in memory, the other device's sessions — and the
+        // reflections written on them — lasted until the app was next killed,
+        // and iOS kills a backgrounded app routinely. Every launch then
+        // started from this device's own file and depended on a fresh fetch
+        // landing before anything was read.
+        guard allDays != before else { return }
+        save()
     }
 }

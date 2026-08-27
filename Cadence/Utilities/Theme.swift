@@ -44,6 +44,10 @@ enum Theme {
     // Text
     static let textPrimary = Color.white
     static let textSecondary = Color(hex: 0x8C8C8C)
+    /// A step quieter again. For labels that ride alongside a brighter one and
+    /// shouldn't compete with it — the mood and feeling words next to a
+    /// session's type name.
+    static let textTertiary = Color(hex: 0x6A6A6A)
     /// Text/icons drawn on top of a filled accent or type color.
     static let onFill = Color.black.opacity(0.85)
 

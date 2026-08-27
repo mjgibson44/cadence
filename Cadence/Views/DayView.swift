@@ -395,12 +395,15 @@ private struct DayBottomBar: View {
     }
 
     private var idleRow: some View {
-        HStack {
+        HStack(spacing: 8) {
             Text("No Session Active")
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(Theme.textPrimary)
                 .scalableTitle()
             Spacer(minLength: 8)
+            ChipButton(label: "Add Entry") {
+                state.beginNewEntry()
+            }
             ChipButton(label: "Start Session") {
                 state.activePanel = .newSession
             }
