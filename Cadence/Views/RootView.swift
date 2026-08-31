@@ -4,46 +4,50 @@ struct RootView: View {
     @Bindable var state: AppState
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            VStack(spacing: 0) {
-                header
-                    .padding(.horizontal, 20)
-                    .padding(.top, 18)
-                    .padding(.bottom, 20)
+        VStack(spacing: 0) {
+            header
+                .padding(.horizontal, 20)
+                .padding(.top, 18)
+                .padding(.bottom, 20)
 
-                // One header rule for every mode, so the pages stay consistent.
-                Rectangle().fill(Theme.divider).frame(height: 1)
+            // One header rule for every mode, so the pages stay consistent.
+            Rectangle().fill(Theme.divider).frame(height: 1)
 
-                switch state.mode {
-                case .day: DayView(state: state)
-                case .summary: WeekView(state: state)
-                case .habit: HabitView(state: state)
-                case .sleep: SleepView(state: state)
-                }
+            switch state.mode {
+            case .day: DayView(state: state)
+            case .habit: HabitView(state: state)
             }
 
-            // Bottom entry panels slide over the mode's bottom bar.
+            // The running session rides under every page; when idle, only the
+            // Day page keeps the bar, with the recommendation.
+            ActiveSessionBar(state: state, showsIdleRow: state.mode == .day)
+        }
+        .overlay {
+            // Every panel opens full screen over the page.
             switch state.activePanel {
             case .newSession:
                 NewSessionSheet(state: state)
-                    .transition(.move(edge: .bottom))
-            case .settings, .none:
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            case .habitEntry:
+                HabitEntrySheet(state: state)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            case .sleepEntry:
+                SleepEntrySheet(state: state)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            case .settings:
+                SettingsSheet(state: state)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            case .none:
                 EmptyView()
             }
         }
         .overlay {
-            if state.activePanel == .settings {
-                SettingsSheet(state: state)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
-        }
-        .overlay {
-            // Above Settings deliberately: a session can end while Settings is
+            // Above the panels deliberately: a session can end while one is
             // open, and the prompt is the thing that needs answering.
             if let pending = state.pendingReflection {
                 SessionReflectionSheet(state: state, pending: pending)
-                    // A fresh identity per session, so the chips and note from
-                    // the last one don't carry over into the next.
+                    // A fresh identity per session, so the answers and note
+                    // from the last one don't carry over into the next.
                     .id(pending.entryId)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -75,20 +79,13 @@ struct RootView: View {
         switch state.activePanel {
         case .none: 0
         case .newSession: 1
-        case .settings: 2
+        case .habitEntry: 2
+        case .sleepEntry: 3
+        case .settings: 4
         }
     }
 
     private var header: some View {
-        // On a phone the tabs, date and gear don't all fit. Rather than
-        // truncating the date to "A(", drop it and keep the tabs legible.
-        ViewThatFits(in: .horizontal) {
-            headerRow(showDate: true)
-            headerRow(showDate: false)
-        }
-    }
-
-    private func headerRow(showDate: Bool) -> some View {
         HStack(spacing: 18) {
             HStack(spacing: ModeTab.gap) {
                 ForEach(AppMode.allCases) { mode in
@@ -97,42 +94,113 @@ struct RootView: View {
                     }
                 }
             }
-            // The tabs and the gear carry hover padding the rest of the
+            // The tabs and the icons carry hover padding the rest of the
             // header doesn't, so pull their boxes back out to keep the text
-            // and icon aligned with the 20pt page gutter below.
+            // and icons aligned with the 20pt page gutter below.
             .padding(.leading, -ModeTab.horizontalPadding)
 
             Spacer(minLength: 8)
 
-            if showDate {
-                Text(Date().formatted(.dateTime.month(.abbreviated).day()))
-                    .font(.system(size: 15, weight: .medium))
-                    .lineLimit(1)
-                    .fixedSize()
-                    .foregroundStyle(Theme.textSecondary)
-            }
-
             // The two icons keep their own hover boxes touching rather than
             // sitting 18pt apart like the header's other items.
             HStack(spacing: 0) {
-                IconMenuButton(symbol: "plus", size: 17, help: "Add an entry") {
-                    Button {
-                        state.beginNewEntry()
-                    } label: {
-                        Label("Regular Entry", systemImage: "square.and.pencil")
-                    }
-                    Button {
-                        state.beginNewEntry(kind: .food)
-                    } label: {
-                        Label("Food Entry", systemImage: "fork.knife")
-                    }
-                }
+                AddMenuButton(state: state)
                 IconButton(symbol: "gearshape", size: 17) {
                     state.activePanel = .settings
                 }
             }
             .padding(.trailing, -6)
         }
+    }
+}
+
+/// The header's +: a dropdown of the four things worth adding, each colored
+/// the way it appears in the day list.
+private struct AddMenuButton: View {
+    let state: AppState
+    @State private var isOpen = false
+    @State private var isHovered = false
+
+    var body: some View {
+        Button {
+            isOpen.toggle()
+        } label: {
+            TypeIcon(symbol: "plus", size: 17)
+                .foregroundStyle(isHovered || isOpen ? Theme.textPrimary : Theme.textSecondary)
+                .frame(width: 28, height: 28)
+                .background(isHovered || isOpen ? Theme.chip : .clear)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .help("Add an entry")
+        .popover(isPresented: $isOpen, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 2) {
+                row(verb: "Add Entry", name: "Sleep", icon: "moon", color: Theme.nightBright) {
+                    state.openSleepEntry()
+                }
+                row(verb: "Add Entry", name: "Habit", icon: "face.smiling", color: Theme.typePurple) {
+                    state.activePanel = .habitEntry
+                }
+                row(verb: "Start", name: "Session", icon: "cursorarrow", color: Theme.accent) {
+                    state.beginSessionFromMenu()
+                }
+                row(verb: "Add Entry", name: "Mood", icon: "heart", color: Theme.mood) {
+                    state.beginNewEntry()
+                }
+                row(verb: "Add Entry", name: "Food", icon: "drop", color: Theme.food) {
+                    state.beginNewEntry(kind: .food)
+                }
+            }
+            .padding(8)
+            #if os(iOS)
+            .presentationCompactAdaptation(.popover)
+            #endif
+        }
+    }
+
+    private func row(verb: String, name: String, icon: String, color: Color,
+                     action: @escaping () -> Void) -> some View {
+        MenuRow(verb: verb, name: name, icon: icon, color: color) {
+            isOpen = false
+            action()
+        }
+    }
+}
+
+/// One + menu row: the quiet verb in a fixed column, then the entry kind in
+/// its own color, so the four rows read as one aligned table.
+private struct MenuRow: View {
+    let verb: String
+    let name: String
+    let icon: String
+    let color: Color
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Text(verb)
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.textSecondary)
+                    .frame(width: 74, alignment: .leading)
+                HStack(spacing: 8) {
+                    TypeIcon(symbol: icon, size: 15)
+                    Text(name)
+                        .font(.system(size: 15, weight: .semibold))
+                }
+                .foregroundStyle(color)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(isHovered ? Theme.chip : .clear)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
     }
 }
 
@@ -153,9 +221,9 @@ private struct ModeTab: View {
             Text(label)
                 .font(.system(size: 17, weight: .bold))
                 .lineLimit(1)
-                // Not fixedSize: on a phone the four tabs plus the date and
-                // gear are wider than the screen, and refusing to shrink made
-                // the whole layout overflow rather than just the header.
+                // Not fixedSize: on a phone the tabs plus the icons are wider
+                // than the screen, and refusing to shrink made the whole
+                // layout overflow rather than just the header.
                 .minimumScaleFactor(0.7)
                 .foregroundStyle(isSelected || isHovered ? Theme.textPrimary : Theme.textSecondary)
                 .overlay(alignment: .bottom) {

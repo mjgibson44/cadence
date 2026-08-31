@@ -67,8 +67,6 @@ struct HabitGridRow<Label: View, Cell: View>: View {
 struct HabitView: View {
     @Bindable var state: AppState
     @State private var hoveredHabitId: String?
-    /// Non-nil while the entry list is expanded, holding the date it edits.
-    @State private var entryDate: Date?
     /// How far the habit columns are panned when they don't all fit.
     @State private var columnOffset: CGFloat = 0
     @State private var panStart: CGFloat = 0
@@ -117,29 +115,10 @@ struct HabitView: View {
 
                         if let todayRow {
                             Rectangle().fill(Theme.divider).frame(height: 1)
-                            if entryDate == nil {
-                                HabitDayList(columnOffset: columnOffset, store: state.habitStore, rows: [todayRow], habits: habits,
-                                             cellWidth: cellWidth, hoveredHabitId: hoveredHabitId, pinnedToday: true)
-                                    .padding(.top, 16)
-                                    .padding(.bottom, 14)
-                            } else {
-                                // The entry list ticks today's habits off by
-                                // name; the pinned row would say the same
-                                // thing again in cells directly above it. Only
-                                // the close button stays, in the container's
-                                // top-right corner.
-                                HStack(spacing: 0) {
-                                    Spacer(minLength: 0)
-                                    IconButton(symbol: "xmark", size: 14, box: 24) {
-                                        entryDate = nil
-                                    }
-                                }
-                                // Insets account for the hover box's slack
-                                // around the 14pt glyph.
-                                .padding(.top, 9)
-                                .padding(.trailing, 15)
-                                .padding(.bottom, 4)
-                            }
+                            HabitDayList(columnOffset: columnOffset, store: state.habitStore, rows: [todayRow], habits: habits,
+                                         cellWidth: cellWidth, hoveredHabitId: hoveredHabitId, pinnedToday: true)
+                                .padding(.top, 16)
+                                .padding(.bottom, 14)
                         }
                     }
                     .frame(width: geo.size.width, alignment: .leading)
@@ -204,22 +183,7 @@ struct HabitView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    @ViewBuilder
     private func bottomBar(habits: [Habit]) -> some View {
-        if let entryDate {
-            HabitEntryList(
-                state: state,
-                date: entryDate,
-                onPickDate: { self.entryDate = $0 }
-            )
-            // A long list may take the whole page; the grid above compresses.
-            .layoutPriority(1)
-        } else {
-            statusRow(habits: habits)
-        }
-    }
-
-    private func statusRow(habits: [Habit]) -> some View {
         let done = state.habitStore.completedCount(on: DayRows.key(for: Date()))
         return HStack(spacing: 8) {
             Text("\(done) of \(habits.count)")
@@ -231,102 +195,11 @@ struct HabitView: View {
                 .foregroundStyle(Theme.textSecondary)
                 .scalableTitle()
             Spacer(minLength: 8)
-            ChipButton(label: "Enter Habits") { entryDate = Date() }
+            ChipButton(label: "Enter Habits") { state.activePanel = .habitEntry }
                 .disabled(habits.isEmpty)
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 20)
-    }
-}
-
-/// The habit checklist that expands in place at the bottom of the Habit page:
-/// pick a date, tick habits off. Every tick saves immediately, so there are no
-/// Cancel/Save buttons.
-struct HabitEntryList: View {
-    let state: AppState
-    let date: Date
-    let onPickDate: (Date) -> Void
-
-    @State private var showDatePicker = false
-
-    private var dateKey: String { DayRows.key(for: date) }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
-                Text("Habit Entry")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .scalableTitle()
-                dateChip
-                Spacer(minLength: 8)
-            }
-
-            // Scrolls rather than growing without bound: with a long habit
-            // list this container would otherwise push the grid off-screen.
-            ScrollView {
-                LazyVGrid(
-                    columns: [GridItem(.flexible(), spacing: 28), GridItem(.flexible())],
-                    alignment: .leading,
-                    spacing: 10
-                ) {
-                    ForEach(state.habitStore.enabledHabits) { habit in
-                        habitRow(habit)
-                    }
-                }
-                .padding(.bottom, 4)
-            }
-            // Takes what it needs, up to the room it's given.
-            .frame(maxHeight: .infinity)
-        }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 20)
-    }
-
-    private var dateChip: some View {
-        Button {
-            showDatePicker.toggle()
-        } label: {
-            HStack(spacing: 7) {
-                TypeIcon(symbol: "calendar", size: 13)
-                    .foregroundStyle(Theme.textPrimary)
-                Text(date.formatted(.dateTime.month(.abbreviated).day().year()))
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(Theme.chip)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
-        }
-        .buttonStyle(.plain)
-        .popover(isPresented: $showDatePicker) {
-            DatePicker("", selection: Binding(get: { date }, set: onPickDate),
-                       in: ...Date(), displayedComponents: .date)
-                .datePickerStyle(.graphical)
-                .labelsHidden()
-                .padding(12)
-        }
-    }
-
-    private func habitRow(_ habit: Habit) -> some View {
-        let completed = state.habitStore.isCompleted(habit.id, on: dateKey)
-        return HStack(spacing: 10) {
-            TypeIcon(symbol: habit.icon, size: 14)
-                .foregroundStyle(habit.color)
-            Text(habit.name)
-                .font(.system(size: 15))
-                .foregroundStyle(Theme.textPrimary)
-                .lineLimit(1)
-            Spacer(minLength: 8)
-            Text("\(state.habitStore.streak(for: habit.id, asOf: date))")
-                .font(.system(size: 15))
-                .foregroundStyle(Theme.textSecondary)
-            CheckBox(isOn: Binding(
-                get: { completed },
-                set: { state.habitStore.setCompleted($0, habitId: habit.id, on: dateKey) }
-            ), tint: habit.color)
-        }
     }
 }
 

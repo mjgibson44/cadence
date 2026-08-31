@@ -1,29 +1,20 @@
 import SwiftUI
 
-/// The four top-level views.
+/// The two top-level views. The Day page carries the whole history — one
+/// collapsible card per day — so there is no separate Summary.
 enum AppMode: String, CaseIterable, Identifiable {
-    case day, habit, sleep, summary
+    case day, habit
 
     var id: String { rawValue }
     var label: String { rawValue.capitalized }
 }
 
-/// The bottom panel currently open, if any. Settings is a full overlay.
+/// The full-screen panel currently open, if any.
 enum ActivePanel {
     case newSession
+    case habitEntry
+    case sleepEntry
     case settings
-}
-
-/// What the Day page puts between its header and its bottom bar: the
-/// 24-hour grid, the list of finished sessions and how they felt, or both.
-enum DayDisplayMode: String, CaseIterable, Identifiable {
-    case time, sessions, hybrid
-
-    var id: String { rawValue }
-    var label: String { rawValue.capitalized }
-
-    var showsGrid: Bool { self != .sessions }
-    var showsSessions: Bool { self != .time }
 }
 
 /// A session being reflected on after completion or reopened from a summary.
@@ -89,46 +80,25 @@ final class AppState {
     var mode: AppMode = .day
     var activePanel: ActivePanel?
 
-    // MARK: - Week view options (persisted)
-    var weekShowSleep: Bool = UserDefaults.standard.object(forKey: "cadence.week.showSleep") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(weekShowSleep, forKey: "cadence.week.showSleep") }
-    }
-    var weekShowHabits: Bool = UserDefaults.standard.object(forKey: "cadence.week.showHabits") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(weekShowHabits, forKey: "cadence.week.showHabits") }
-    }
-    /// Sessions column: true = 24h timeline, false = stacked averages bar.
-    var weekTimelineMode: Bool = UserDefaults.standard.object(forKey: "cadence.week.timeline") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(weekTimelineMode, forKey: "cadence.week.timeline") }
-    }
-    /// Whether each Summary day starts with its finished sessions listed.
-    var summaryShowSessions: Bool = UserDefaults.standard.object(forKey: "cadence.summary.showSessions") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(summaryShowSessions, forKey: "cadence.summary.showSessions") }
-    }
-
-    /// Summary days the user has opened or shut against that default. One set
-    /// rather than two: with the setting on it holds the days that were shut,
-    /// with it off the days that were opened — so flipping the setting flips
-    /// every day along with it. Not persisted; which days you had open is a
-    /// property of this sitting with the page, not of the data.
-    private var summaryToggledDays: Set<String> = []
+    /// Days the user has toggled against their default: past days start
+    /// collapsed — the bar, habits and sleep lines carry the headline — while
+    /// today starts open, since it's the day being lived. One toggled set
+    /// rather than two, so the same tap opens one and shuts the other. Not
+    /// persisted; which days you had open is a property of this sitting with
+    /// the page, not of the data.
+    private var toggledSummaryDays: Set<String> = []
 
     func isSummaryDayExpanded(_ dayKey: String) -> Bool {
-        summaryShowSessions != summaryToggledDays.contains(dayKey)
+        let isToday = dayKey == DayRows.key(for: Date())
+        return isToday != toggledSummaryDays.contains(dayKey)
     }
 
     func toggleSummaryDay(_ dayKey: String) {
-        if summaryToggledDays.contains(dayKey) {
-            summaryToggledDays.remove(dayKey)
+        if toggledSummaryDays.contains(dayKey) {
+            toggledSummaryDays.remove(dayKey)
         } else {
-            summaryToggledDays.insert(dayKey)
+            toggledSummaryDays.insert(dayKey)
         }
-    }
-
-    // MARK: - Day page options (persisted)
-    var dayDisplayMode: DayDisplayMode = DayDisplayMode(
-        rawValue: UserDefaults.standard.string(forKey: "cadence.day.display") ?? ""
-    ) ?? .time {
-        didSet { UserDefaults.standard.set(dayDisplayMode.rawValue, forKey: "cadence.day.display") }
     }
 
     // MARK: - Session setup state (New Session panel)
@@ -488,6 +458,27 @@ final class AppState {
         timerEngine.start(until: newEnd)
         persistActiveSession()
         updateMenuBarTitle()
+    }
+
+    /// The morning the Sleep Entry panel opens on — today from the + menu, or
+    /// the tapped day from a Wakeup row.
+    private(set) var sleepEntryDate: Date = Date()
+
+    func openSleepEntry(for date: Date = Date()) {
+        sleepEntryDate = date
+        activePanel = .sleepEntry
+    }
+
+    /// The + menu's "Start Session": records the running session without the
+    /// post-session prompt — the user has already said they're on their way
+    /// somewhere else — and opens the New Session screen.
+    func beginSessionFromMenu() {
+        if let session = activeSession {
+            recordSession(session: session, elapsed: session.elapsed)
+            cleanupSession()
+            syncService.push()
+        }
+        activePanel = .newSession
     }
 
     /// "Switch" — open the New Session panel primed with the remaining time.
@@ -862,14 +853,16 @@ final class AppState {
     /// Save on the prompt. An untouched just-completed form saves nothing, so
     /// it reads the same as Skip. In edit mode, an empty reflection acts as a
     /// dated clearing marker so another device cannot resurrect old answers.
-    func saveReflection(_ reflection: SessionReflection) {
+    /// `date` overrides when a standalone entry is filed — a meal written up
+    /// after the fact still lands at the time it was eaten.
+    func saveReflection(_ reflection: SessionReflection, at date: Date? = nil) {
         guard let pending = pendingReflection else { return }
         switch pending.source {
         case .newEntry:
             // Nothing was written, so there is nothing to file — an empty
             // standalone entry would be a timestamp and no content.
             guard !reflection.isEmpty else { break }
-            statsStore.recordNote(reflection, at: pending.startDate)
+            statsStore.recordNote(reflection, at: date ?? pending.startDate)
             syncService.push()
         case .completedSession, .summaryEdit:
             if !reflection.isEmpty || pending.isEditingSummary {

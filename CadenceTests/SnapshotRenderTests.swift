@@ -183,14 +183,6 @@ final class SnapshotRenderTests: XCTestCase {
             ),
             name: "7b-reflection-form"
         )
-        render(
-            SessionSummaryList(
-                entries: state.statsStore.today.sessionLog,
-                typeStore: state.sessionTypeStore
-            )
-            .padding(20),
-            name: "7c-session-list"
-        )
         let newEntry = PendingReflection(
             entryId: UUID(), typeId: "",
             startDate: end, endDate: end,
@@ -208,6 +200,8 @@ final class SnapshotRenderTests: XCTestCase {
         render(
             FoodEntryForm(
                 tint: Theme.typeGold,
+                showsTime: true,
+                time: .constant(end),
                 meal: .constant("Lunch"),
                 ingredients: .constant(["Chickpeas", "Broccoli", "Rice"]),
                 before: .constant(["Hungry"]),
@@ -224,57 +218,64 @@ final class SnapshotRenderTests: XCTestCase {
 
         state.mode = .day
         render(RootView(state: state), name: "1-day")
-        // iPhone width. The idle row carries two buttons plus its title, and
-        // this is the width where they have to share.
+        // iPhone width — where the columns have to share.
         render(RootView(state: state), name: "1g-day-phone",
                canvas: CGSize(width: 393, height: 852))
-
-        let originalDayDisplayMode = state.dayDisplayMode
-        state.dayDisplayMode = .hybrid
-        render(RootView(state: state), name: "1f-day-hybrid-wide",
-               canvas: CGSize(width: 900, height: 940))
-        state.dayDisplayMode = originalDayDisplayMode
-
-        state.mode = .summary
-        render(RootView(state: state), name: "2-week")
 
         state.mode = .habit
         render(RootView(state: state), name: "3-habit")
 
-        state.mode = .sleep
-        render(RootView(state: state), name: "4-sleep")
-
         state.mode = .day
         state.activePanel = .newSession
         render(RootView(state: state), name: "5-new-session")
-
-        // The panel's chips and footer follow the selected type's color.
-        state.selectedTypeId = "break"
-        render(RootView(state: state), name: "5b-new-session-break")
-        state.selectedTypeId = "focus"
-
+        state.activePanel = .sleepEntry
+        render(RootView(state: state), name: "4-sleep-entry")
+        state.activePanel = .habitEntry
+        render(RootView(state: state), name: "5c-habit-entry")
         state.activePanel = .settings
         render(RootView(state: state), name: "6-settings")
         state.activePanel = nil
 
-        // ScrollView contents don't render under ImageRenderer, so the list
-        // bodies (extracted views) are rendered directly too.
-        let rows = Array(DayRows.rows(from: nil, minimumDays: 25).suffix(24))
-        // Shared row height keeps Week / Habit / Sleep row heights consistent
-        // with the Day grid.
+        // ScrollView contents don't render under ImageRenderer, so the page
+        // and sheet bodies (extracted views) are rendered directly too.
+        let today = Calendar.current.startOfDay(for: Date())
+        func dayCard(pageWidth: CGFloat) -> some View {
+            let key = DayRows.key(for: today)
+            return VStack(alignment: .leading, spacing: 0) {
+                DaySummaryHeader(
+                    date: today,
+                    segments: DaySummary.barSegments(state: state, dayKey: key,
+                                                     stats: state.statsStore.today,
+                                                     isToday: true, now: Date()),
+                    pageWidth: pageWidth
+                )
+                DaySummaryCard(state: state, dayKey: key,
+                               stats: state.statsStore.today, isToday: true, isExpanded: true,
+                               pageWidth: pageWidth)
+            }
+            .padding(.vertical, 20)
+        }
+        render(dayCard(pageWidth: size.width), name: "1f-day-card",
+               canvas: CGSize(width: 480, height: 1300))
+        render(dayCard(pageWidth: 393), name: "1h-day-card-phone",
+               canvas: CGSize(width: 393, height: 1300))
+        // Wide: the grids stretch to fill the space after the fixed columns.
+        render(dayCard(pageWidth: 1000), name: "1i-day-card-wide",
+               canvas: CGSize(width: 1000, height: 1200))
+
+        // The day list: past days collapsed, today open at the bottom.
+        let rows = Array(DayRows.rows(from: nil, minimumDays: 8).suffix(4))
+        render(DayList(state: state, rows: rows, pageWidth: size.width, stickyHeaders: false),
+               name: "2b-day-list", canvas: CGSize(width: 480, height: 1700))
+        // A past day opened onto its entries.
+        if rows.count >= 2 { state.toggleSummaryDay(rows[rows.count - 2].key) }
+        render(DayList(state: state, rows: Array(rows.dropLast().suffix(2)), pageWidth: size.width,
+                       stickyHeaders: false),
+               name: "2c-day-list-past-open", canvas: CGSize(width: 480, height: 1500))
+        if rows.count >= 2 { state.toggleSummaryDay(rows[rows.count - 2].key) }
+
+        let habitRows = Array(DayRows.rows(from: nil, minimumDays: 25).suffix(24))
         let rowHeight = DayGridLayout.matchingCell(pageWidth: size.width)
-        // The setting decides whether days start open. It is persisted, and
-        // the test host *is* the app — so whatever the user had set has to go
-        // back exactly as it was.
-        let showSessions = state.summaryShowSessions
-        defer { state.summaryShowSessions = showSessions }
-        // Days shut: two bar rows apiece.
-        state.summaryShowSessions = false
-        render(WeekList(state: state, rows: rows, barHeight: rowHeight), name: "2b-week-list")
-        // Days open, each with its sessions underneath.
-        state.summaryShowSessions = true
-        render(WeekList(state: state, rows: Array(rows.suffix(3)), barHeight: rowHeight),
-               name: "2c-week-list-sessions")
         let habits = state.habitStore.enabledHabits
         let habitCellWidth = HabitLayout.cellWidth(available: size.width - 40, habitCount: habits.count, maxCell: rowHeight)
         render(
@@ -282,20 +283,16 @@ final class SnapshotRenderTests: XCTestCase {
                 HabitHeaderRow(habits: habits, cellWidth: habitCellWidth)
                 HabitStreakRow(store: state.habitStore, habits: habits, cellWidth: habitCellWidth)
                     .padding(.bottom, 8)
-                HabitDayList(store: state.habitStore, rows: rows, habits: habits, cellWidth: habitCellWidth)
+                HabitDayList(store: state.habitStore, rows: habitRows, habits: habits, cellWidth: habitCellWidth)
             },
             name: "3b-habit-list"
         )
-        let sleepMetrics = SleepLayout.metrics(available: size.width - 40)
-        render(
-            VStack(spacing: 12) {
-                SleepWindowsHeader(cellWidth: sleepMetrics.cellWidth, cellGap: sleepMetrics.cellGap)
-                    .padding(.horizontal, 20)
-                SleepDayList(store: state.sleepStore, rows: rows, cellWidth: sleepMetrics.cellWidth,
-                             cellGap: sleepMetrics.cellGap, cellHeight: rowHeight)
-            },
-            name: "4b-sleep-list"
-        )
+
+        render(NewSessionSheet(state: state).sections.padding(24), name: "5b-new-session-sections")
+        render(HabitChecklist(state: state, date: Date()).padding(24), name: "5d-habit-checklist",
+               canvas: CGSize(width: 480, height: 400))
+        render(SleepEntryContent(state: state, date: Date(), availableWidth: size.width - 48).padding(24),
+               name: "4b-sleep-entry-content", canvas: CGSize(width: 480, height: 420))
         render(SettingsContent(state: state), name: "6b-settings-content")
     }
 }

@@ -251,16 +251,6 @@ final class WeekTimelineTests: XCTestCase {
 
 final class DayGridLayoutTests: XCTestCase {
 
-    func testHeightDoesNotAffectCellSize() {
-        // The same width gives the same rows whether the window is tall or
-        // short — a short window scrolls instead of shrinking.
-        let tall = DayGridLayout.resolve(gridWidth: 900, gridHeight: 1400)
-        let short = DayGridLayout.resolve(gridWidth: 900, gridHeight: 400)
-        XCTAssertEqual(tall.cell, short.cell)
-        XCTAssertFalse(tall.needsScroll)
-        XCTAssertTrue(short.needsScroll)
-    }
-
     func testWideWindowCapsAtStandardCell() {
         XCTAssertEqual(DayGridLayout.matchingCell(pageWidth: 1700), DayGridLayout.standardCell)
     }
@@ -269,13 +259,6 @@ final class DayGridLayoutTests: XCTestCase {
         let matched = DayGridLayout.matchingCell(pageWidth: 400)
         XCTAssertLessThan(matched, DayGridLayout.standardCell)
         XCTAssertEqual(matched, DayGridLayout.widthCell(totalWidth: 400), accuracy: 0.01)
-    }
-
-    func testAllPagesShareTheSameRowSize() {
-        // Habit/Sleep/Summary derive rows from the same call the Day grid uses.
-        let width: CGFloat = 860
-        XCTAssertEqual(DayGridLayout.matchingCell(pageWidth: width),
-                       DayGridLayout.resolve(gridWidth: width, gridHeight: 1000).cell)
     }
 }
 
@@ -412,23 +395,71 @@ final class HabitStreakTests: XCTestCase {
 final class SleepEntryTests: XCTestCase {
 
     func testBedSlotMapping() {
-        // 30-minute slots: 9:00pm = slot 0, 9:30pm = slot 1, 12:30am = slot 7.
-        XCTAssertEqual(SleepEntry(dateKey: "2026-08-21", bedMinutes: -180, wakeMinutes: nil).bedSlot, 0)
-        XCTAssertEqual(SleepEntry(dateKey: "2026-08-21", bedMinutes: -150, wakeMinutes: nil).bedSlot, 1)
-        XCTAssertEqual(SleepEntry(dateKey: "2026-08-21", bedMinutes: 30, wakeMinutes: nil).bedSlot, 7)
+        // 15-minute slots in the 8:00pm–3:00am window:
+        // 8:00pm = slot 0, 9:30pm = slot 6, 2:45am = the last slot.
+        XCTAssertEqual(SleepEntry(dateKey: "2026-08-21", bedMinutes: -240, wakeMinutes: nil).bedSlot, 0)
+        XCTAssertEqual(SleepEntry(dateKey: "2026-08-21", bedMinutes: -150, wakeMinutes: nil).bedSlot, 6)
+        XCTAssertEqual(SleepEntry(dateKey: "2026-08-21", bedMinutes: 165, wakeMinutes: nil).bedSlot,
+                       SleepEntry.slots(in: SleepEntry.nightWindow) - 1)
     }
 
     func testWakeSlotMapping() {
-        // 6:00am = slot 0, 7:00am = slot 2, 9:30am = slot 7.
-        XCTAssertEqual(SleepEntry(dateKey: "2026-08-21", bedMinutes: nil, wakeMinutes: 360).wakeSlot, 0)
-        XCTAssertEqual(SleepEntry(dateKey: "2026-08-21", bedMinutes: nil, wakeMinutes: 420).wakeSlot, 2)
-        XCTAssertEqual(SleepEntry(dateKey: "2026-08-21", bedMinutes: nil, wakeMinutes: 570).wakeSlot, 7)
+        // 3:00am–noon window: 3:00am = slot 0, 7:00am = slot 16, 11:45am last.
+        XCTAssertEqual(SleepEntry(dateKey: "2026-08-21", bedMinutes: nil, wakeMinutes: 180).wakeSlot, 0)
+        XCTAssertEqual(SleepEntry(dateKey: "2026-08-21", bedMinutes: nil, wakeMinutes: 420).wakeSlot, 16)
+        XCTAssertEqual(SleepEntry(dateKey: "2026-08-21", bedMinutes: nil, wakeMinutes: 705).wakeSlot,
+                       SleepEntry.slots(in: SleepEntry.morningWindow) - 1)
     }
 
     func testOutOfWindowTimesHaveNoSlot() {
-        // 8:00pm is now before the night window; 10:30am past the morning one.
-        XCTAssertNil(SleepEntry(dateKey: "2026-08-21", bedMinutes: -240, wakeMinutes: nil).bedSlot)
-        XCTAssertNil(SleepEntry(dateKey: "2026-08-21", bedMinutes: nil, wakeMinutes: 630).wakeSlot)
+        // 7:45pm is before the night window; 12:15pm past the morning one.
+        XCTAssertNil(SleepEntry(dateKey: "2026-08-21", bedMinutes: -255, wakeMinutes: nil).bedSlot)
+        XCTAssertNil(SleepEntry(dateKey: "2026-08-21", bedMinutes: nil, wakeMinutes: 735).wakeSlot)
+    }
+
+    func testWindowSlotCounts() {
+        // 7 hours of night, 9 of morning, four cells to the hour.
+        XCTAssertEqual(SleepEntry.slots(in: SleepEntry.nightWindow), 28)
+        XCTAssertEqual(SleepEntry.slots(in: SleepEntry.morningWindow), 36)
+    }
+
+    /// A night saved before symptoms and notes existed still decodes — a
+    /// missing key is "nothing noted", not a lost night.
+    func testSleepEntryDecodesWithoutNewFields() throws {
+        let json = #"{"dateKey":"2026-08-21","bedMinutes":-150,"wakeMinutes":420}"#.data(using: .utf8)!
+        let decoded = try JSONDecoder().decode(SleepEntry.self, from: json)
+        XCTAssertTrue(decoded.symptoms.isEmpty)
+        XCTAssertEqual(decoded.notes, "")
+        XCTAssertEqual(decoded.bedMinutes, -150)
+    }
+
+    /// A night with only symptoms or thoughts is still a night worth keeping;
+    /// only a fully blank one reads as a delete.
+    func testSleepEntryEmptinessCoversAllFields() {
+        XCTAssertTrue(SleepEntry(dateKey: "2026-08-21", bedMinutes: nil, wakeMinutes: nil).isEmpty)
+        XCTAssertFalse(SleepEntry(dateKey: "2026-08-21", bedMinutes: nil, wakeMinutes: nil,
+                                  symptoms: ["Restless"]).isEmpty)
+        XCTAssertFalse(SleepEntry(dateKey: "2026-08-21", bedMinutes: nil, wakeMinutes: nil,
+                                  notes: "rough night").isEmpty)
+    }
+
+    /// Typing a known option in any case files that option; anything new is
+    /// Capitalized to match the built-ins.
+    func testSearchFieldNormalizesTypedEntries() {
+        XCTAssertEqual(MultiSelectSearchField.normalized("tired", options: ["Tired"]), "Tired")
+        XCTAssertEqual(MultiSelectSearchField.normalized("stomach ache", options: ["Tired"]),
+                       "Stomach Ache")
+    }
+
+    /// A word taught to one field suggests itself there forever after — and
+    /// never twice.
+    func testCustomOptionsPersistAndDeduplicate() {
+        let field = "test.\(UUID().uuidString)"
+        defer { UserDefaults.standard.removeObject(forKey: "cadence.customOptions.\(field)") }
+        CustomOptions.add("Oatmeal", for: field)
+        CustomOptions.add("Oatmeal", for: field)
+        CustomOptions.add("Banana Bread", for: field)
+        XCTAssertEqual(CustomOptions.options(for: field), ["Banana Bread", "Oatmeal"])
     }
 
     func testClockLabel() {
@@ -528,30 +559,9 @@ final class SessionPersistenceTests: XCTestCase {
     }
 }
 
-/// The Summary columns' status bands and the sleep column's 5-10h scale.
+/// The day cards' twelve-cell rows and the habit progress bar's status bands.
 @MainActor
-final class SummaryColumnTests: XCTestCase {
-
-    func testSleepColorBands() {
-        XCTAssertEqual(SleepDurationBar.color(forHours: 8), Theme.statusGood)
-        XCTAssertEqual(SleepDurationBar.color(forHours: 8.5), Theme.statusGood)
-        XCTAssertEqual(SleepDurationBar.color(forHours: 9), Theme.statusGood)
-        XCTAssertEqual(SleepDurationBar.color(forHours: 9.5), Theme.statusWarn)
-        XCTAssertEqual(SleepDurationBar.color(forHours: 10), Theme.statusWarn)
-        XCTAssertEqual(SleepDurationBar.color(forHours: 7), Theme.statusWarn)
-        XCTAssertEqual(SleepDurationBar.color(forHours: 6.5), Theme.statusWarn)
-        XCTAssertEqual(SleepDurationBar.color(forHours: 10.5), Theme.statusBad)
-        XCTAssertEqual(SleepDurationBar.color(forHours: 6.25), Theme.statusBad)
-    }
-
-    func testSleepScaleRunsFromFiveToTenHours() {
-        XCTAssertEqual(SleepDurationBar.fillFraction(hours: 5), 0, accuracy: 0.001)
-        XCTAssertEqual(SleepDurationBar.fillFraction(hours: 7.5), 0.5, accuracy: 0.001)
-        XCTAssertEqual(SleepDurationBar.fillFraction(hours: 10), 1, accuracy: 0.001)
-        // Off the ends of the scale, the bar clamps rather than overflowing.
-        XCTAssertEqual(SleepDurationBar.fillFraction(hours: 3), 0, accuracy: 0.001)
-        XCTAssertEqual(SleepDurationBar.fillFraction(hours: 13), 1, accuracy: 0.001)
-    }
+final class DaySummaryCellTests: XCTestCase {
 
     func testHabitColorBands() {
         XCTAssertEqual(HabitProgressBar.color(done: 3, total: 3), Theme.statusGood)
@@ -560,5 +570,71 @@ final class SummaryColumnTests: XCTestCase {
         XCTAssertEqual(HabitProgressBar.color(done: 1, total: 3), Theme.statusBad)
         XCTAssertEqual(HabitProgressBar.color(done: 3, total: 6), Theme.statusBad)
         XCTAssertEqual(HabitProgressBar.color(done: 0, total: 3), Theme.statusBad)
+    }
+
+    /// A session's timeline span: each end in minutes from midnight.
+    func testDaySpanMinutes() {
+        let cal = Calendar.current
+        let nine = cal.date(bySettingHour: 9, minute: 0, second: 0, of: Date())!
+        let ten30 = cal.date(bySettingHour: 10, minute: 30, second: 0, of: Date())!
+        let span = DaySummary.daySpanMinutes(start: nine, end: ten30)
+        XCTAssertEqual(span.start, 9 * 60)
+        XCTAssertEqual(span.end, 10 * 60 + 30)
+    }
+
+    /// A session that runs past midnight clamps to the end of its own day
+    /// rather than wrapping back to the morning.
+    func testDaySpanClampsAcrossMidnight() {
+        let cal = Calendar.current
+        let lateStart = cal.date(bySettingHour: 23, minute: 30, second: 0, of: Date())!
+        let end = lateStart.addingTimeInterval(60 * 60) // 12:30am next day
+        let span = DaySummary.daySpanMinutes(start: lateStart, end: end)
+        XCTAssertEqual(span.start, 23 * 60 + 30)
+        XCTAssertEqual(span.end, 24 * 60)
+    }
+
+    /// The timeline's grain follows its width: 30-minute ticks at the
+    /// narrowest, 15 with room, 5 with plenty — never letting a tick fall
+    /// under 2pt with 2pt gaps.
+    func testTimelineTickGrainFollowsWidth() {
+        XCTAssertEqual(DaySessionTimeline.step(forWidth: 212), 30)
+        XCTAssertEqual(DaySessionTimeline.step(forWidth: 400), 15)
+        XCTAssertEqual(DaySessionTimeline.step(forWidth: 900), 5)
+        // The finest grain needs 216 ticks: 216 × 2pt + 215 × 2pt gaps.
+        XCTAssertEqual(DaySessionTimeline.step(forWidth: 4 * 216 - 2), 5)
+        XCTAssertEqual(DaySessionTimeline.step(forWidth: 4 * 216 - 3), 15)
+    }
+
+    /// The wakeup files by its own timestamp, at the top of the morning —
+    /// however late in the day the sleep entry was actually written.
+    func testWakeupFilesChronologically() {
+        let cal = Calendar.current
+        let nine = cal.date(bySettingHour: 9, minute: 0, second: 0, of: Date())!
+        let session = SessionEntry(id: UUID(), category: "focus", durationSeconds: 3600,
+                                   startDate: nine, endDate: nine.addingTimeInterval(3600))
+        let wake = cal.date(bySettingHour: 7, minute: 30, second: 0, of: Date())!
+
+        let items = DaySummary.dayItems(entries: [session], wake: wake)
+        XCTAssertEqual(items.count, 2)
+        if case .wakeup(let date) = items[0] {
+            XCTAssertEqual(date, wake)
+        } else {
+            XCTFail("Wakeup should sort before the 9am session")
+        }
+
+        // No sleep entry yet: no wakeup row.
+        XCTAssertEqual(DaySummary.dayItems(entries: [session], wake: nil).count, 1)
+    }
+
+    func testCompactClockDropsSuffixAndWholeHourMinutes() {
+        XCTAssertEqual(TimeFormatting.compactClock(minutesFromMidnight: 10 * 60), "10")
+        XCTAssertEqual(TimeFormatting.compactClock(minutesFromMidnight: 7 * 60 + 30), "7:30")
+        XCTAssertEqual(TimeFormatting.compactClock(minutesFromMidnight: 0), "12")
+        XCTAssertEqual(TimeFormatting.compactClock(minutesFromMidnight: 23 * 60 + 15), "11:15")
+    }
+
+    func testSleepHoursLabel() {
+        XCTAssertEqual(TimeFormatting.sleepHours(minutes: 9 * 60), "9hrs")
+        XCTAssertEqual(TimeFormatting.sleepHours(minutes: 8 * 60 + 30), "8.5hrs")
     }
 }

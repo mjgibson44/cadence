@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// The bottom panel for starting (or switching to) a session: type, length,
-/// or an "until…" target (a time, or the next calendar event's bounds).
+/// The full-screen panel for starting (or switching to) a session: type,
+/// length, or an "until…" target (a time, or the next calendar event's
+/// bounds).
 struct NewSessionSheet: View {
     @Bindable var state: AppState
 
@@ -15,21 +16,50 @@ struct NewSessionSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(spacing: 0) {
             HStack {
                 Text(isSwitching ? "Switch Session" : "New Session")
-                    .font(.system(size: 20, weight: .bold))
+                    .font(.system(size: 22, weight: .bold))
                     .foregroundStyle(Theme.textPrimary)
                     .scalableTitle()
                 Spacer(minLength: 8)
-                IconButton(symbol: "xmark", size: 19, box: 28) {
+                IconButton(symbol: "xmark", size: 20, box: 30) {
                     state.activePanel = nil
                 }
                 // Cancels the hover box's slack so the X stays on the gutter.
                 .padding(.trailing, -5)
             }
-            .padding(.bottom, 24)
+            .padding(.horizontal, 24)
+            .padding(.top, 20)
+            .padding(.bottom, 20)
 
+            Rectangle().fill(Theme.divider).frame(height: 1)
+
+            ScrollView {
+                sections
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 24)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.background)
+        .onAppear { state.refreshUntilTimeIfStale() }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            SheetFooter(
+                primaryLabel: isSwitching ? "Switch Session" : "Start Session",
+                primaryEnabled: state.resolvedDuration() > 0,
+                showArrow: true,
+                tint: tint,
+                onCancel: { state.activePanel = nil },
+                onPrimary: { state.startSession() }
+            )
+        }
+    }
+
+    /// Internal (not private) so snapshots can render it directly — the
+    /// sheet's ScrollView draws blank under ImageRenderer.
+    var sections: some View {
+        VStack(alignment: .leading, spacing: 0) {
             sectionLabel("Type")
             FlowLayout(spacing: 10) {
                 ForEach(state.sessionTypeStore.orderedTypes) { config in
@@ -63,21 +93,7 @@ struct NewSessionSheet: View {
                 }
             }
         }
-        .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.background)
-        .onAppear { state.refreshUntilTimeIfStale() }
-        .overlay(alignment: .top) { Rectangle().fill(Theme.divider).frame(height: 1) }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            SheetFooter(
-                primaryLabel: isSwitching ? "Switch Session" : "Start Session",
-                primaryEnabled: state.resolvedDuration() > 0,
-                showArrow: true,
-                tint: tint,
-                onCancel: { state.activePanel = nil },
-                onPrimary: { state.startSession() }
-            )
-        }
     }
 
     private func sectionLabel(_ text: String, detail: String? = nil) -> some View {
