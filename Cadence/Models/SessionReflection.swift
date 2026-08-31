@@ -38,17 +38,22 @@ struct SessionReflection: Codable, Equatable {
     var feelings: [String]
     var health: [String]
     var notes: String
+    /// Set when this entry is a meal: what was in it and how it sat. Nil on
+    /// everything else, which is how a meal is told apart from a session or a
+    /// plain written entry.
+    var food: FoodLog?
     /// When this was written, which is *later* than the session it describes.
     /// Sync stamps the session record with it so a reflection added on one
     /// device beats the other device's copy of the same, un-reflected session.
     var savedAt: Date
 
     init(mood: SessionMood? = nil, feelings: [String] = [], health: [String] = [],
-         notes: String = "", savedAt: Date = Date()) {
+         notes: String = "", food: FoodLog? = nil, savedAt: Date = Date()) {
         self.mood = mood
         self.feelings = feelings
         self.health = health
         self.notes = notes
+        self.food = food
         self.savedAt = savedAt
     }
 
@@ -60,6 +65,7 @@ struct SessionReflection: Codable, Equatable {
         feelings = try container.decodeIfPresent([String].self, forKey: .feelings) ?? []
         health = try container.decodeIfPresent([String].self, forKey: .health) ?? []
         notes = try container.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        food = try container.decodeIfPresent(FoodLog.self, forKey: .food)
         savedAt = try container.decodeIfPresent(Date.self, forKey: .savedAt) ?? Date()
     }
 
@@ -67,9 +73,12 @@ struct SessionReflection: Codable, Equatable {
         notes.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Nothing is currently shown for this reflection.
+    /// Nothing is currently shown for this reflection. A meal with nothing
+    /// picked and nothing written counts as empty too — it would file as a
+    /// timestamp with no meal in it.
     var isEmpty: Bool {
         mood == nil && feelings.isEmpty && health.isEmpty && trimmedNotes.isEmpty
+            && (food?.isEmpty ?? true)
     }
 
     /// The feeling words the prompt offers, in the order they're shown —

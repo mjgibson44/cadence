@@ -38,6 +38,14 @@ struct PendingReflection: Identifiable {
         case newEntry
     }
 
+    /// Which form to put up. A meal asks about ingredients and how it sat; a
+    /// regular entry asks the session questions. What was written is stored
+    /// the same way either way — as a reflection on an entry.
+    enum Kind {
+        case regular
+        case food
+    }
+
     let entryId: UUID
     let typeId: String
     let startDate: Date
@@ -47,9 +55,11 @@ struct PendingReflection: Identifiable {
     /// True when there is no session behind this, either because it's being
     /// written now or because it was written that way earlier.
     let isNote: Bool
+    let kind: Kind
 
     init(entryId: UUID, typeId: String, startDate: Date, endDate: Date,
-         initialReflection: SessionReflection?, source: Source, isNote: Bool = false) {
+         initialReflection: SessionReflection?, source: Source, isNote: Bool = false,
+         kind: Kind = .regular) {
         self.entryId = entryId
         self.typeId = typeId
         self.startDate = startDate
@@ -57,6 +67,7 @@ struct PendingReflection: Identifiable {
         self.initialReflection = initialReflection
         self.source = source
         self.isNote = isNote
+        self.kind = kind
     }
 
     var id: UUID { entryId }
@@ -89,9 +100,28 @@ final class AppState {
     var weekTimelineMode: Bool = UserDefaults.standard.object(forKey: "cadence.week.timeline") as? Bool ?? true {
         didSet { UserDefaults.standard.set(weekTimelineMode, forKey: "cadence.week.timeline") }
     }
-    /// Whether each Summary day also lists that day's finished sessions.
+    /// Whether each Summary day starts with its finished sessions listed.
     var summaryShowSessions: Bool = UserDefaults.standard.object(forKey: "cadence.summary.showSessions") as? Bool ?? true {
         didSet { UserDefaults.standard.set(summaryShowSessions, forKey: "cadence.summary.showSessions") }
+    }
+
+    /// Summary days the user has opened or shut against that default. One set
+    /// rather than two: with the setting on it holds the days that were shut,
+    /// with it off the days that were opened — so flipping the setting flips
+    /// every day along with it. Not persisted; which days you had open is a
+    /// property of this sitting with the page, not of the data.
+    private var summaryToggledDays: Set<String> = []
+
+    func isSummaryDayExpanded(_ dayKey: String) -> Bool {
+        summaryShowSessions != summaryToggledDays.contains(dayKey)
+    }
+
+    func toggleSummaryDay(_ dayKey: String) {
+        if summaryToggledDays.contains(dayKey) {
+            summaryToggledDays.remove(dayKey)
+        } else {
+            summaryToggledDays.insert(dayKey)
+        }
     }
 
     // MARK: - Day page options (persisted)
@@ -104,6 +134,10 @@ final class AppState {
     // MARK: - Session setup state (New Session panel)
     var selectedTypeId: String = "focus"
     var durationMinutes: Int? = 45
+    /// The "until…" target. Only its hour and minute are the user's — the
+    /// picker shows nothing else — so the day it carries is never something
+    /// they can see or correct, and it goes stale the moment the app runs
+    /// past it. Read it through `nextOccurrence(of:)`, never as an instant.
     var untilTime: Date = AppState.nextTopOfHour()
     var isUntilTimeActive: Bool = false
     var isUntilNextEventActive: Bool = false
@@ -479,8 +513,8 @@ final class AppState {
             return calendarService.durationUntilEndOfEvent ?? 0
         }
         if isUntilTimeActive {
-            let seconds = untilTime.timeIntervalSince(Date())
-            return seconds > 0 ? seconds : 0
+            let now = Date()
+            return AppState.nextOccurrence(of: untilTime, after: now).timeIntervalSince(now)
         }
         if let minutes = durationMinutes {
             return TimeInterval(minutes) * 60
@@ -516,9 +550,34 @@ final class AppState {
         isUntilEndOfEventActive = true
     }
 
-    static func nextTopOfHour() -> Date {
+    /// The next instant whose clock face reads the same hour and minute as
+    /// `time`: today's if it is still ahead, otherwise tomorrow's.
+    ///
+    /// "Until 2:30" means the next 2:30, the way an alarm clock does. Reading
+    /// `untilTime` as a plain instant instead is what greyed out Start
+    /// Session: the default is stamped with the day the app launched, so once
+    /// it had been running past that hour the target was in the past — a zero
+    /// duration, from a field showing a perfectly ordinary time.
+    static func nextOccurrence(of time: Date, after now: Date = Date()) -> Date {
         let cal = Calendar.current
-        let now = Date()
+        let parts = cal.dateComponents([.hour, .minute], from: time)
+        return cal.nextDate(
+            after: now,
+            matching: DateComponents(hour: parts.hour, minute: parts.minute),
+            matchingPolicy: .nextTime
+        ) ?? time
+    }
+
+    /// Called when the New Session panel opens: an app left running for hours
+    /// would otherwise offer a default time that has already gone by, which
+    /// now reads as "tomorrow" rather than the hour or so the user expects.
+    func refreshUntilTimeIfStale(now: Date = Date()) {
+        guard untilTime <= now else { return }
+        untilTime = AppState.nextTopOfHour(from: now)
+    }
+
+    static func nextTopOfHour(from now: Date = Date()) -> Date {
+        let cal = Calendar.current
         guard let next = cal.date(byAdding: .hour, value: 1, to: cal.date(bySetting: .minute, value: 0, of: now) ?? now) else {
             return now.addingTimeInterval(3600)
         }
@@ -763,9 +822,9 @@ final class AppState {
         bringWindowToFront?()
     }
 
-    /// Opens an empty form with nothing behind it, for a thought worth
-    /// recording that no session prompted.
-    func beginNewEntry() {
+    /// Opens an empty form with nothing behind it — a thought worth recording
+    /// that no session prompted, or a meal.
+    func beginNewEntry(kind: PendingReflection.Kind = .regular) {
         let now = Date()
         activePanel = nil
         pendingReflection = PendingReflection(
@@ -775,7 +834,8 @@ final class AppState {
             endDate: now,
             initialReflection: nil,
             source: .newEntry,
-            isNote: true
+            isNote: true,
+            kind: kind
         )
         bringWindowToFront?()
     }
@@ -791,7 +851,10 @@ final class AppState {
             endDate: entry.endDate,
             initialReflection: entry.reflection,
             source: .summaryEdit,
-            isNote: entry.isNote
+            isNote: entry.isNote,
+            // A meal reopens in the form it was written with; the questions
+            // it answered aren't on the regular one.
+            kind: entry.isFood ? .food : .regular
         )
         bringWindowToFront?()
     }

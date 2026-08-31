@@ -145,6 +145,38 @@ struct IconButton: View {
     }
 }
 
+/// `IconButton` that drops a menu instead of firing an action — the header's
+/// +. Same icon, same hover square, so it sits flush beside the gear rather
+/// than as a control of a different kind.
+struct IconMenuButton<Content: View>: View {
+    let symbol: String
+    var size: CGFloat = 17
+    var box: CGFloat = 28
+    var help: String?
+    @ViewBuilder let content: () -> Content
+    @State private var isHovered = false
+
+    var body: some View {
+        Menu {
+            content()
+        } label: {
+            TypeIcon(symbol: symbol, size: size)
+                .foregroundStyle(isHovered ? Theme.textPrimary : Theme.textSecondary)
+                .frame(width: box, height: box)
+                .background(isHovered ? Theme.chip : .clear)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+        }
+        // Without both of these the menu draws as a bordered popup button with
+        // a chevron, which is not what the rest of the header looks like.
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .frame(width: box, height: box)
+        .onHover { isHovered = $0 }
+        .help(help ?? "")
+    }
+}
+
 /// A row of mutually exclusive labeled segments ("Time" | "Sessions" |
 /// "Hybrid"): the active one fills amber, the rest stay chip-colored.
 struct SegmentedPicker<Option: Hashable>: View {

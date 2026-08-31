@@ -117,23 +117,29 @@ struct HabitView: View {
 
                         if let todayRow {
                             Rectangle().fill(Theme.divider).frame(height: 1)
-                            HabitDayList(columnOffset: columnOffset, store: state.habitStore, rows: [todayRow], habits: habits,
-                                         cellWidth: cellWidth, hoveredHabitId: hoveredHabitId, pinnedToday: true)
-                                .padding(.top, 16)
-                                .padding(.bottom, 14)
-                                // Sits in the container's top-right corner
-                                // while the entry list is open.
-                                .overlay(alignment: .topTrailing) {
-                                    if entryDate != nil {
-                                        IconButton(symbol: "xmark", size: 14, box: 24) {
-                                            entryDate = nil
-                                        }
-                                        // Insets account for the hover box's
-                                        // slack around the 14pt glyph.
-                                        .padding(.top, 9)
-                                        .padding(.trailing, 15)
+                            if entryDate == nil {
+                                HabitDayList(columnOffset: columnOffset, store: state.habitStore, rows: [todayRow], habits: habits,
+                                             cellWidth: cellWidth, hoveredHabitId: hoveredHabitId, pinnedToday: true)
+                                    .padding(.top, 16)
+                                    .padding(.bottom, 14)
+                            } else {
+                                // The entry list ticks today's habits off by
+                                // name; the pinned row would say the same
+                                // thing again in cells directly above it. Only
+                                // the close button stays, in the container's
+                                // top-right corner.
+                                HStack(spacing: 0) {
+                                    Spacer(minLength: 0)
+                                    IconButton(symbol: "xmark", size: 14, box: 24) {
+                                        entryDate = nil
                                     }
                                 }
+                                // Insets account for the hover box's slack
+                                // around the 14pt glyph.
+                                .padding(.top, 9)
+                                .padding(.trailing, 15)
+                                .padding(.bottom, 4)
+                            }
                         }
                     }
                     .frame(width: geo.size.width, alignment: .leading)
