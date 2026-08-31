@@ -578,7 +578,7 @@ struct StylePicker: View {
                         .buttonStyle(.plain)
                     }
                 }
-                HStack(spacing: 8) {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(24), spacing: 8), count: 6), spacing: 8) {
                     ForEach(Theme.pickerColors, id: \.self) { choice in
                         Button {
                             onChange(icon, choice)

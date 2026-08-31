@@ -64,13 +64,22 @@ enum Theme {
     static let statusWarn = Color(hex: 0xD0982F)
     static let statusBad = Color(hex: 0xDB4747)
 
-    // Session type palette (matches the block-colour reference)
+    // Session type palette (matches the block-colour reference), extended
+    // with six more mixed to the same recipe — mid-bright, slightly muted —
+    // so every NamedColor renders as part of one family instead of the six
+    // extras falling back to the system colors.
     static let typeBlue = Color(hex: 0x3D5BC4)
     static let typeGold = Color(hex: 0xD0982F)
     static let typeGreen = Color(hex: 0x3DC24B)
     static let typeRed = Color(hex: 0xDB4747)
     static let typePurple = Color(hex: 0x8E22AA)
     static let typeYellow = Color(hex: 0xE8D620)
+    static let typeMint = Color(hex: 0x8FC93D)
+    static let typeTeal = Color(hex: 0x2FAE9C)
+    static let typeCyan = Color(hex: 0x3AA6D9)
+    static let typeIndigo = Color(hex: 0x5F55D4)
+    static let typePink = Color(hex: 0xD4479C)
+    static let typeBrown = Color(hex: 0xA3714A)
 
     // Sleep mode fills: dim = time asleep, bright = the bed/wake boundary cell
     static let nightDim = Color(hex: 0x3A4A80)
@@ -85,6 +94,7 @@ enum Theme {
         "cursorarrow": "IconPointer",
         "video.fill": "IconVideo",
         "pause.fill": "IconPause",
+        "cup.and.saucer.fill": "IconCoffee",
         "bolt.fill": "IconZap",
         "face.smiling": "IconSmile",
         "sun.max": "IconSun",
@@ -100,12 +110,16 @@ enum Theme {
     /// Icons offered by StylePicker (habits and session types) — the custom set.
     static let pickerIcons: [String] = [
         "face.smiling", "sun.max", "moon", "cursorarrow", "pause.fill",
-        "bolt.fill", "video.fill", "clock", "calendar", "exclamationmark.triangle",
-        "drop", "heart",
+        "cup.and.saucer.fill", "bolt.fill", "video.fill", "clock", "calendar",
+        "exclamationmark.triangle", "drop", "heart",
     ]
 
-    /// Colors offered by StylePicker — the block palette.
-    static let pickerColors: [NamedColor] = [.orange, .blue, .green, .red, .purple, .yellow]
+    /// Colors offered by StylePicker — the whole block palette, in spectral
+    /// order so the swatch rows read as a wheel.
+    static let pickerColors: [NamedColor] = [
+        .red, .orange, .yellow, .mint, .green, .teal,
+        .cyan, .blue, .indigo, .purple, .pink, .brown,
+    ]
 }
 
 /// Renders the custom SVG icon for an SF Symbol name when one exists,
@@ -234,6 +248,16 @@ struct ChipButton: View {
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
+    }
+}
+
+extension View {
+    /// Caps a sheet's header or form content to the same column the Day page
+    /// reads in, centered; the chrome around it — dividers, the footer bar —
+    /// still bleeds to the window edge.
+    func sheetContentWidth() -> some View {
+        frame(maxWidth: DaySummaryLayout.maxContentWidth)
+            .frame(maxWidth: .infinity)
     }
 }
 

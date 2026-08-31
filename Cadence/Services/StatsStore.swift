@@ -28,12 +28,23 @@ final class StatsStore {
     /// False in unit tests / previews so they never touch the real data.
     private let persisted: Bool
 
+    /// Deleted entries' ids → when they were deleted. Sessions sync as a
+    /// union, and the payload is rebuilt from the log on every push — so a
+    /// deletion has to keep a tombstone here or the other device's live copy
+    /// would resurrect the entry on the next merge.
+    private var deletedSessions: [String: Date] = [:]
+    private static let deletedSessionsKey = "cadence.deletedSessions"
+
     init(persisted: Bool = true) {
         self.persisted = persisted
         if persisted {
             let (days, todayStats) = Self.loadAll()
             allDays = days
             today = todayStats
+            if let data = UserDefaults.standard.data(forKey: Self.deletedSessionsKey),
+               let tombstones = try? JSONDecoder().decode([String: Date].self, from: data) {
+                deletedSessions = tombstones
+            }
         } else {
             today = DailyStats.empty()
             allDays = [today]
@@ -85,6 +96,22 @@ final class StatsStore {
             if allDays[index].setReflection(reflection, forEntry: id) { changed = true }
         }
         guard changed else { return }
+        save()
+    }
+
+    /// Deletes a logged entry wherever it lives, reversing its share of the
+    /// day's totals and leaving a tombstone so sync buries it on every
+    /// device instead of resurrecting it.
+    func deleteEntry(id: UUID, sessionTypeStore: SessionTypeStore) {
+        let modeFor = { (typeId: String) in
+            sessionTypeStore.config(for: SessionTypeConfig.canonicalTypeId(typeId))?.mode
+        }
+        var changed = today.removeEntry(id: id, modeFor: modeFor)
+        for index in allDays.indices where allDays[index].date != today.date {
+            if allDays[index].removeEntry(id: id, modeFor: modeFor) { changed = true }
+        }
+        guard changed else { return }
+        deletedSessions[id.uuidString] = Date()
         save()
     }
 
@@ -148,6 +175,12 @@ final class StatsStore {
         updateTodayInAllDays()
         defer { onChange?() }
         guard persisted else { return }
+        // Tombstones age out on the same horizon the other stores compact to.
+        let cutoff = Calendar.current.date(byAdding: .day, value: -90, to: Date()) ?? .distantPast
+        deletedSessions = deletedSessions.filter { $0.value > cutoff }
+        if let tombstones = try? JSONEncoder().encode(deletedSessions) {
+            UserDefaults.standard.set(tombstones, forKey: Self.deletedSessionsKey)
+        }
         guard let data = try? JSONEncoder().encode(allDays) else { return }
         // Save to both locations for resilience
         UserDefaults.standard.set(data, forKey: Constants.Stats.allDaysKey)
@@ -228,6 +261,11 @@ final class StatsStore {
                 )
             }
         }
+        // Deletions ride along as tombstones, stamped at the moment of the
+        // delete so they outrank the other device's older live copy.
+        for (id, deletedAt) in deletedSessions {
+            records.sessions[id] = .tombstone(modified: deletedAt)
+        }
         return records
     }
 
@@ -241,6 +279,12 @@ final class StatsStore {
     func merge(remoteData: Data) {
         guard let remote = try? JSONDecoder().decode(SessionRecords.self, from: remoteData) else { return }
         let merged = Merge.maps(local: sessionRecords().sessions, remote: remote.sessions)
+
+        // Adopt every surviving tombstone, ours or theirs, so this device's
+        // next push keeps carrying deletions it merely heard about.
+        for (id, record) in merged where record.isDeleted {
+            deletedSessions[id] = record.modified
+        }
 
         var byDay: [String: [SessionEntry]] = [:]
         for record in merged.values {

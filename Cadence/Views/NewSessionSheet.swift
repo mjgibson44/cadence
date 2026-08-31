@@ -32,6 +32,7 @@ struct NewSessionSheet: View {
             .padding(.horizontal, 24)
             .padding(.top, 20)
             .padding(.bottom, 20)
+            .sheetContentWidth()
 
             Rectangle().fill(Theme.divider).frame(height: 1)
 
@@ -39,6 +40,7 @@ struct NewSessionSheet: View {
                 sections
                     .padding(.horizontal, 24)
                     .padding(.vertical, 24)
+                    .sheetContentWidth()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

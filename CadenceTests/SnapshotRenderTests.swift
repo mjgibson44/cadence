@@ -244,9 +244,9 @@ final class SnapshotRenderTests: XCTestCase {
             return VStack(alignment: .leading, spacing: 0) {
                 DaySummaryHeader(
                     date: today,
-                    segments: DaySummary.barSegments(state: state, dayKey: key,
-                                                     stats: state.statsStore.today,
-                                                     isToday: true, now: Date()),
+                    header: DaySummary.header(state: state, dayKey: key,
+                                              stats: state.statsStore.today,
+                                              isToday: true, now: Date()),
                     pageWidth: pageWidth
                 )
                 DaySummaryCard(state: state, dayKey: key,

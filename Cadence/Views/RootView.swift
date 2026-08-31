@@ -121,6 +121,17 @@ private struct AddMenuButton: View {
     @State private var isOpen = false
     @State private var isHovered = false
 
+    /// The edge that makes the menu drop *down* from the +. The same value
+    /// means opposite things per platform: macOS reads it as the anchor edge
+    /// the popover hangs from (.bottom = below), iOS as the popover's arrow
+    /// direction (.bottom = arrow down = menu above — clipped by the top of
+    /// the phone).
+    #if os(iOS)
+    private static let downwardEdge = Edge.top
+    #else
+    private static let downwardEdge = Edge.bottom
+    #endif
+
     var body: some View {
         Button {
             isOpen.toggle()
@@ -134,7 +145,7 @@ private struct AddMenuButton: View {
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
         .help("Add an entry")
-        .popover(isPresented: $isOpen, arrowEdge: .bottom) {
+        .popover(isPresented: $isOpen, arrowEdge: Self.downwardEdge) {
             VStack(alignment: .leading, spacing: 2) {
                 row(verb: "Add Entry", name: "Sleep", icon: "moon", color: Theme.nightBright) {
                     state.openSleepEntry()

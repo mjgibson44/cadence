@@ -249,6 +249,33 @@ final class WeekTimelineTests: XCTestCase {
     }
 }
 
+/// "Back to today" hides while any sliver of today is on screen — the old
+/// distance heuristic showed it while today's card was still half visible.
+@MainActor
+final class TodayVisibilityTests: XCTestCase {
+
+    private func frame(minY: CGFloat, height: CGFloat) -> CGRect {
+        CGRect(x: 0, y: minY, width: 400, height: height)
+    }
+
+    func testSectionSpanningViewportIsOnScreen() {
+        XCTAssertTrue(DayList.isOnScreen(frame: frame(minY: -200, height: 900), viewportHeight: 800))
+    }
+
+    func testPartlyVisibleSectionStillCounts() {
+        // Today's header is off the bottom but its top edge is showing.
+        XCTAssertTrue(DayList.isOnScreen(frame: frame(minY: 780, height: 600), viewportHeight: 800))
+        // Only its last rows are showing, the rest scrolled above.
+        XCTAssertTrue(DayList.isOnScreen(frame: frame(minY: -580, height: 600), viewportHeight: 800))
+    }
+
+    func testFullyScrolledOffSectionIsNotOnScreen() {
+        // Entirely below the viewport, and entirely above it.
+        XCTAssertFalse(DayList.isOnScreen(frame: frame(minY: 800, height: 600), viewportHeight: 800))
+        XCTAssertFalse(DayList.isOnScreen(frame: frame(minY: -600, height: 600), viewportHeight: 800))
+    }
+}
+
 final class DayGridLayoutTests: XCTestCase {
 
     func testWideWindowCapsAtStandardCell() {
@@ -314,6 +341,26 @@ final class SleepProjectionTests: XCTestCase {
         store.setEntry(SleepEntry(dateKey: key(daysAgo: 0), bedMinutes: -150, wakeMinutes: 420))
         store.setEntry(SleepEntry(dateKey: key(daysAgo: -1), bedMinutes: -150, wakeMinutes: 400))
         XCTAssertEqual(store.minutes(forDayKey: key(daysAgo: 0)), 420 + 150)
+    }
+
+    /// Tomorrow's entry (bed 10:30pm) hands yesterday its bedtime row —
+    /// as day-minutes of the day it closes, naming the entry it came from.
+    func testRetroBedtimeComesFromNextDaysEntry() {
+        store.setEntry(SleepEntry(dateKey: key(daysAgo: 0), bedMinutes: -90, wakeMinutes: 450))
+        let retro = store.retroBedtime(forDayKey: key(daysAgo: 1))
+        XCTAssertEqual(retro?.minutes, 24 * 60 - 90) // 10:30pm
+        XCTAssertEqual(retro?.entryDayKey, key(daysAgo: 0))
+    }
+
+    func testNoRetroBedtimeUntilNextMorningLogged() {
+        store.setEntry(SleepEntry(dateKey: key(daysAgo: 0), bedMinutes: -90, wakeMinutes: 450))
+        XCTAssertNil(store.retroBedtime(forDayKey: key(daysAgo: 0)))
+    }
+
+    func testAfterMidnightBedLeavesNoRetroBedtime() {
+        // Bed 12:30am belongs wholly to the wake day — nothing credited back.
+        store.setEntry(SleepEntry(dateKey: key(daysAgo: 0), bedMinutes: 30, wakeMinutes: 480))
+        XCTAssertNil(store.retroBedtime(forDayKey: key(daysAgo: 1)))
     }
 }
 
@@ -559,18 +606,9 @@ final class SessionPersistenceTests: XCTestCase {
     }
 }
 
-/// The day cards' twelve-cell rows and the habit progress bar's status bands.
+/// The day cards' timelines, header model and chronological list.
 @MainActor
 final class DaySummaryCellTests: XCTestCase {
-
-    func testHabitColorBands() {
-        XCTAssertEqual(HabitProgressBar.color(done: 3, total: 3), Theme.statusGood)
-        XCTAssertEqual(HabitProgressBar.color(done: 2, total: 3), Theme.statusWarn)
-        XCTAssertEqual(HabitProgressBar.color(done: 4, total: 6), Theme.statusWarn)
-        XCTAssertEqual(HabitProgressBar.color(done: 1, total: 3), Theme.statusBad)
-        XCTAssertEqual(HabitProgressBar.color(done: 3, total: 6), Theme.statusBad)
-        XCTAssertEqual(HabitProgressBar.color(done: 0, total: 3), Theme.statusBad)
-    }
 
     /// A session's timeline span: each end in minutes from midnight.
     func testDaySpanMinutes() {
@@ -595,41 +633,120 @@ final class DaySummaryCellTests: XCTestCase {
 
     /// The timeline's grain follows its width: 30-minute ticks at the
     /// narrowest, 15 with room, 5 with plenty — never letting a tick fall
-    /// under 2pt with 2pt gaps.
+    /// under 2pt with 2pt gaps, across the full 24-hour window.
     func testTimelineTickGrainFollowsWidth() {
         XCTAssertEqual(DaySessionTimeline.step(forWidth: 212), 30)
         XCTAssertEqual(DaySessionTimeline.step(forWidth: 400), 15)
-        XCTAssertEqual(DaySessionTimeline.step(forWidth: 900), 5)
-        // The finest grain needs 216 ticks: 216 × 2pt + 215 × 2pt gaps.
-        XCTAssertEqual(DaySessionTimeline.step(forWidth: 4 * 216 - 2), 5)
-        XCTAssertEqual(DaySessionTimeline.step(forWidth: 4 * 216 - 3), 15)
+        // 15-minute grain needs 96 ticks: 96 × 2pt + 95 × 2pt gaps.
+        XCTAssertEqual(DaySessionTimeline.step(forWidth: 4 * 96 - 2), 15)
+        XCTAssertEqual(DaySessionTimeline.step(forWidth: 4 * 96 - 3), 30)
+        // The finest grain needs 288 ticks: 288 × 2pt + 287 × 2pt gaps.
+        XCTAssertEqual(DaySessionTimeline.step(forWidth: 4 * 288 - 2), 5)
+        XCTAssertEqual(DaySessionTimeline.step(forWidth: 4 * 288 - 3), 15)
+    }
+
+    /// The window spans the whole day, so clock minutes map straight onto it.
+    func testTimelineWindowCoversFullDay() {
+        XCTAssertEqual(DaySessionTimeline.windowStartMinutes, 0)
+        XCTAssertEqual(DaySessionTimeline.windowEndMinutes, 24 * 60)
     }
 
     /// The wakeup files by its own timestamp, at the top of the morning —
-    /// however late in the day the sleep entry was actually written.
-    func testWakeupFilesChronologically() {
+    /// however late in the day the sleep entry was actually written — and the
+    /// retroactive bedtime files down where the evening closed.
+    func testNightEndsFileChronologically() {
         let cal = Calendar.current
         let nine = cal.date(bySettingHour: 9, minute: 0, second: 0, of: Date())!
         let session = SessionEntry(id: UUID(), category: "focus", durationSeconds: 3600,
                                    startDate: nine, endDate: nine.addingTimeInterval(3600))
         let wake = cal.date(bySettingHour: 7, minute: 30, second: 0, of: Date())!
+        let bed = cal.date(bySettingHour: 22, minute: 30, second: 0, of: Date())!
 
-        let items = DaySummary.dayItems(entries: [session], wake: wake)
-        XCTAssertEqual(items.count, 2)
+        let items = DaySummary.dayItems(entries: [session], wake: wake, bed: bed)
+        XCTAssertEqual(items.count, 3)
         if case .wakeup(let date) = items[0] {
             XCTAssertEqual(date, wake)
         } else {
             XCTFail("Wakeup should sort before the 9am session")
         }
+        if case .bedtime(let date) = items[2] {
+            XCTAssertEqual(date, bed)
+        } else {
+            XCTFail("Bedtime should sort after the 9am session")
+        }
 
-        // No sleep entry yet: no wakeup row.
+        // No sleep entries yet: neither synthesized row.
         XCTAssertEqual(DaySummary.dayItems(entries: [session], wake: nil).count, 1)
     }
 
-    func testCompactClockDropsSuffixAndWholeHourMinutes() {
-        XCTAssertEqual(TimeFormatting.compactClock(minutesFromMidnight: 10 * 60), "10")
+    /// Coarse ticks take whichever value covers most of their blocks, so a
+    /// short session still shows at the 30-minute grain; empty blocks don't
+    /// outvote a real one.
+    func testTickValuesTakePlurality() {
+        var blocks = [String?](repeating: nil, count: 12)
+        blocks[0] = "sleep"; blocks[1] = "sleep"; blocks[2] = "sleep"
+        blocks[3] = "move" // 15 minutes inside an otherwise empty half hour
+        blocks[6] = "focus"; blocks[7] = "focus"; blocks[8] = "break"
+        let ticks = DayTimeline.tickValues(blocks: blocks, blocksPerTick: 6)
+        XCTAssertEqual(ticks, ["sleep", "focus"])
+
+        // A lone block still claims its tick; an all-empty tick stays nil.
+        var sparse = [String?](repeating: nil, count: 12)
+        sparse[7] = "move"
+        XCTAssertEqual(DayTimeline.tickValues(blocks: sparse, blocksPerTick: 6), [nil, "move"])
+
+        // The five-minute grain passes blocks straight through.
+        XCTAssertEqual(DayTimeline.tickValues(blocks: sparse, blocksPerTick: 1), sparse)
+    }
+
+    /// The header model: sleep and habit totals as compact bar labels and
+    /// fractions, and the day's blocks colored — sleep in the sleep blue.
+    func testHeaderModelTotalsAndBlocks() {
+        let sleep = SleepStore(persisted: false)
+        let todayKey = DayRows.key(for: Date())
+        sleep.setEntry(SleepEntry(dateKey: todayKey, bedMinutes: -60, wakeMinutes: 480)) // 9h
+        let habits = HabitStore(persisted: false)
+        for name in ["Steps", "Read", "Stretch"] { habits.add(name: name) }
+        habits.setCompleted(true, habitId: habits.habits[0].id, on: todayKey)
+        let state = AppState(statsStore: StatsStore(persisted: false), habitStore: habits,
+                             sleepStore: sleep, sessionTypeStore: SessionTypeStore(persisted: false))
+
+        // isToday false so a persisted active session (AppState restores one
+        // from UserDefaults) can't paint blocks into the assertion.
+        let header = DaySummary.header(state: state, dayKey: todayKey, stats: nil,
+                                       isToday: false, now: Date())
+        XCTAssertEqual(header.sleepLabel, "9hrs")
+        XCTAssertEqual(header.habitsLabel, "1/3")
+        XCTAssertEqual(header.blockColors.count, DayTimeline.blocksPerDay)
+        XCTAssertEqual(header.blockColors[0], Theme.typeBlue)   // asleep at midnight
+        XCTAssertNil(header.blockColors[100])                   // 8:20am, awake and empty
+    }
+
+    /// Each question answers on its own line, labeled — no dot-joined runs.
+    func testAnswerLinesSplitPerQuestion() {
+        var entry = SessionEntry.note(
+            reflection: SessionReflection(
+                mood: .low, feelings: ["Tired", "Stuck"],
+                food: FoodLog(meal: "Lunch", ingredients: ["Rice"],
+                              before: ["Hungry"], after: ["Tired"])
+            ),
+            at: Date()
+        )
+        XCTAssertEqual(DaySummary.answerLines(for: entry), [
+            "Food: Rice",
+            "Before: Hungry",
+            "After: Tired",
+            "Mood: Low",
+            "Feelings: Tired, Stuck",
+        ])
+        entry.reflection = nil
+        XCTAssertTrue(DaySummary.answerLines(for: entry).isEmpty)
+    }
+
+    func testCompactClockDropsSuffixButAlwaysWritesMinutes() {
+        XCTAssertEqual(TimeFormatting.compactClock(minutesFromMidnight: 10 * 60), "10:00")
         XCTAssertEqual(TimeFormatting.compactClock(minutesFromMidnight: 7 * 60 + 30), "7:30")
-        XCTAssertEqual(TimeFormatting.compactClock(minutesFromMidnight: 0), "12")
+        XCTAssertEqual(TimeFormatting.compactClock(minutesFromMidnight: 0), "12:00")
         XCTAssertEqual(TimeFormatting.compactClock(minutesFromMidnight: 23 * 60 + 15), "11:15")
     }
 

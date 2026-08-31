@@ -44,17 +44,24 @@ struct SleepEntrySheet: View {
             .padding(.horizontal, 24)
             .padding(.top, 20)
             .padding(.bottom, 20)
+            .sheetContentWidth()
 
             Rectangle().fill(Theme.divider).frame(height: 1)
 
             GeometryReader { geo in
                 ScrollView {
-                    SleepEntryContent(state: state, date: date, availableWidth: geo.size.width - 48)
+                    // The measured width caps with the column, or the grids
+                    // would size themselves for the whole window.
+                    SleepEntryContent(
+                        state: state, date: date,
+                        availableWidth: min(geo.size.width, DaySummaryLayout.maxContentWidth) - 48
+                    )
                         .padding(.horizontal, 24)
                         .padding(.vertical, 24)
                         // Fresh state per night, so a notes draft can never
                         // leak from one day into another.
                         .id(DayRows.key(for: date))
+                        .sheetContentWidth()
                 }
             }
         }
