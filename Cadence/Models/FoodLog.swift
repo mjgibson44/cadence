@@ -42,53 +42,20 @@ struct FoodLog: Codable, Equatable {
     /// "none" chip to go back to.
     static let mealOptions = ["Breakfast", "Lunch", "Dinner", "Snack"]
 
-    /// A named group of ingredients, alphabetical within the group. Long
-    /// enough to need the split: one 39-chip block was a wall to read, and
-    /// finding "Quinoa" in it meant scanning every row.
-    struct IngredientCategory: Identifiable {
-        let name: String
-        let items: [String]
-
-        var id: String { name }
-    }
-
-    /// The groups the form offers, in the order a plate is built rather than
-    /// alphabetically — the names are signposts, and sorting them would put
-    /// Drinks above Proteins.
-    static let ingredientCategories: [IngredientCategory] = [
-        IngredientCategory(name: "Proteins", items: [
-            "Black Beans", "Chickpeas", "Edamame", "Eggs", "Lentils",
-            "Protein Powder", "Tempeh", "Tofu",
-        ]),
-        IngredientCategory(name: "Nuts & Seeds", items: [
-            "Almonds", "Chia Seeds", "Flax Seeds", "Hemp Seeds", "Peanut Butter",
-            "Pumpkin Seeds", "Sesame Seeds", "Sunflower Seeds", "Tahini", "Walnuts",
-        ]),
-        IngredientCategory(name: "Vegetables", items: [
-            "Avocado", "Broccoli", "Carrots", "Cauliflower", "Garlic", "Kale",
-            "Mushrooms", "Onion", "Peppers", "Spinach", "Tomatoes",
-        ]),
-        IngredientCategory(name: "Grains & Starches", items: [
-            "Bread", "Oats", "Pasta", "Quinoa", "Rice", "Sweet Potato", "Tortilla",
-        ]),
-        IngredientCategory(name: "Fruit", items: [
-            "Banana", "Berries",
-        ]),
-        IngredientCategory(name: "Dairy & Alternatives", items: [
-            "Cheese", "Oat Milk", "Soy Milk", "Yogurt Breakfast",
-        ]),
-        IngredientCategory(name: "Drinks", items: [
-            "Coffee", "Tea",
-        ]),
-        IngredientCategory(name: "Extras", items: [
-            "Chocolate", "Hummus", "Olive Oil",
-        ]),
+    /// The foods the search field knows about, alphabetical so a saved meal
+    /// reads in one predictable order. Not a limit: the form saves whatever
+    /// was typed, known or not.
+    static let ingredientOptions: [String] = [
+        "Almonds", "Avocado", "Banana", "Berries", "Black Beans", "Bread",
+        "Broccoli", "Carrots", "Cauliflower", "Cheese", "Chia Seeds",
+        "Chickpeas", "Chocolate", "Coffee", "Edamame", "Eggs", "Flax Seeds",
+        "Garlic", "Hemp Seeds", "Hummus", "Kale", "Lentils", "Mushrooms",
+        "Oat Milk", "Oats", "Olive Oil", "Onion", "Pasta", "Peanut Butter",
+        "Peppers", "Protein Powder", "Pumpkin Seeds", "Quinoa", "Rice",
+        "Sesame Seeds", "Soy Milk", "Spinach", "Sunflower Seeds",
+        "Sweet Potato", "Tahini", "Tea", "Tempeh", "Tofu", "Tomatoes",
+        "Tortilla", "Walnuts", "Yogurt Breakfast",
     ]
-
-    /// Every ingredient, in category order. Selections are stored in this
-    /// order, so a meal reads the same way every time it's shown — grouped
-    /// the way it was picked rather than in tap order.
-    static let ingredientOptions: [String] = ingredientCategories.flatMap(\.items)
 
     static let beforeOptions = [
         "Hungry", "Stomach Tightness", "Headache", "Low Appetite",

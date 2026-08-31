@@ -216,19 +216,14 @@ final class SessionReflectionTests: XCTestCase {
         XCTAssertEqual(SessionReflectionSheet.rangeLabel(from: start, to: end), "11:30am-12:15pm")
     }
 
-    func testDayDisplayModeVisibility() {
-        XCTAssertTrue(DayDisplayMode.time.showsGrid)
-        XCTAssertFalse(DayDisplayMode.time.showsSessions)
-        XCTAssertFalse(DayDisplayMode.sessions.showsGrid)
-        XCTAssertTrue(DayDisplayMode.sessions.showsSessions)
-        XCTAssertTrue(DayDisplayMode.hybrid.showsGrid)
-        XCTAssertTrue(DayDisplayMode.hybrid.showsSessions)
-    }
-
-    func testHybridUsesColumnsOnlyWhenThereIsRoom() {
-        XCTAssertFalse(DayPageLayout.hybridUsesColumns(width: 759))
-        XCTAssertTrue(DayPageLayout.hybridUsesColumns(width: 760))
-        XCTAssertTrue(DayPageLayout.hybridUsesColumns(width: 1_000))
+    /// Anything typed into a search field that isn't a known option must
+    /// survive the save, after the known options in their canonical order.
+    func testOrderedAnswersKeepCustomEntries() {
+        let picked: Set<String> = ["Tired", "Motivated", "Overwhelmed"]
+        XCTAssertEqual(
+            SessionReflectionSheet.ordered(picked, canonical: SessionReflection.feelingOptions),
+            ["Tired", "Motivated", "Overwhelmed"]
+        )
     }
 
     func testSummaryEntriesAreEarliestFirst() {
@@ -237,7 +232,7 @@ final class SessionReflectionTests: XCTestCase {
         let third = entry(endingAt: Date(timeIntervalSince1970: 300))
 
         XCTAssertEqual(
-            SessionSummaryList.chronological([third, first, second]).map(\.id),
+            DaySummary.chronological([third, first, second]).map(\.id),
             [first.id, second.id, third.id]
         )
     }
@@ -257,7 +252,7 @@ final class SessionReflectionTests: XCTestCase {
         )
 
         XCTAssertEqual(
-            SessionSummaryList.chronological([note, longSession]).map(\.id),
+            DaySummary.chronological([note, longSession]).map(\.id),
             [longSession.id, note.id]
         )
     }

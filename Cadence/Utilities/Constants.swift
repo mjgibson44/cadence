@@ -6,7 +6,7 @@ import UIKit
 
 enum Constants {
     enum Duration {
-        static let sessionPresets: [Int] = [5, 10, 15, 20, 30, 45, 60]
+        static let sessionPresets: [Int] = [5, 10, 15, 20, 30, 45, 60, 90, 120]
         static let nextEventBuffer: TimeInterval = 2 * 60 // 2 minutes
     }
 

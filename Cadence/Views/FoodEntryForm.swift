@@ -1,11 +1,17 @@
 import SwiftUI
 
-/// The meal form: what was in it, how it sat before and after, and room for a
+/// The meal form: which meal it was, what was in it (a search that builds the
+/// list, not a wall of chips), how it sat before and after, and room for a
 /// note. Same shape as `SessionReflectionForm` — extracted from the sheet the
 /// same way so snapshots can render it, since ScrollView contents don't draw
 /// under ImageRenderer.
 struct FoodEntryForm: View {
     let tint: Color
+    /// Shown while the meal is being written now — a meal from earlier in the
+    /// day files at whatever time this is set to. Hidden when reopening an
+    /// existing entry, whose time is already on the record.
+    var showsTime: Bool = false
+    @Binding var time: Date
     @Binding var meal: String?
     @Binding var ingredients: Set<String>
     @Binding var before: Set<String>
@@ -16,15 +22,42 @@ struct FoodEntryForm: View {
         VStack(alignment: .leading, spacing: 28) {
             Spacer(minLength: 0)
             mealQuestion
+            if showsTime {
+                timeQuestion
+            }
             ingredientsQuestion
-            question("How did you feel before?", options: FoodLog.beforeOptions, selection: $before)
-            question("And after?", options: FoodLog.afterOptions, selection: $after)
+            question("How did you feel before?", options: FoodLog.beforeOptions,
+                     vocabularyKey: "foodBefore", placeholder: "Add a feeling…", selection: $before)
+            question("And after?", options: FoodLog.afterOptions,
+                     vocabularyKey: "foodAfter", placeholder: "Add a feeling…", selection: $after)
             notesQuestion
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 24)
         .padding(.vertical, 24)
+    }
+
+    /// When it was eaten: now by default, earlier if it's being backfilled.
+    private var timeQuestion: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            questionLabel("When?")
+            HStack(spacing: 8) {
+                TypeIcon(symbol: "clock", size: 14)
+                    .foregroundStyle(Theme.textPrimary)
+                DatePicker("", selection: $time, displayedComponents: .hourAndMinute)
+                    .labelsHidden()
+                    #if os(macOS)
+                    .datePickerStyle(.field)
+                    #else
+                    .datePickerStyle(.compact)
+                    #endif
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Theme.chip)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+        }
     }
 
     /// Which meal it was: one chip at a time, and tapping the chosen one
@@ -45,44 +78,30 @@ struct FoodEntryForm: View {
         }
     }
 
-    /// One block per category, each headed by its name. The categories are
-    /// spaced closer to each other than the form's questions are, so they read
-    /// as one question with sections rather than seven questions in a row.
     private var ingredientsQuestion: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            questionLabel("What was in it?")
-            ForEach(FoodLog.ingredientCategories) { category in
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(category.name)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Theme.textTertiary)
-                    chips(options: category.items, selection: $ingredients)
-                }
-            }
+        VStack(alignment: .leading, spacing: 12) {
+            questionLabel("What did you eat?")
+            MultiSelectSearchField(
+                placeholder: "Add a food…",
+                options: FoodLog.ingredientOptions,
+                vocabularyKey: "ingredients",
+                tint: tint,
+                selection: $ingredients
+            )
         }
     }
 
-    private func question(_ label: String, options: [String], selection: Binding<Set<String>>) -> some View {
+    private func question(_ label: String, options: [String], vocabularyKey: String,
+                          placeholder: String, selection: Binding<Set<String>>) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             questionLabel(label)
-            chips(options: options, selection: selection)
-        }
-    }
-
-    private func chips(options: [String], selection: Binding<Set<String>>) -> some View {
-        FlowLayout(spacing: 10) {
-            ForEach(options, id: \.self) { option in
-                chip(isOn: selection.wrappedValue.contains(option)) {
-                    if selection.wrappedValue.contains(option) {
-                        selection.wrappedValue.remove(option)
-                    } else {
-                        selection.wrappedValue.insert(option)
-                    }
-                } content: {
-                    Text(option)
-                        .font(.system(size: 16, weight: .semibold))
-                }
-            }
+            MultiSelectSearchField(
+                placeholder: placeholder,
+                options: options,
+                vocabularyKey: vocabularyKey,
+                tint: tint,
+                selection: selection
+            )
         }
     }
 

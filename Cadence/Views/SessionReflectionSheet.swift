@@ -17,6 +17,9 @@ struct SessionReflectionSheet: View {
     @State private var ingredients: Set<String> = []
     @State private var before: Set<String> = []
     @State private var after: Set<String> = []
+    /// When a fresh meal happened — now by default, editable so a meal from
+    /// earlier in the day still files at the time it was eaten.
+    @State private var entryTime: Date
 
     init(state: AppState, pending: PendingReflection) {
         self.state = state
@@ -30,6 +33,7 @@ struct SessionReflectionSheet: View {
         _ingredients = State(initialValue: Set(food?.ingredients ?? []))
         _before = State(initialValue: Set(food?.before ?? []))
         _after = State(initialValue: Set(food?.after ?? []))
+        _entryTime = State(initialValue: pending.startDate)
     }
 
     private var isFood: Bool { pending.kind == .food }
@@ -57,6 +61,8 @@ struct SessionReflectionSheet: View {
                         if isFood {
                             FoodEntryForm(
                                 tint: tint,
+                                showsTime: pending.source == .newEntry,
+                                time: $entryTime,
                                 meal: $meal,
                                 ingredients: $ingredients,
                                 before: $before,
@@ -87,20 +93,27 @@ struct SessionReflectionSheet: View {
                 cancelLabel: pending.source == .completedSession ? "Skip" : "Cancel",
                 tint: tint,
                 onCancel: { state.dismissReflection() },
-                onPrimary: { state.saveReflection(answers) }
+                // A fresh meal files at whatever time its form says; every
+                // other entry keeps the moment it was opened for.
+                onPrimary: {
+                    state.saveReflection(
+                        answers,
+                        at: isFood && pending.source == .newEntry ? entryTime : nil
+                    )
+                }
             )
         }
     }
 
-    /// What the open form is holding. Chips are written back in the order the
-    /// form offers them, so a meal or a session reads the same way every time
-    /// it's shown, whatever order the user tapped them in.
+    /// What the open form is holding. Answers are written back in the order
+    /// the options are defined, so a meal or a session reads the same way
+    /// every time it's shown, whatever order the user picked them in.
     private var answers: SessionReflection {
         guard isFood else {
             return SessionReflection(
                 mood: mood,
-                feelings: SessionReflection.feelingOptions.filter { feelings.contains($0) },
-                health: SessionReflection.healthOptions.filter { health.contains($0) },
+                feelings: Self.ordered(feelings, canonical: SessionReflection.feelingOptions),
+                health: Self.ordered(health, canonical: SessionReflection.healthOptions),
                 notes: notes
             )
         }
@@ -108,11 +121,17 @@ struct SessionReflectionSheet: View {
             notes: notes,
             food: FoodLog(
                 meal: meal,
-                ingredients: FoodLog.ingredientOptions.filter { ingredients.contains($0) },
-                before: FoodLog.beforeOptions.filter { before.contains($0) },
-                after: FoodLog.afterOptions.filter { after.contains($0) }
+                ingredients: Self.ordered(ingredients, canonical: FoodLog.ingredientOptions),
+                before: Self.ordered(before, canonical: FoodLog.beforeOptions),
+                after: Self.ordered(after, canonical: FoodLog.afterOptions)
             )
         )
+    }
+
+    /// Known options in their canonical order, then anything the search
+    /// fields let the user type in, alphabetically — never dropped.
+    static func ordered(_ selection: Set<String>, canonical: [String]) -> [String] {
+        canonical.filter { selection.contains($0) } + selection.subtracting(canonical).sorted()
     }
 
     // MARK: - Header
@@ -139,7 +158,7 @@ struct SessionReflectionSheet: View {
     @ViewBuilder
     private var headline: some View {
         if pending.isNote {
-            Text(isFood ? "Food Entry" : "New Entry")
+            Text(isFood ? "Food Entry" : "Mood Entry")
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)
@@ -229,11 +248,8 @@ struct SessionReflectionForm: View {
                     chip(isOn: mood == option) {
                         mood = mood == option ? nil : option
                     } content: {
-                        HStack(spacing: 8) {
-                            MoodFace(mood: option, size: 17)
-                            Text(option.label)
-                                .font(.system(size: 16, weight: .semibold))
-                        }
+                        Text(option.label)
+                            .font(.system(size: 16, weight: .semibold))
                     }
                 }
             }
@@ -243,20 +259,13 @@ struct SessionReflectionForm: View {
     private var feelingsQuestion: some View {
         VStack(alignment: .leading, spacing: 12) {
             questionLabel("What are you feeling?")
-            FlowLayout(spacing: 10) {
-                ForEach(SessionReflection.feelingOptions, id: \.self) { feeling in
-                    chip(isOn: feelings.contains(feeling)) {
-                        if feelings.contains(feeling) {
-                            feelings.remove(feeling)
-                        } else {
-                            feelings.insert(feeling)
-                        }
-                    } content: {
-                        Text(feeling)
-                            .font(.system(size: 16, weight: .semibold))
-                    }
-                }
-            }
+            MultiSelectSearchField(
+                placeholder: "Add a feeling…",
+                options: SessionReflection.feelingOptions,
+                vocabularyKey: "feelings",
+                tint: tint,
+                selection: $feelings
+            )
         }
     }
 
@@ -289,20 +298,13 @@ struct SessionReflectionForm: View {
     private var healthQuestion: some View {
         VStack(alignment: .leading, spacing: 12) {
             questionLabel("Health")
-            FlowLayout(spacing: 10) {
-                ForEach(SessionReflection.healthOptions, id: \.self) { symptom in
-                    chip(isOn: health.contains(symptom)) {
-                        if health.contains(symptom) {
-                            health.remove(symptom)
-                        } else {
-                            health.insert(symptom)
-                        }
-                    } content: {
-                        Text(symptom)
-                            .font(.system(size: 16, weight: .semibold))
-                    }
-                }
-            }
+            MultiSelectSearchField(
+                placeholder: "Add a symptom…",
+                options: SessionReflection.healthOptions,
+                vocabularyKey: "health",
+                tint: tint,
+                selection: $health
+            )
         }
     }
 

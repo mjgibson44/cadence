@@ -55,19 +55,12 @@ final class FoodEntryTests: XCTestCase {
         XCTAssertFalse(SessionReflection(notes: "just a note", food: FoodLog()).isEmpty)
     }
 
-    /// The point of the categories is that an ingredient can be found without
-    /// reading the whole block, which only holds while each one is sorted.
-    func testEachCategoryIsAlphabetical() {
-        for category in FoodLog.ingredientCategories {
-            XCTAssertEqual(category.items, category.items.sorted(),
-                           "\(category.name) is out of alphabetical order")
-        }
-    }
-
-    func testNoIngredientIsListedTwice() {
+    /// The list is the canonical save order, so it has to stay predictable:
+    /// alphabetical, with no food listed twice.
+    func testIngredientOptionsAreAlphabeticalAndUnique() {
         let all = FoodLog.ingredientOptions
+        XCTAssertEqual(all, all.sorted())
         XCTAssertEqual(all.count, Set(all).count)
-        XCTAssertEqual(all.count, FoodLog.ingredientCategories.reduce(0) { $0 + $1.items.count })
     }
 
     // MARK: - Filing
@@ -89,6 +82,19 @@ final class FoodEntryTests: XCTestCase {
         // It is not a session, so nothing that counts time may move.
         XCTAssertEqual(entry.durationSeconds, 0)
         XCTAssertEqual(state.statsStore.today.totalSessions, 0)
+    }
+
+    /// A meal written up after the fact files at the time it was eaten, so it
+    /// sorts into its real place in the day.
+    func testABackdatedMealFilesAtItsOwnTime() {
+        let state = makeState()
+        state.beginNewEntry(kind: .food)
+        let earlier = Date().addingTimeInterval(-3 * 3600)
+        state.saveReflection(sampleMeal(), at: earlier)
+
+        let entry = try! XCTUnwrap(state.statsStore.today.sessionLog.first)
+        XCTAssertEqual(entry.startDate.timeIntervalSince1970,
+                       earlier.timeIntervalSince1970, accuracy: 0.5)
     }
 
     func testAnEmptyMealFilesNothing() {

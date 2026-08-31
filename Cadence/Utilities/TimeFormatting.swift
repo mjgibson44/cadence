@@ -70,6 +70,34 @@ enum TimeFormatting {
         return "\(startTime)-\(endTime)\(endSuffix)"
     }
 
+    /// The Day/Summary rows' terse clock: no am/pm, and no ":00" on a whole
+    /// hour — "7:30", "10". The rows sit inside a dated day and read in
+    /// order, so the half-day suffix says nothing the neighbours don't.
+    static func compactClock(minutesFromMidnight: Int) -> String {
+        let normalized = ((minutesFromMidnight % 1440) + 1440) % 1440
+        var hour = (normalized / 60) % 12
+        if hour == 0 { hour = 12 }
+        let minute = normalized % 60
+        return minute == 0 ? "\(hour)" : String(format: "%d:%02d", hour, minute)
+    }
+
+    static func compactClock(of date: Date) -> String {
+        compactClock(minutesFromMidnight: minutesFromMidnight(of: date))
+    }
+
+    /// "7:30-7:45", "10-11:15" — a session's span in the terse clock.
+    static func compactRange(from start: Date, to end: Date) -> String {
+        "\(compactClock(of: start))-\(compactClock(of: end))"
+    }
+
+    /// The sleep row's duration: "9hrs", or "8.5hrs" on a half hour.
+    static func sleepHours(minutes: Int) -> String {
+        let hours = Double(minutes) / 60
+        return hours == hours.rounded()
+            ? "\(Int(hours))hrs"
+            : String(format: "%.1fhrs", hours)
+    }
+
     static func minutesFromMidnight(of date: Date) -> Int {
         let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
         return (parts.hour ?? 0) * 60 + (parts.minute ?? 0)

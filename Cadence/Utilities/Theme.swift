@@ -54,6 +54,11 @@ enum Theme {
     // Accent (buttons, selection, habit fills)
     static let accent = Color(hex: 0xD9A03C)
 
+    // Entry kinds without a session type behind them: meals and mood entries
+    // carry their own colors, matching their icons.
+    static let food = Color(hex: 0x67CC2D)
+    static let mood = Color(hex: 0xB75D1D)
+
     // Summary status bands: on target / off target / well off target.
     static let statusGood = Color(hex: 0x3DC24B)
     static let statusWarn = Color(hex: 0xD0982F)
@@ -88,12 +93,15 @@ enum Theme {
         "calendar": "IconCalendar",
         "gearshape": "IconSettings",
         "exclamationmark.triangle": "IconAlert",
+        "drop": "IconDroplet",
+        "heart": "IconHeart",
     ]
 
     /// Icons offered by StylePicker (habits and session types) — the custom set.
     static let pickerIcons: [String] = [
         "face.smiling", "sun.max", "moon", "cursorarrow", "pause.fill",
         "bolt.fill", "video.fill", "clock", "calendar", "exclamationmark.triangle",
+        "drop", "heart",
     ]
 
     /// Colors offered by StylePicker — the block palette.
@@ -145,79 +153,39 @@ struct IconButton: View {
     }
 }
 
-/// `IconButton` that drops a menu instead of firing an action — the header's
-/// +. Same icon, same hover square, so it sits flush beside the gear rather
-/// than as a control of a different kind.
-struct IconMenuButton<Content: View>: View {
-    let symbol: String
-    var size: CGFloat = 17
-    var box: CGFloat = 28
-    var help: String?
-    @ViewBuilder let content: () -> Content
-    @State private var isHovered = false
+/// The date chip the full-screen entry sheets share: shows the picked day and
+/// drops a graphical calendar to change it. Only past days can be picked —
+/// these sheets record what happened, not plans.
+struct DateChip: View {
+    let date: Date
+    let onPick: (Date) -> Void
+
+    @State private var showPicker = false
 
     var body: some View {
-        Menu {
-            content()
+        Button {
+            showPicker.toggle()
         } label: {
-            TypeIcon(symbol: symbol, size: size)
-                .foregroundStyle(isHovered ? Theme.textPrimary : Theme.textSecondary)
-                .frame(width: box, height: box)
-                .background(isHovered ? Theme.chip : .clear)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
-        }
-        // Without both of these the menu draws as a bordered popup button with
-        // a chevron, which is not what the rest of the header looks like.
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
-        .frame(width: box, height: box)
-        .onHover { isHovered = $0 }
-        .help(help ?? "")
-    }
-}
-
-/// A row of mutually exclusive labeled segments ("Time" | "Sessions" |
-/// "Hybrid"): the active one fills amber, the rest stay chip-colored.
-struct SegmentedPicker<Option: Hashable>: View {
-    let options: [Option]
-    let label: (Option) -> String
-    @Binding var selection: Option
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(options, id: \.self) { option in
-                segment(label(option), selected: option == selection) { selection = option }
+            HStack(spacing: 7) {
+                TypeIcon(symbol: "calendar", size: 13)
+                    .foregroundStyle(Theme.textPrimary)
+                Text(date.formatted(.dateTime.month(.abbreviated).day().year()))
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.textPrimary)
             }
-        }
-        .background(Theme.chip)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
-    }
-
-    private func segment(_ text: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(text)
-                .font(.system(size: 14, weight: .semibold))
-                .lineLimit(1)
-                .fixedSize()
-                .foregroundStyle(selected ? Theme.onFill : Theme.textSecondary)
-                .padding(.horizontal, 11)
-                .padding(.vertical, 7)
-                .background(selected ? Theme.accent : .clear)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Theme.chip)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
         }
         .buttonStyle(.plain)
-    }
-}
-
-/// The two-option case ("Avg" | "Time") over a Bool binding.
-struct SegmentedToggle: View {
-    let first: String
-    let second: String
-    @Binding var isSecondSelected: Bool
-
-    var body: some View {
-        SegmentedPicker(options: [false, true], label: { $0 ? second : first },
-                        selection: $isSecondSelected)
+        .popover(isPresented: $showPicker) {
+            DatePicker("", selection: Binding(get: { date }, set: onPick),
+                       in: ...Date(), displayedComponents: .date)
+                .datePickerStyle(.graphical)
+                .labelsHidden()
+                .padding(12)
+        }
     }
 }
 

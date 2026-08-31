@@ -14,16 +14,6 @@ enum SessionMood: String, Codable, CaseIterable, Identifiable {
         case .low: "Low"
         }
     }
-
-    /// How the drawn face's mouth curves: up, flat, down. SF Symbols has a
-    /// smiling face but no neutral or frowning one, so the set is drawn.
-    var mouthCurve: CGFloat {
-        switch self {
-        case .great: 1
-        case .meh: 0
-        case .low: -1
-        }
-    }
 }
 
 /// What the user said about a session once it ended: an overall mood, any

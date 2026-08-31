@@ -7,14 +7,56 @@ struct SleepEntry: Codable, Equatable {
     var dateKey: String // yyyy-MM-dd of the morning you woke up
     var bedMinutes: Int?
     var wakeMinutes: Int?
+    /// How the night went, beyond its hours: symptoms picked or typed on the
+    /// entry sheet, and free text.
+    var symptoms: [String]
+    var notes: String
 
-    /// The Sleep grid's night window: 9:00pm the evening before → 1:00am.
-    static let nightWindow = (-180, 60)
-    /// The morning window: 6:00am → 10:00am.
-    static let morningWindow = (360, 600)
-    static let slotMinutes = 30
-    static let slotsPerWindow = 8
+    init(dateKey: String, bedMinutes: Int?, wakeMinutes: Int?,
+         symptoms: [String] = [], notes: String = "") {
+        self.dateKey = dateKey
+        self.bedMinutes = bedMinutes
+        self.wakeMinutes = wakeMinutes
+        self.symptoms = symptoms
+        self.notes = notes
+    }
+
+    /// Hand-written so every night saved before symptoms existed still
+    /// decodes — a missing key is simply "nothing noted".
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        dateKey = try container.decode(String.self, forKey: .dateKey)
+        bedMinutes = try container.decodeIfPresent(Int.self, forKey: .bedMinutes)
+        wakeMinutes = try container.decodeIfPresent(Int.self, forKey: .wakeMinutes)
+        symptoms = try container.decodeIfPresent([String].self, forKey: .symptoms) ?? []
+        notes = try container.decodeIfPresent(String.self, forKey: .notes) ?? ""
+    }
+
+    /// Nothing recorded at all — the store treats saving one of these as a
+    /// delete.
+    var isEmpty: Bool {
+        bedMinutes == nil && wakeMinutes == nil && symptoms.isEmpty
+            && notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// The symptom words the sleep entry offers; the search field also learns
+    /// whatever else gets typed.
+    static let symptomOptions = [
+        "Trouble Falling Asleep", "Woke During Night", "Woke Up Early",
+        "Restless", "Nightmares", "Groggy Morning", "Snoring",
+    ]
+
+    /// The entry grid's night window: 8:00pm the evening before → 3:00am.
+    static let nightWindow = (-240, 180)
+    /// The morning window: 3:00am → noon.
+    static let morningWindow = (180, 720)
+    static let slotMinutes = 15
     static var slotsPerHour: Int { 60 / slotMinutes }
+
+    /// How many cells a window draws — the windows are different lengths.
+    static func slots(in window: (Int, Int)) -> Int {
+        (window.1 - window.0) / slotMinutes
+    }
 
     /// 0-based 30-minute slot inside the night window, nil when out of range.
     var bedSlot: Int? { Self.slot(for: bedMinutes, window: Self.nightWindow) }

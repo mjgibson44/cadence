@@ -32,7 +32,9 @@ enum BarSegments {
         if sleepMinutes >= 1 {
             segments.append(BarSegment(
                 id: DayTimeline.sleepTypeId,
-                color: Theme.nightDim,
+                // The same blue as the sleep row's cells, so the bar's leading
+                // segment and the row below it read as one fact.
+                color: Theme.typeBlue,
                 fraction: min(1, Double(sleepMinutes) / (24 * 60))
             ))
         }
@@ -51,7 +53,9 @@ struct TypeBar: View {
     var height: CGFloat = 14
     var cornerRadius: CGFloat = Theme.radius
 
-    private static let gap: CGFloat = 6
+    /// Matches the day grids' cell gap, so the bar and the cells below it
+    /// read as one system.
+    private static let gap: CGFloat = DaySummaryLayout.cellGap
     private static let minSegmentWidth: CGFloat = 10
 
     var body: some View {

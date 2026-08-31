@@ -77,8 +77,6 @@ struct SettingsContent: View {
             sectionDivider
             sessionTypesSection
             sectionDivider
-            displaySection
-            sectionDivider
             #if os(macOS)
             remindersSection
             sectionDivider
@@ -139,64 +137,6 @@ struct SettingsContent: View {
             ChipButton(label: buttonLabel, action: action)
         }
         .padding(.bottom, 16)
-    }
-
-    // MARK: - UI display options
-
-    private var displaySection: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("UI Display")
-                .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(Theme.textPrimary)
-                .scalableTitle()
-                .padding(.bottom, 16)
-
-            settingRow("Day page shows") {
-                SegmentedPicker(
-                    options: DayDisplayMode.allCases,
-                    label: { $0.label },
-                    selection: Binding(
-                        get: { state.dayDisplayMode },
-                        set: { state.dayDisplayMode = $0 }
-                    )
-                )
-            }
-            settingRow("Summary shows sessions as") {
-                SegmentedToggle(first: "Avg", second: "Time", isSecondSelected: Binding(
-                    get: { state.weekTimelineMode },
-                    set: { state.weekTimelineMode = $0 }
-                ))
-            }
-            optionRow("Show sleep column in Summary", isOn: Binding(
-                get: { state.weekShowSleep },
-                set: { state.weekShowSleep = $0 }
-            ))
-            optionRow("Show habits column in Summary", isOn: Binding(
-                get: { state.weekShowHabits },
-                set: { state.weekShowHabits = $0 }
-            ))
-            optionRow("List sessions in Summary", isOn: Binding(
-                get: { state.summaryShowSessions },
-                set: { state.summaryShowSessions = $0 }
-            ))
-        }
-    }
-
-    /// A label on the left and a control on the right. The label shrinks
-    /// rather than shoving a three-segment picker off a narrow window.
-    private func settingRow<Control: View>(
-        _ label: String,
-        @ViewBuilder control: () -> Control
-    ) -> some View {
-        HStack(spacing: 12) {
-            Text(label)
-                .font(.system(size: 18))
-                .foregroundStyle(Theme.textPrimary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-            Spacer(minLength: 8)
-            control()
-        }
     }
 
     private func optionRow(_ label: String, isOn: Binding<Bool>) -> some View {

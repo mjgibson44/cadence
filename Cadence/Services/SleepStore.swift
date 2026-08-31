@@ -62,9 +62,9 @@ final class SleepStore {
     }
 
     func setEntry(_ entry: SleepEntry) {
-        // Clearing both ends is a delete, recorded as a tombstone so a stale
+        // Clearing everything is a delete, recorded as a tombstone so a stale
         // device can't bring the old night back on merge.
-        if entry.bedMinutes == nil && entry.wakeMinutes == nil {
+        if entry.isEmpty {
             records[entry.dateKey] = .tombstone()
         } else {
             records[entry.dateKey] = Mergeable(entry)
