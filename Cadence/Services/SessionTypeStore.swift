@@ -35,10 +35,16 @@ final class SessionTypeStore {
 
     private static let newTypeColorCycle: [NamedColor] = [.teal, .pink, .indigo, .mint, .cyan, .brown]
 
+    /// Break shipped with the pause icon before the coffee cup existed.
+    /// One-shot flag: a Break still on the old default follows it to the new
+    /// one, but nobody who picks pause back afterwards gets overridden again.
+    private static let breakCoffeeMigrationKey = "cadence.breakIcon.coffee"
+
     init(persisted: Bool = true) {
         self.persisted = persisted
         if persisted {
             load()
+            migrateBreakIconToCoffee()
         } else {
             seedDefaults()
         }
@@ -148,6 +154,15 @@ final class SessionTypeStore {
             return
         }
         seedDefaults()
+    }
+
+    private func migrateBreakIconToCoffee() {
+        guard !UserDefaults.standard.bool(forKey: Self.breakCoffeeMigrationKey) else { return }
+        UserDefaults.standard.set(true, forKey: Self.breakCoffeeMigrationKey)
+        if var breakType = config(for: "break"), breakType.icon == "pause.fill" {
+            breakType.icon = "cup.and.saucer.fill"
+            update(breakType)
+        }
     }
 
     private func seedDefaults() {

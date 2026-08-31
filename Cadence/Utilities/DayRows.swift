@@ -122,6 +122,34 @@ enum DayTimeline {
         return blocks
     }
 
+    /// Coarsens the 288 five-minute blocks into ticks of `blocksPerTick`
+    /// blocks each: a tick takes whichever value covers the most of its
+    /// blocks (a tie keeps whichever reached that coverage first), so a short
+    /// session still claims the tick it lives in rather than vanishing at a
+    /// coarse grain. Empty blocks don't vote — only an entirely empty tick
+    /// stays nil.
+    static func tickValues<T: Hashable>(blocks: [T?], blocksPerTick: Int) -> [T?] {
+        guard blocksPerTick > 1 else { return blocks }
+        var ticks: [T?] = []
+        ticks.reserveCapacity(blocks.count / blocksPerTick)
+        var start = 0
+        while start + blocksPerTick <= blocks.count {
+            var counts: [T: Int] = [:]
+            var winner: T?
+            for value in blocks[start..<(start + blocksPerTick)] {
+                guard let value else { continue }
+                let count = counts[value, default: 0] + 1
+                counts[value] = count
+                if count > (winner.flatMap { counts[$0] } ?? 0) {
+                    winner = value
+                }
+            }
+            ticks.append(winner)
+            start += blocksPerTick
+        }
+        return ticks
+    }
+
     struct TimelineSegment: Equatable {
         let typeId: String
         let start: Int

@@ -12,8 +12,6 @@ struct DayView: View {
     @State private var isAwayFromToday = false
 
     static let scrollSpace = "dayScroll"
-    /// How far above the bottom the scroll must sit before the button shows.
-    private static let awayThreshold: CGFloat = 240
 
     var body: some View {
         let rows = DayRows.rows(from: earliestDataDate)
@@ -24,9 +22,12 @@ struct DayView: View {
                     // Periodic so the average bar and the running session's
                     // cells creep forward without any interaction.
                     TimelineView(.periodic(from: .now, by: 15)) { context in
-                        DayList(state: state, rows: rows, pageWidth: geo.size.width, now: context.date)
+                        DayList(
+                            state: state, rows: rows, pageWidth: geo.size.width, now: context.date,
+                            viewportHeight: geo.size.height,
+                            onTodayVisibilityChange: { isAwayFromToday = !$0 }
+                        )
                     }
-                    .background(bottomTracker(viewportHeight: geo.size.height))
                 }
                 .coordinateSpace(name: Self.scrollSpace)
                 .onAppear {
@@ -61,19 +62,6 @@ struct DayView: View {
         return [earliestSession, state.sleepStore.earliestDate].compactMap(\.self).min()
     }
 
-    /// Watches how far the content's bottom edge sits below the viewport —
-    /// zero when the page is scrolled to today, growing as it scrolls back.
-    private func bottomTracker(viewportHeight: CGFloat) -> some View {
-        GeometryReader { geo in
-            let away = geo.frame(in: .named(Self.scrollSpace)).maxY - viewportHeight
-                > Self.awayThreshold
-            Color.clear
-                .onChange(of: away, initial: true) { _, new in
-                    isAwayFromToday = new
-                }
-        }
-    }
-
     private func backToTodayButton(action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 8) {
@@ -102,6 +90,10 @@ struct DayList: View {
     var now: Date = Date()
     /// Snapshot renders have no scroll space to measure against.
     var stickyHeaders: Bool = true
+    /// The scroll viewport's height, for judging what's on screen.
+    var viewportHeight: CGFloat = 0
+    /// Fires with whether any part of today's section is currently visible.
+    var onTodayVisibilityChange: ((Bool) -> Void)? = nil
 
     var body: some View {
         let statsByDay = Dictionary(uniqueKeysWithValues: state.statsStore.allDays.map { ($0.date, $0) })
@@ -109,14 +101,25 @@ struct DayList: View {
             ForEach(rows) { row in
                 let stats = statsByDay[row.key]
                 let isExpanded = state.isSummaryDayExpanded(row.key)
-                StickyDaySection(isSticky: stickyHeaders) {
+                StickyDaySection(
+                    isSticky: stickyHeaders,
+                    headerHeight: DaySummaryLayout.headerHeight(isExpanded: isExpanded)
+                ) {
                     DaySummaryHeader(
                         date: row.date,
-                        segments: DaySummary.barSegments(state: state, dayKey: row.key,
-                                                         stats: stats, isToday: row.isToday, now: now),
+                        header: DaySummary.header(state: state, dayKey: row.key,
+                                                  stats: stats, isToday: row.isToday, now: now),
                         pageWidth: pageWidth,
+                        isToday: row.isToday,
                         isExpanded: isExpanded,
-                        onToggle: { state.toggleSummaryDay(row.key) }
+                        // Animated here, at the tap, so the header's height,
+                        // the rows and the padding all move in one transaction
+                        // — and the periodic TimelineView re-renders don't.
+                        onToggle: {
+                            withAnimation(.easeInOut(duration: 0.25)) {
+                                state.toggleSummaryDay(row.key)
+                            }
+                        }
                     )
                 } content: {
                     DaySummaryCard(
@@ -128,18 +131,46 @@ struct DayList: View {
                         pageWidth: pageWidth,
                         now: now
                     )
-                    // A collapsed day is only its header, whose own height
-                    // already spaces it evenly; padding an empty card would
-                    // leave more air below the bar than above it. An open day
-                    // gets real air above its first row and below its last.
-                    .padding(.top, isExpanded ? 18 : 0)
-                    .padding(.bottom, isExpanded ? 56 : 0)
+                    // A collapsed day is only its header, whose own edge
+                    // padding spaces it evenly top and bottom. An open day
+                    // repeats that same pad under its last row, so both ends
+                    // of the block match.
+                    .padding(.bottom, isExpanded ? DaySummaryLayout.dayEdgePad : 0)
 
                     Rectangle().fill(Theme.divider).frame(height: 1)
                 }
                 .id(row.key)
+                .background {
+                    if row.isToday { todayVisibilityTracker }
+                }
             }
         }
+    }
+
+    /// Today's section measured against the viewport: visible when any part
+    /// of it overlaps, so the "Back to today" button only appears once the
+    /// whole day has scrolled off — not merely once it stops being centered.
+    @ViewBuilder
+    private var todayVisibilityTracker: some View {
+        if let onTodayVisibilityChange, stickyHeaders {
+            GeometryReader { geo in
+                let isVisible = Self.isOnScreen(
+                    frame: geo.frame(in: .named(DayView.scrollSpace)),
+                    viewportHeight: viewportHeight
+                )
+                Color.clear
+                    .onChange(of: isVisible, initial: true) { _, new in
+                        onTodayVisibilityChange(new)
+                    }
+            }
+        }
+    }
+
+    /// Whether a section overlaps the viewport at all — its frame is measured
+    /// in the scroll space, so it sits above the top at negative y and below
+    /// the bottom past `viewportHeight`. Any overlap counts as showing.
+    static func isOnScreen(frame: CGRect, viewportHeight: CGFloat) -> Bool {
+        frame.maxY > 0 && frame.minY < viewportHeight
     }
 }
 
@@ -151,6 +182,8 @@ struct DayList: View {
 /// crash AppKit during live window resizes.
 private struct StickyDaySection<Header: View, Content: View>: View {
     var isSticky = true
+    /// This section's header height — expanded and collapsed days differ.
+    let headerHeight: CGFloat
     @ViewBuilder let header: () -> Header
     @ViewBuilder let content: () -> Content
 
@@ -169,7 +202,7 @@ private struct StickyDaySection<Header: View, Content: View>: View {
             if isSticky {
                 GeometryReader { geo in
                     let frame = geo.frame(in: .named(DayView.scrollSpace))
-                    let offset = Self.offset(for: frame)
+                    let offset = offset(for: frame)
                     Color.clear
                         .onChange(of: offset, initial: true) { _, new in
                             stickyOffset = new
@@ -179,9 +212,9 @@ private struct StickyDaySection<Header: View, Content: View>: View {
         }
     }
 
-    private static func offset(for frame: CGRect) -> CGFloat {
+    private func offset(for frame: CGRect) -> CGFloat {
         guard frame.minY < 0 else { return 0 }
-        return min(-frame.minY, max(0, frame.height - DaySummaryLayout.headerHeight))
+        return min(-frame.minY, max(0, frame.height - headerHeight))
     }
 }
 

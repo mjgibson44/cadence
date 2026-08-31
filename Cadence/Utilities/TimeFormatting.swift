@@ -70,22 +70,22 @@ enum TimeFormatting {
         return "\(startTime)-\(endTime)\(endSuffix)"
     }
 
-    /// The Day/Summary rows' terse clock: no am/pm, and no ":00" on a whole
-    /// hour — "7:30", "10". The rows sit inside a dated day and read in
-    /// order, so the half-day suffix says nothing the neighbours don't.
+    /// The Day rows' terse clock: no am/pm — the rows sit inside a dated day
+    /// and read in order, so the half-day suffix says nothing the neighbours
+    /// don't — but minutes always written ("7:30", "10:00"), so every time
+    /// reads as a time.
     static func compactClock(minutesFromMidnight: Int) -> String {
         let normalized = ((minutesFromMidnight % 1440) + 1440) % 1440
         var hour = (normalized / 60) % 12
         if hour == 0 { hour = 12 }
-        let minute = normalized % 60
-        return minute == 0 ? "\(hour)" : String(format: "%d:%02d", hour, minute)
+        return String(format: "%d:%02d", hour, normalized % 60)
     }
 
     static func compactClock(of date: Date) -> String {
         compactClock(minutesFromMidnight: minutesFromMidnight(of: date))
     }
 
-    /// "7:30-7:45", "10-11:15" — a session's span in the terse clock.
+    /// "7:30-7:45", "10:00-11:15" — a session's span in the terse clock.
     static func compactRange(from start: Date, to end: Date) -> String {
         "\(compactClock(of: start))-\(compactClock(of: end))"
     }

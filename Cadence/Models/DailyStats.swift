@@ -194,6 +194,26 @@ struct DailyStats: Codable, Equatable {
         return true
     }
 
+    /// Drops one entry by id and reverses its contribution to the running
+    /// totals (a note never contributed). Returns true when this day held it.
+    @discardableResult
+    mutating func removeEntry(id: UUID, modeFor: (String) -> SessionMode?) -> Bool {
+        guard let index = sessionLog.firstIndex(where: { $0.id == id }) else { return false }
+        let entry = sessionLog.remove(at: index)
+        guard !entry.isNote else { return true }
+        switch modeFor(entry.category) {
+        case .focus:
+            focusSessionsCompleted = max(0, focusSessionsCompleted - 1)
+            totalFocusSeconds = max(0, totalFocusSeconds - entry.durationSeconds)
+        case .break:
+            breakSessionsCompleted = max(0, breakSessionsCompleted - 1)
+            totalBreakSeconds = max(0, totalBreakSeconds - entry.durationSeconds)
+        case .none:
+            break
+        }
+        return true
+    }
+
     /// Drops sessionLog entries with duration <= maxSeconds and reverses
     /// their contribution to the running totals. Returns true if anything
     /// was removed.

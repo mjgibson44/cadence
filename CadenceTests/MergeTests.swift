@@ -102,6 +102,38 @@ final class StoreMergeTests: XCTestCase {
         XCTAssertFalse(store.isCompleted(id, on: key))
     }
 
+    func testDeleteEntryRemovesItAndReversesTotals() {
+        let stats = StatsStore(persisted: false)
+        let types = SessionTypeStore(persisted: false)
+        let entry = stats.recordFocusSession(durationSeconds: 1800, standingSeconds: 0,
+                                             typeId: "focus", startDate: Date())
+        stats.deleteEntry(id: entry.id, sessionTypeStore: types)
+        XCTAssertTrue(stats.today.sessionLog.isEmpty)
+        XCTAssertEqual(stats.today.focusSessionsCompleted, 0)
+        XCTAssertEqual(stats.today.totalFocusSeconds, 0)
+    }
+
+    func testDeletedSessionStaysDeletedThroughSync() {
+        // The union merge would resurrect a plainly-removed entry from the
+        // other device; the tombstone has to bury it in both directions.
+        let phone = StatsStore(persisted: false)
+        let mac = StatsStore(persisted: false)
+        let types = SessionTypeStore(persisted: false)
+        let entry = phone.recordFocusSession(durationSeconds: 1800, standingSeconds: 0,
+                                             typeId: "focus", startDate: Date())
+        mac.merge(remoteData: phone.syncPayload()!)
+        XCTAssertEqual(mac.today.sessionLog.map(\.id), [entry.id])
+
+        phone.deleteEntry(id: entry.id, sessionTypeStore: types)
+        mac.merge(remoteData: phone.syncPayload()!)
+        XCTAssertTrue(mac.today.sessionLog.isEmpty, "The tombstone should remove the mac's copy")
+
+        // The phone hears back from a mac that adopted the tombstone — and
+        // from its own pre-delete echo — and stays clean either way.
+        phone.merge(remoteData: mac.syncPayload()!)
+        XCTAssertTrue(phone.today.sessionLog.isEmpty)
+    }
+
     func testHabitReorderPersistsThroughRecords() {
         let store = HabitStore(persisted: false)
         store.add(name: "A"); store.add(name: "B"); store.add(name: "C")

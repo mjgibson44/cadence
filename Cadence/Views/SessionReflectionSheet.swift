@@ -20,6 +20,8 @@ struct SessionReflectionSheet: View {
     /// When a fresh meal happened — now by default, editable so a meal from
     /// earlier in the day still files at the time it was eaten.
     @State private var entryTime: Date
+    /// The Delete Entry press, waiting on its confirmation.
+    @State private var isConfirmingDelete = false
 
     init(state: AppState, pending: PendingReflection) {
         self.state = state
@@ -50,6 +52,7 @@ struct SessionReflectionSheet: View {
                 .padding(.horizontal, 24)
                 .padding(.top, 20)
                 .padding(.bottom, 20)
+                .sheetContentWidth()
 
             Rectangle().fill(Theme.divider).frame(height: 1)
 
@@ -57,33 +60,51 @@ struct SessionReflectionSheet: View {
             // questions and the keyboard together outgrow the screen.
             GeometryReader { geo in
                 ScrollView {
-                    Group {
-                        if isFood {
-                            FoodEntryForm(
-                                tint: tint,
-                                showsTime: pending.source == .newEntry,
-                                time: $entryTime,
-                                meal: $meal,
-                                ingredients: $ingredients,
-                                before: $before,
-                                after: $after,
-                                notes: $notes
-                            )
-                        } else {
-                            SessionReflectionForm(
-                                tint: tint,
-                                mood: $mood,
-                                feelings: $feelings,
-                                health: $health,
-                                notes: $notes
-                            )
+                    VStack(spacing: 0) {
+                        Group {
+                            if isFood {
+                                FoodEntryForm(
+                                    tint: tint,
+                                    showsTime: pending.source == .newEntry,
+                                    time: $entryTime,
+                                    meal: $meal,
+                                    ingredients: $ingredients,
+                                    before: $before,
+                                    after: $after,
+                                    notes: $notes
+                                )
+                            } else {
+                                SessionReflectionForm(
+                                    tint: tint,
+                                    mood: $mood,
+                                    feelings: $feelings,
+                                    health: $health,
+                                    notes: $notes
+                                )
+                            }
+                        }
+                        // Only an entry that already exists can be deleted —
+                        // the post-session prompt and a fresh form have
+                        // nothing logged behind them to remove.
+                        if pending.source == .summaryEdit {
+                            deleteButton
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 24)
+                                .padding(.bottom, 24)
                         }
                     }
                     .frame(minHeight: geo.size.height)
+                    .sheetContentWidth()
                 }
             }
         }
         .background(Theme.background)
+        .alert("Delete this entry?", isPresented: $isConfirmingDelete) {
+            Button("Cancel", role: .cancel) {}
+            Button("Delete", role: .destructive) { state.deleteReflectionEntry() }
+        } message: {
+            Text("This can’t be undone.")
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             SheetFooter(
                 primaryLabel: "Save",
@@ -132,6 +153,24 @@ struct SessionReflectionSheet: View {
     /// fields let the user type in, alphabetically — never dropped.
     static func ordered(_ selection: Set<String>, canonical: [String]) -> [String] {
         canonical.filter { selection.contains($0) } + selection.subtracting(canonical).sorted()
+    }
+
+    /// The red door out: deletes the logged entry this form is editing,
+    /// behind a confirmation.
+    private var deleteButton: some View {
+        Button {
+            isConfirmingDelete = true
+        } label: {
+            Text("Delete Entry")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Theme.onFill)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(Theme.statusBad)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+        }
+        .buttonStyle(.plain)
+        .help("Delete this entry")
     }
 
     // MARK: - Header

@@ -877,6 +877,15 @@ final class AppState {
         pendingReflection = nil
     }
 
+    /// Deletes the logged entry behind the open reflection form — the
+    /// confirmed "Delete Entry" press — and closes the form.
+    func deleteReflectionEntry() {
+        guard let pending = pendingReflection else { return }
+        statsStore.deleteEntry(id: pending.entryId, sessionTypeStore: sessionTypeStore)
+        syncService.push()
+        pendingReflection = nil
+    }
+
     private func cleanupSession() {
         _ = sitStandManager.stop()
         timerEngine.stop()

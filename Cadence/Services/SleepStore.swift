@@ -51,6 +51,19 @@ final class SleepStore {
         return result
     }
 
+    /// The bedtime the NEXT day's entry credits back to the end of this day,
+    /// in minutes from this day's midnight (10:30pm → 1350), with the key of
+    /// the morning entry that recorded it — so the day list can show the
+    /// night closing and tapping it edits the entry it came from. Nil until
+    /// the following morning is logged, or when bed fell after midnight.
+    func retroBedtime(forDayKey dateKey: String) -> (minutes: Int, entryDayKey: String)? {
+        guard let date = DayRows.date(for: dateKey),
+              let nextDay = Calendar.current.date(byAdding: .day, value: 1, to: date) else { return nil }
+        let nextKey = DayRows.key(for: nextDay)
+        guard let bed = entries[nextKey]?.bedMinutes, bed < 0 else { return nil }
+        return (24 * 60 + bed, nextKey)
+    }
+
     func minutes(forDayKey dateKey: String) -> Int {
         intervals(forDayKey: dateKey).reduce(0) { $0 + ($1.endMinute - $1.startMinute) }
     }

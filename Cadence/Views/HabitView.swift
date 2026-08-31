@@ -73,10 +73,9 @@ struct HabitView: View {
 
     var body: some View {
         let habits = state.habitStore.enabledHabits
+        // Today reads as the last row of the list itself, so the streak bars
+        // run into it unbroken.
         let rows = DayRows.rows(from: state.habitStore.earliestCompletionDate)
-        // Today is pinned at the bottom, so the scroll list stops before it.
-        let todayRow = rows.last(where: \.isToday)
-        let scrollRows = todayRow == nil ? rows : rows.dropLast().map { $0 }
 
         GeometryReader { geo in
             // Cells match the Day grid's rendered cell so all pages show
@@ -103,22 +102,14 @@ struct HabitView: View {
 
                         ScrollViewReader { proxy in
                             ScrollView {
-                                HabitDayList(columnOffset: columnOffset, store: state.habitStore, rows: scrollRows, habits: habits, cellWidth: cellWidth, hoveredHabitId: hoveredHabitId)
+                                HabitDayList(columnOffset: columnOffset, store: state.habitStore, rows: rows, habits: habits, cellWidth: cellWidth, hoveredHabitId: hoveredHabitId)
                                     .padding(.bottom, 16)
                             }
                             .onAppear {
-                                if let last = scrollRows.last {
+                                if let last = rows.last {
                                     proxy.scrollTo(last.key, anchor: .bottom)
                                 }
                             }
-                        }
-
-                        if let todayRow {
-                            Rectangle().fill(Theme.divider).frame(height: 1)
-                            HabitDayList(columnOffset: columnOffset, store: state.habitStore, rows: [todayRow], habits: habits,
-                                         cellWidth: cellWidth, hoveredHabitId: hoveredHabitId, pinnedToday: true)
-                                .padding(.top, 16)
-                                .padding(.bottom, 14)
                         }
                     }
                     .frame(width: geo.size.width, alignment: .leading)
@@ -152,7 +143,9 @@ struct HabitView: View {
                     }
                 }
 
+                Rectangle().fill(Theme.divider).frame(height: 1)
                 bottomBar(habits: habits)
+                    .padding(.top, 16)
             }
             // Pin to the window width so any residual overflow clips instead
             // of widening the stack and re-centering the divider/bottom bar.
@@ -277,14 +270,11 @@ struct HabitDayList: View {
     let habits: [Habit]
     let cellWidth: CGFloat
     var hoveredHabitId: String?
-    /// Rendering the pinned bottom row: no month divider or edge tabs, and
-    /// the label reads "Today".
-    var pinnedToday: Bool = false
 
     var body: some View {
         VStack(spacing: HabitLayout.rowGap) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                if row.isFirstOfMonth && !pinnedToday {
+                if row.isFirstOfMonth {
                     MonthDivider(label: row.monthLabel, labelColumnWidth: HabitLayout.labelWidth)
                         .padding(.horizontal, 20)
                 }
@@ -321,10 +311,10 @@ struct HabitDayList: View {
                     store.setCompleted(!completed, habitId: habit.id, on: row.key)
                 }
         } label: {
-            DayRowLabel(dayNumber: row.dayNumber, weekdayLetter: row.weekdayLetter, isToday: pinnedToday)
+            DayRowLabel(dayNumber: row.dayNumber, weekdayLetter: row.weekdayLetter, isToday: row.isToday)
         }
         .overlay {
-            if row.isToday && !pinnedToday {
+            if row.isToday {
                 HStack {
                     EdgeTab(side: .leading)
                     Spacer()
