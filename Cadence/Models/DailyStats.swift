@@ -19,6 +19,10 @@ struct SessionEntry: Codable, Equatable, Identifiable {
 
     var durationMinutes: Int { Int(durationSeconds / 60) }
 
+    /// A meal rather than a session or a written entry. Carried by the
+    /// reflection itself, so there's no second flag to keep in step.
+    var isFood: Bool { reflection?.food != nil }
+
     init(id: UUID, category: String, durationSeconds: TimeInterval,
          startDate: Date, endDate: Date, reflection: SessionReflection? = nil,
          isNote: Bool = false) {

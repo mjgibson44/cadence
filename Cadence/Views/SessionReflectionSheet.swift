@@ -11,6 +11,12 @@ struct SessionReflectionSheet: View {
     @State private var feelings: Set<String> = []
     @State private var health: Set<String> = []
     @State private var notes = ""
+    // The meal answers. Unused by the regular form, and vice versa — the two
+    // forms share this sheet's chrome and save path, not their questions.
+    @State private var meal: String?
+    @State private var ingredients: Set<String> = []
+    @State private var before: Set<String> = []
+    @State private var after: Set<String> = []
 
     init(state: AppState, pending: PendingReflection) {
         self.state = state
@@ -19,7 +25,14 @@ struct SessionReflectionSheet: View {
         _feelings = State(initialValue: Set(pending.initialReflection?.feelings ?? []))
         _health = State(initialValue: Set(pending.initialReflection?.health ?? []))
         _notes = State(initialValue: pending.initialReflection?.notes ?? "")
+        let food = pending.initialReflection?.food
+        _meal = State(initialValue: food?.meal)
+        _ingredients = State(initialValue: Set(food?.ingredients ?? []))
+        _before = State(initialValue: Set(food?.before ?? []))
+        _after = State(initialValue: Set(food?.after ?? []))
     }
+
+    private var isFood: Bool { pending.kind == .food }
 
     private var config: SessionTypeConfig? {
         state.sessionTypeStore.displayConfig(for: pending.typeId)
@@ -40,13 +53,26 @@ struct SessionReflectionSheet: View {
             // questions and the keyboard together outgrow the screen.
             GeometryReader { geo in
                 ScrollView {
-                    SessionReflectionForm(
-                        tint: tint,
-                        mood: $mood,
-                        feelings: $feelings,
-                        health: $health,
-                        notes: $notes
-                    )
+                    Group {
+                        if isFood {
+                            FoodEntryForm(
+                                tint: tint,
+                                meal: $meal,
+                                ingredients: $ingredients,
+                                before: $before,
+                                after: $after,
+                                notes: $notes
+                            )
+                        } else {
+                            SessionReflectionForm(
+                                tint: tint,
+                                mood: $mood,
+                                feelings: $feelings,
+                                health: $health,
+                                notes: $notes
+                            )
+                        }
+                    }
                     .frame(minHeight: geo.size.height)
                 }
             }
@@ -61,16 +87,32 @@ struct SessionReflectionSheet: View {
                 cancelLabel: pending.source == .completedSession ? "Skip" : "Cancel",
                 tint: tint,
                 onCancel: { state.dismissReflection() },
-                onPrimary: {
-                    state.saveReflection(SessionReflection(
-                        mood: mood,
-                        feelings: SessionReflection.feelingOptions.filter { feelings.contains($0) },
-                        health: SessionReflection.healthOptions.filter { health.contains($0) },
-                        notes: notes
-                    ))
-                }
+                onPrimary: { state.saveReflection(answers) }
             )
         }
+    }
+
+    /// What the open form is holding. Chips are written back in the order the
+    /// form offers them, so a meal or a session reads the same way every time
+    /// it's shown, whatever order the user tapped them in.
+    private var answers: SessionReflection {
+        guard isFood else {
+            return SessionReflection(
+                mood: mood,
+                feelings: SessionReflection.feelingOptions.filter { feelings.contains($0) },
+                health: SessionReflection.healthOptions.filter { health.contains($0) },
+                notes: notes
+            )
+        }
+        return SessionReflection(
+            notes: notes,
+            food: FoodLog(
+                meal: meal,
+                ingredients: FoodLog.ingredientOptions.filter { ingredients.contains($0) },
+                before: FoodLog.beforeOptions.filter { before.contains($0) },
+                after: FoodLog.afterOptions.filter { after.contains($0) }
+            )
+        )
     }
 
     // MARK: - Header
@@ -97,7 +139,7 @@ struct SessionReflectionSheet: View {
     @ViewBuilder
     private var headline: some View {
         if pending.isNote {
-            Text("New Entry")
+            Text(isFood ? "Food Entry" : "New Entry")
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)

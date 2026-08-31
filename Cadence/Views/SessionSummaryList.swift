@@ -84,6 +84,16 @@ struct SessionSummaryRow: View {
                     ForEach(entry.reflection?.health ?? [], id: \.self) { symptom in
                         healthLabel(symptom)
                     }
+                    ForEach(entry.reflection?.food?.ingredients ?? [], id: \.self) { ingredient in
+                        answerLabel(ingredient)
+                    }
+                }
+                if let phases = foodPhases {
+                    Text(phases)
+                        .font(.system(size: 15))
+                        .foregroundStyle(Theme.textTertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if let notes = entry.reflection?.trimmedNotes, !notes.isEmpty {
                     Text(notes)
@@ -96,15 +106,28 @@ struct SessionSummaryRow: View {
         }
     }
 
+    /// How the meal sat, on its own line: the ingredients above it are
+    /// already a long list of grey words, and "Hungry" filed among them would
+    /// read as something that was eaten.
+    private var foodPhases: String? {
+        guard let food = entry.reflection?.food else { return nil }
+        var parts: [String] = []
+        if !food.before.isEmpty { parts.append("Before: " + food.before.joined(separator: ", ")) }
+        if !food.after.isEmpty { parts.append("After: " + food.after.joined(separator: ", ")) }
+        return parts.isEmpty ? nil : parts.joined(separator: "   •   ")
+    }
+
     /// A note has no type to name, but a row that opened with bare grey text
     /// would read as a session whose type failed to load. Say what it is.
     @ViewBuilder
     private var typeLabel: some View {
         if entry.isNote {
             HStack(spacing: 7) {
-                Image(systemName: "square.and.pencil")
+                Image(systemName: entry.isFood ? "fork.knife" : "square.and.pencil")
                     .font(.system(size: 13, weight: .semibold))
-                Text("Entry")
+                // A meal that named itself says which one it was; the icon
+                // already says it was food.
+                Text(entry.isFood ? (entry.reflection?.food?.meal ?? "Food") : "Entry")
                     .font(.system(size: 15, weight: .semibold))
             }
             .foregroundStyle(Theme.textSecondary)

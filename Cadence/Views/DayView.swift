@@ -401,9 +401,6 @@ private struct DayBottomBar: View {
                 .foregroundStyle(Theme.textPrimary)
                 .scalableTitle()
             Spacer(minLength: 8)
-            ChipButton(label: "Add Entry") {
-                state.beginNewEntry()
-            }
             ChipButton(label: "Start Session") {
                 state.activePanel = .newSession
             }
@@ -430,20 +427,30 @@ private struct DayBottomBar: View {
             HStack(spacing: 12) {
                 nameBlock
                 Spacer(minLength: 8)
-                controlButtons
+                controlButtons(config: config)
             }
             // Narrow: name on top, controls wrap onto the next line(s).
             VStack(alignment: .leading, spacing: 12) {
                 nameBlock
-                FlowLayout(spacing: 8) { controlButtons }
+                FlowLayout(spacing: 8) { controlButtons(config: config) }
             }
         }
     }
 
-    @ViewBuilder private var controlButtons: some View {
+    /// While the sit/stand clock is running, the third chip drives the desk
+    /// rather than the session: standing up is the thing you want one click
+    /// away mid-session, and its label names the move to make. Types without
+    /// the clock keep the session switch there.
+    @ViewBuilder private func controlButtons(config: SessionTypeConfig) -> some View {
         ChipButton(label: "-5m") { state.subtractFiveMinutes() }
         ChipButton(label: "+5m") { state.addFiveMinutes() }
-        ChipButton(label: "Switch") { state.beginSwitch() }
+        if config.sitStandEnabled, state.sitStandManager.isActive {
+            ChipButton(label: state.sitStandManager.currentPhase.next == .stand ? "Stand up" : "Sit down") {
+                state.acceptPostureSwitch()
+            }
+        } else {
+            ChipButton(label: "Switch") { state.beginSwitch() }
+        }
         ChipButton(label: "End") { state.endSession() }
     }
 
@@ -503,7 +510,9 @@ private struct DayBottomBar: View {
 
     private func postureBanner(_ prompt: PosturePhase) -> some View {
         banner(icon: prompt.icon, message: "Time to \(prompt == .stand ? "stand up" : "sit down")") {
-            ChipButton(label: "Switch", prominent: true) { state.acceptPostureSwitch() }
+            ChipButton(label: prompt == .stand ? "Stand up" : "Sit down", prominent: true) {
+                state.acceptPostureSwitch()
+            }
             ChipButton(label: "Dismiss") { state.dismissPosturePrompt() }
         }
     }

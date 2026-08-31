@@ -112,8 +112,24 @@ struct RootView: View {
                     .foregroundStyle(Theme.textSecondary)
             }
 
-            IconButton(symbol: "gearshape", size: 17) {
-                state.activePanel = .settings
+            // The two icons keep their own hover boxes touching rather than
+            // sitting 18pt apart like the header's other items.
+            HStack(spacing: 0) {
+                IconMenuButton(symbol: "plus", size: 17, help: "Add an entry") {
+                    Button {
+                        state.beginNewEntry()
+                    } label: {
+                        Label("Regular Entry", systemImage: "square.and.pencil")
+                    }
+                    Button {
+                        state.beginNewEntry(kind: .food)
+                    } label: {
+                        Label("Food Entry", systemImage: "fork.knife")
+                    }
+                }
+                IconButton(symbol: "gearshape", size: 17) {
+                    state.activePanel = .settings
+                }
             }
             .padding(.trailing, -6)
         }

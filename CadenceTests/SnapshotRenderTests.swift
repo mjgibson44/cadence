@@ -68,6 +68,19 @@ final class SnapshotRenderTests: XCTestCase {
             dayStats.sessionLog[2].reflection = SessionReflection(
                 mood: .great, feelings: ["Motivated", "Energized"]
             )
+            // A meal, so the lists show one alongside the sessions.
+            dayStats.sessionLog.append(SessionEntry.note(
+                reflection: SessionReflection(
+                    notes: "Second lunch. Sat heavy.",
+                    food: FoodLog(
+                        meal: "Lunch",
+                        ingredients: ["Chickpeas", "Broccoli", "Rice", "Olive Oil"],
+                        before: ["Hungry", "Headache"],
+                        after: ["Tired"]
+                    )
+                ),
+                at: todayStart.addingTimeInterval(Double(offset) * 86400 + 12.75 * 3600)
+            ))
             // A standalone entry, so the lists show one filed among sessions.
             dayStats.sessionLog.append(SessionEntry.note(
                 reflection: SessionReflection(
@@ -184,6 +197,26 @@ final class SnapshotRenderTests: XCTestCase {
             initialReflection: nil, source: .newEntry, isNote: true
         )
         render(SessionReflectionSheet(state: state, pending: newEntry), name: "7d-new-entry")
+
+        let foodEntry = PendingReflection(
+            entryId: UUID(), typeId: "",
+            startDate: end, endDate: end,
+            initialReflection: nil, source: .newEntry, isNote: true, kind: .food
+        )
+        render(SessionReflectionSheet(state: state, pending: foodEntry), name: "7e-food-entry")
+        // Again, the questions themselves: the sheet's ScrollView renders blank.
+        render(
+            FoodEntryForm(
+                tint: Theme.typeGold,
+                meal: .constant("Lunch"),
+                ingredients: .constant(["Chickpeas", "Broccoli", "Rice"]),
+                before: .constant(["Hungry"]),
+                after: .constant(["Tired"]),
+                notes: .constant("")
+            ),
+            name: "7f-food-form",
+            canvas: CGSize(width: 480, height: 1500)
+        )
     }
 
     func testRenderAllModes() {
@@ -230,12 +263,15 @@ final class SnapshotRenderTests: XCTestCase {
         // Shared row height keeps Week / Habit / Sleep row heights consistent
         // with the Day grid.
         let rowHeight = DayGridLayout.matchingCell(pageWidth: size.width)
-        render(WeekList(state: state, rows: rows, barHeight: rowHeight), name: "2b-week-list")
-        // Each day grouped with its sessions underneath. This preference is
-        // persisted, and the test host *is* the app — so whatever the user
-        // had set has to go back exactly as it was.
+        // The setting decides whether days start open. It is persisted, and
+        // the test host *is* the app — so whatever the user had set has to go
+        // back exactly as it was.
         let showSessions = state.summaryShowSessions
         defer { state.summaryShowSessions = showSessions }
+        // Days shut: two bar rows apiece.
+        state.summaryShowSessions = false
+        render(WeekList(state: state, rows: rows, barHeight: rowHeight), name: "2b-week-list")
+        // Days open, each with its sessions underneath.
         state.summaryShowSessions = true
         render(WeekList(state: state, rows: Array(rows.suffix(3)), barHeight: rowHeight),
                name: "2c-week-list-sessions")

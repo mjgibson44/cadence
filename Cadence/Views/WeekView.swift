@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// One row per day: sleep amount, the day's sessions (as a 24-hour timeline
-/// or a stacked averages bar), and habit completion pips — with controls to
-/// toggle each column and the sessions display mode.
+/// One block per day: the day's sessions (as a 24-hour timeline or a stacked
+/// averages bar) on the first line, sleep and habits on the second, and the
+/// day's session list under both when the day is open.
 struct WeekView: View {
     @Bindable var state: AppState
 
@@ -13,22 +13,18 @@ struct WeekView: View {
             // Row height matches the Day grid's rendered cell so all pages
             // show consistent row heights for a given window size.
             let barHeight = DayGridLayout.matchingCell(pageWidth: geo.size.width)
-            VStack(spacing: 0) {
-                SummaryColumnHeader(state: state)
-                    .padding(.top, 12)
-                    .padding(.bottom, 12)
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        WeekList(state: state, rows: rows, barHeight: barHeight)
-                            .padding(.bottom, 16)
-                    }
-                    .onAppear {
-                        // Wait one layout turn so the target includes its
-                        // optional session-summary rows before aligning it.
-                        DispatchQueue.main.async {
-                            if let today = rows.last(where: \.isToday) {
-                                proxy.scrollTo(today.key, anchor: .bottom)
-                            }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    WeekList(state: state, rows: rows, barHeight: barHeight)
+                        .padding(.top, 16)
+                        .padding(.bottom, 16)
+                }
+                .onAppear {
+                    // Wait one layout turn so the target includes its
+                    // optional session-summary rows before aligning it.
+                    DispatchQueue.main.async {
+                        if let today = rows.last(where: \.isToday) {
+                            proxy.scrollTo(today.key, anchor: .bottom)
                         }
                     }
                 }
@@ -57,48 +53,15 @@ enum SummaryLayout {
     /// both suffixes ("11:30am-12:30pm") — so no row shrinks against its
     /// neighbours.
     static let sessionTimeColumnWidth: CGFloat = 122
-    // Two 80pt columns cost 160pt of a 393pt phone, leaving the sessions
-    // timeline — the column that carries the most information — squeezed.
-    #if os(macOS)
-    static let sleepColumnWidth: CGFloat = 80
-    static let habitColumnWidth: CGFloat = 80
-    #else
-    static let sleepColumnWidth: CGFloat = 46
-    static let habitColumnWidth: CGFloat = 46
-    #endif
     /// Looser than the grid pages: these rows are bars, not cells, so they
     /// need more breathing room to read as separate days.
     static let rowGap: CGFloat = 12
-}
-
-/// The column titles above the Summary rows, mirroring the row layout so
-/// each title sits over its column (hidden columns drop their title too).
-struct SummaryColumnHeader: View {
-    let state: AppState
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Color.clear.frame(width: SummaryLayout.labelWidth, height: 1)
-            if state.weekShowSleep {
-                columnLabel("Sleep")
-                    .frame(width: SummaryLayout.sleepColumnWidth, alignment: .leading)
-            }
-            columnLabel("Sessions")
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if state.weekShowHabits {
-                columnLabel("Habits")
-                    .frame(width: SummaryLayout.habitColumnWidth, alignment: .leading)
-            }
-        }
-        .padding(.horizontal, 20)
-    }
-
-    private func columnLabel(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 15, weight: .semibold))
-            .foregroundStyle(Theme.textSecondary)
-            .lineLimit(1)
-    }
+    /// The open/close chevron's column. Days with nothing to list still
+    /// reserve it, so every bar on the page starts and ends in line.
+    static let chevronWidth: CGFloat = 24
+    /// Between a day's two bar rows — tighter than `rowGap`, so the pair
+    /// reads as one day rather than as two.
+    static let stackGap: CGFloat = 8
 }
 
 /// The Week rows themselves — kept ScrollView-free so snapshots can render it.
@@ -108,8 +71,6 @@ struct WeekList: View {
     var barHeight: CGFloat = 26
 
     private let labelWidth = SummaryLayout.labelWidth
-    private let sleepColumnWidth = SummaryLayout.sleepColumnWidth
-    private let habitColumnWidth = SummaryLayout.habitColumnWidth
 
     var body: some View {
         let statsByDay = Dictionary(uniqueKeysWithValues: state.statsStore.allDays.map { ($0.date, $0) })
@@ -125,43 +86,43 @@ struct WeekList: View {
         }
     }
 
-    /// A day's summary row, plus that day's sessions beneath it when the
-    /// setting is on. The two are one unit — the divider closes the group, so
-    /// a day and its sessions never read as belonging to the day below.
-    @ViewBuilder
+    /// A day: its sessions bar, sleep and habits beneath it, and the day's
+    /// session list under both while the day is open. The divider closes the
+    /// group, so a day and its sessions never read as belonging to the day
+    /// below.
     private func dayGroup(_ row: DayRow, stats: DailyStats?) -> some View {
-        let entries = state.summaryShowSessions ? (stats?.sessionLog ?? []) : []
-        if entries.isEmpty {
-            weekRow(row, stats: stats)
-        } else {
-            VStack(alignment: .leading, spacing: SummaryLayout.rowGap) {
-                weekRow(row, stats: stats)
+        let entries = stats?.sessionLog ?? []
+        // A day with nothing logged has nothing to open.
+        let isExpanded = !entries.isEmpty && state.isSummaryDayExpanded(row.key)
+        return VStack(alignment: .leading, spacing: SummaryLayout.rowGap) {
+            VStack(alignment: .leading, spacing: SummaryLayout.stackGap) {
+                sessionsRow(row, stats: stats, canExpand: !entries.isEmpty, isExpanded: isExpanded)
+                if state.weekShowSleep || state.weekShowHabits {
+                    metricsRow(row)
+                }
+            }
+            if isExpanded {
                 SessionSummaryList(
                     entries: entries,
                     typeStore: state.sessionTypeStore,
                     onSelect: { state.editReflection(for: $0) }
                 )
                 .padding(.horizontal, 20)
-                Rectangle()
-                    .fill(Theme.divider)
-                    .frame(height: 1)
-                    .padding(.top, 4)
             }
+            Rectangle()
+                .fill(Theme.divider)
+                .frame(height: 1)
         }
     }
 
-    private func weekRow(_ row: DayRow, stats: DailyStats?) -> some View {
+    /// The day's headline: which day it is, what it was spent on, and the
+    /// control that opens it. The whole row is the target as well as the
+    /// chevron — the chevron is small, and the row is what you are pointing
+    /// at when you want to see the day.
+    private func sessionsRow(_ row: DayRow, stats: DailyStats?, canExpand: Bool, isExpanded: Bool) -> some View {
         HStack(spacing: 12) {
-            DayRowLabel(dayNumber: row.dayNumber, weekdayLetter: row.weekdayLetter, isToday: false)
+            DayRowLabel(dayNumber: row.dayNumber, weekdayLetter: row.weekdayLetter, isToday: row.isToday)
                 .frame(width: labelWidth, alignment: .leading)
-
-            if state.weekShowSleep {
-                SleepDurationBar(
-                    minutes: state.sleepStore.nightDuration(forDayKey: row.key),
-                    height: barHeight
-                )
-                .frame(width: sleepColumnWidth)
-            }
 
             if state.weekTimelineMode {
                 timelineBar(row, stats: stats)
@@ -171,7 +132,7 @@ struct WeekList: View {
                         stats: stats,
                         types: state.sessionTypeStore.orderedTypes,
                         activeSession: row.isToday ? state.activeSession : nil,
-                        // With the sleep column on, sleep is already shown —
+                        // With the sleep bar below, sleep is already shown —
                         // don't double-count it in the averages bar.
                         sleepMinutes: state.weekShowSleep ? 0 : state.sleepStore.minutes(forDayKey: row.key)
                     ),
@@ -180,20 +141,62 @@ struct WeekList: View {
                 )
             }
 
-            if state.weekShowHabits {
-                HabitProgressBar(store: state.habitStore, dateKey: row.key, height: barHeight)
-                    .frame(width: habitColumnWidth)
-            }
+            chevron(canExpand: canExpand, isExpanded: isExpanded, dayKey: row.key)
         }
         .padding(.horizontal, 20)
-        .overlay {
-            if row.isToday {
-                HStack {
-                    EdgeTab(side: .leading)
-                    Spacer()
-                    EdgeTab(side: .trailing)
-                }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            guard canExpand else { return }
+            state.toggleSummaryDay(row.key)
+        }
+        .help(canExpand ? (isExpanded ? "Hide this day's sessions" : "Show this day's sessions") : "")
+    }
+
+    /// Sleep and habits share the second line. Each says its own name now
+    /// that the page carries no column titles.
+    private func metricsRow(_ row: DayRow) -> some View {
+        HStack(spacing: 12) {
+            if state.weekShowSleep {
+                metricLabel("Sleep")
+                    .frame(width: labelWidth, alignment: .leading)
+                SleepDurationBar(
+                    minutes: state.sleepStore.nightDuration(forDayKey: row.key),
+                    height: barHeight
+                )
+            } else {
+                // Holds the label column so the habits bar stays in line with
+                // the sessions bar above it.
+                Color.clear.frame(width: labelWidth, height: 1)
             }
+
+            if state.weekShowHabits {
+                metricLabel("Habits")
+                    .fixedSize()
+                HabitProgressBar(store: state.habitStore, dateKey: row.key, height: barHeight)
+            }
+
+            // Clears the chevron's column above.
+            Color.clear.frame(width: SummaryLayout.chevronWidth, height: 1)
+        }
+        .padding(.horizontal, 20)
+    }
+
+    private func metricLabel(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 15))
+            .foregroundStyle(Theme.textSecondary)
+            .lineLimit(1)
+    }
+
+    @ViewBuilder
+    private func chevron(canExpand: Bool, isExpanded: Bool, dayKey: String) -> some View {
+        if canExpand {
+            IconButton(symbol: isExpanded ? "chevron.up" : "chevron.down",
+                       size: 13, box: SummaryLayout.chevronWidth) {
+                state.toggleSummaryDay(dayKey)
+            }
+        } else {
+            Color.clear.frame(width: SummaryLayout.chevronWidth, height: 1)
         }
     }
 

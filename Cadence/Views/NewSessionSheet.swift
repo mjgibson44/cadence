@@ -46,7 +46,7 @@ struct NewSessionSheet: View {
             }
             .padding(.bottom, 24)
 
-            sectionLabel("or, until…")
+            sectionLabel("or, until…", detail: untilDetail)
             FlowLayout(spacing: 10) {
                 untilTimeChip
                 if let next = state.calendarService.nextEvent {
@@ -66,6 +66,7 @@ struct NewSessionSheet: View {
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.background)
+        .onAppear { state.refreshUntilTimeIfStale() }
         .overlay(alignment: .top) { Rectangle().fill(Theme.divider).frame(height: 1) }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             SheetFooter(
@@ -79,11 +80,29 @@ struct NewSessionSheet: View {
         }
     }
 
-    private func sectionLabel(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: 17))
-            .foregroundStyle(Theme.textSecondary)
-            .padding(.bottom, 12)
+    private func sectionLabel(_ text: String, detail: String? = nil) -> some View {
+        HStack(spacing: 8) {
+            Text(text)
+                .font(.system(size: 17))
+                .foregroundStyle(Theme.textSecondary)
+            if let detail {
+                Text(detail)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Theme.textPrimary)
+            }
+        }
+        .padding(.bottom, 12)
+    }
+
+    /// How long an "until…" choice actually works out to. A clock time counts
+    /// to its next occurrence, so this is what says whether 2:30 means an hour
+    /// from now or the same time tomorrow.
+    private var untilDetail: String? {
+        guard state.isUntilTimeActive || state.isUntilNextEventActive
+            || state.isUntilEndOfEventActive else { return nil }
+        let seconds = state.resolvedDuration()
+        guard seconds > 0 else { return nil }
+        return TimeFormatting.shortDuration(seconds)
     }
 
     private func typeChip(_ config: SessionTypeConfig) -> some View {
