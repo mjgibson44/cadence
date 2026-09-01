@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// The two top-level views. The Day page carries the whole history — one
-/// collapsible card per day — so there is no separate Summary.
+/// The three top-level views. The Day page carries the whole history — one
+/// collapsible card per day — so there is no separate Summary; the Week page
+/// sums those days seven at a time.
 enum AppMode: String, CaseIterable, Identifiable {
-    case day, habit
+    case day, week, habit
 
     var id: String { rawValue }
     var label: String { rawValue.capitalized }

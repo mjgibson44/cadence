@@ -105,8 +105,10 @@ final class SnapshotRenderTests: XCTestCase {
         for (index, habit) in habits.habits.enumerated() {
             for offset in stride(from: -24, through: 0, by: 1) {
                 let day = todayStart.addingTimeInterval(Double(offset) * 86400)
-                // Different rhythm per habit so streaks and gaps both appear.
-                let done = (offset - index) % (index + 2) != 0
+                // Different rhythm per habit so streaks and gaps both appear;
+                // the first is kept every day, so the Week cards have a super
+                // habit to show.
+                let done = index == 0 || (offset - index) % (index + 2) != 0
                 habits.setCompleted(done, habitId: habit.id, on: DayRows.key(for: day))
             }
         }
@@ -222,6 +224,11 @@ final class SnapshotRenderTests: XCTestCase {
         render(RootView(state: state), name: "1g-day-phone",
                canvas: CGSize(width: 393, height: 852))
 
+        state.mode = .week
+        render(RootView(state: state), name: "2-week")
+        render(RootView(state: state), name: "2a-week-phone",
+               canvas: CGSize(width: 393, height: 852))
+
         state.mode = .habit
         render(RootView(state: state), name: "3-habit")
 
@@ -273,6 +280,19 @@ final class SnapshotRenderTests: XCTestCase {
                        stickyHeaders: false),
                name: "2c-day-list-past-open", canvas: CGSize(width: 480, height: 1500))
         if rows.count >= 2 { state.toggleSummaryDay(rows[rows.count - 2].key) }
+
+        // The week cards: a finished week and the one in progress, with its
+        // "complete Sunday" note.
+        let weekRows = Array(WeekRows.rows(from: nil, minimumWeeks: 3).suffix(2))
+        // Tall canvases: a stacked (single-column) card is much taller than a
+        // paired one, and a canvas it overflows compresses the text rather
+        // than spilling — the titles render a size small.
+        render(WeekList(state: state, rows: weekRows, pageWidth: size.width, stickyHeaders: false),
+               name: "2d-week-list", canvas: CGSize(width: 480, height: 2000))
+        render(WeekList(state: state, rows: weekRows, pageWidth: 393, stickyHeaders: false),
+               name: "2e-week-list-phone", canvas: CGSize(width: 393, height: 2000))
+        render(WeekList(state: state, rows: weekRows, pageWidth: 1000, stickyHeaders: false),
+               name: "2f-week-list-wide", canvas: CGSize(width: 1000, height: 1500))
 
         let habitRows = Array(DayRows.rows(from: nil, minimumDays: 25).suffix(24))
         let rowHeight = DayGridLayout.matchingCell(pageWidth: size.width)

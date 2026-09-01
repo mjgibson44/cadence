@@ -129,6 +129,19 @@ final class HabitStore {
         if !isCompleted(habitId, on: DayRows.key(for: day)) {
             day = calendar.date(byAdding: .day, value: -1, to: day)!
         }
+        return streak(for: habitId, endingOn: day)
+    }
+
+    /// What the streak stood at once `date` was over: the run of completed
+    /// days ending on it, and zero if the habit wasn't kept that day.
+    ///
+    /// No grace day, unlike `streak(for:asOf:)` — that grace exists because
+    /// today isn't finished yet, and a day in the past is. Asking a past
+    /// Sunday what the streak was should say it had lapsed, not report the
+    /// Saturday's run as though it survived.
+    func streak(for habitId: String, endingOn date: Date) -> Int {
+        let calendar = Calendar.current
+        var day = calendar.startOfDay(for: date)
         var count = 0
         while isCompleted(habitId, on: DayRows.key(for: day)) {
             count += 1

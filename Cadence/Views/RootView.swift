@@ -15,6 +15,7 @@ struct RootView: View {
 
             switch state.mode {
             case .day: DayView(state: state)
+            case .week: WeekView(state: state)
             case .habit: HabitView(state: state)
             }
 
