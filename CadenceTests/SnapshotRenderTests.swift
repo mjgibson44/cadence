@@ -229,6 +229,8 @@ final class SnapshotRenderTests: XCTestCase {
         render(RootView(state: state), name: "2a-week-phone",
                canvas: CGSize(width: 393, height: 852))
 
+        state.mode = .year
+        render(RootView(state: state), name: "2k-year")
         state.mode = .habit
         render(RootView(state: state), name: "3-habit")
 
@@ -246,53 +248,74 @@ final class SnapshotRenderTests: XCTestCase {
         // ScrollView contents don't render under ImageRenderer, so the page
         // and sheet bodies (extracted views) are rendered directly too.
         let today = Calendar.current.startOfDay(for: Date())
-        func dayCard(pageWidth: CGFloat) -> some View {
-            let key = DayRows.key(for: today)
-            return VStack(alignment: .leading, spacing: 0) {
-                DaySummaryHeader(
-                    date: today,
-                    header: DaySummary.header(state: state, dayKey: key,
-                                              stats: state.statsStore.today,
-                                              isToday: true, now: Date()),
-                    pageWidth: pageWidth
-                )
-                DaySummaryCard(state: state, dayKey: key,
-                               stats: state.statsStore.today, isToday: true, isExpanded: true,
-                               pageWidth: pageWidth)
-            }
-            .padding(.vertical, 20)
-        }
-        render(dayCard(pageWidth: size.width), name: "1f-day-card",
-               canvas: CGSize(width: 480, height: 1300))
-        render(dayCard(pageWidth: 393), name: "1h-day-card-phone",
-               canvas: CGSize(width: 393, height: 1300))
-        // Wide: the grids stretch to fill the space after the fixed columns.
-        render(dayCard(pageWidth: 1000), name: "1i-day-card-wide",
-               canvas: CGSize(width: 1000, height: 1200))
+        // The Day page's two columns: the quarter-hour grid on a phone, the
+        // five-minute grid once the window has room for it, and the same pair
+        // capped and centred on a wide window.
+        render(DayColumns(state: state, day: today, pageWidth: 480,
+                          viewportHeight: 900, scrolls: false),
+               name: "1f-day-columns", canvas: CGSize(width: 480, height: 900))
+        render(DayColumns(state: state, day: today, pageWidth: 393,
+                          viewportHeight: 660, scrolls: false),
+               name: "1h-day-columns-phone", canvas: CGSize(width: 393, height: 660))
+        render(DayColumns(state: state, day: today, pageWidth: 1000,
+                          viewportHeight: 900, scrolls: false),
+               name: "1i-day-columns-wide", canvas: CGSize(width: 1000, height: 900))
+        // A short window: the rows shrink so all 24 hours still fit.
+        render(DayColumns(state: state, day: today, pageWidth: 700,
+                          viewportHeight: 420, scrolls: false),
+               name: "1k-day-columns-short", canvas: CGSize(width: 700, height: 420))
+        // A past day: no meetings ahead of it, and the arrows can step on.
+        render(DayColumns(state: state, day: today.addingTimeInterval(-86400), pageWidth: 700,
+                          viewportHeight: 900, scrolls: false),
+               name: "1j-day-columns-past", canvas: CGSize(width: 700, height: 900))
 
-        // The day list: past days collapsed, today open at the bottom.
-        let rows = Array(DayRows.rows(from: nil, minimumDays: 8).suffix(4))
-        render(DayList(state: state, rows: rows, pageWidth: size.width, stickyHeaders: false),
-               name: "2b-day-list", canvas: CGSize(width: 480, height: 1700))
-        // A past day opened onto its entries.
-        if rows.count >= 2 { state.toggleSummaryDay(rows[rows.count - 2].key) }
-        render(DayList(state: state, rows: Array(rows.dropLast().suffix(2)), pageWidth: size.width,
-                       stickyHeaders: false),
-               name: "2c-day-list-past-open", canvas: CGSize(width: 480, height: 1500))
-        if rows.count >= 2 { state.toggleSummaryDay(rows[rows.count - 2].key) }
-
-        // The week cards: a finished week and the one in progress, with its
-        // "complete Sunday" note.
-        let weekRows = Array(WeekRows.rows(from: nil, minimumWeeks: 3).suffix(2))
+        // The week card: the one being lived, and a finished one.
+        let thisWeek = WeekRows.row(containing: Date())
+        let lastWeek = WeekRows.row(containing: Date().addingTimeInterval(-7 * 86400))
+        let statsByDay = state.statsByDay
         // Tall canvases: a stacked (single-column) card is much taller than a
         // paired one, and a canvas it overflows compresses the text rather
         // than spilling — the titles render a size small.
-        render(WeekList(state: state, rows: weekRows, pageWidth: size.width, stickyHeaders: false),
-               name: "2d-week-list", canvas: CGSize(width: 480, height: 2000))
-        render(WeekList(state: state, rows: weekRows, pageWidth: 393, stickyHeaders: false),
-               name: "2e-week-list-phone", canvas: CGSize(width: 393, height: 2000))
-        render(WeekList(state: state, rows: weekRows, pageWidth: 1000, stickyHeaders: false),
-               name: "2f-week-list-wide", canvas: CGSize(width: 1000, height: 1500))
+        render(PeriodCard(state: state, kind: .week, period: lastWeek, statsByDay: statsByDay,
+                          pageWidth: size.width),
+               name: "2d-week-card", canvas: CGSize(width: 480, height: 1100))
+        render(PeriodCard(state: state, kind: .week, period: thisWeek, statsByDay: statsByDay,
+                          pageWidth: 393),
+               name: "2e-week-card-phone", canvas: CGSize(width: 393, height: 1100))
+        render(PeriodCard(state: state, kind: .week, period: lastWeek, statsByDay: statsByDay,
+                          pageWidth: 1000),
+               name: "2f-week-card-wide", canvas: CGSize(width: 1000, height: 800))
+
+        // The month card: the same again over a month of days — habits in one
+        // column, day rows broken into weeks.
+        state.mode = .month
+        render(RootView(state: state), name: "2g-month")
+        let thisMonth = MonthRows.row(containing: Date())
+        render(PeriodCard(state: state, kind: .month, period: thisMonth, statsByDay: statsByDay,
+                          pageWidth: size.width),
+               name: "2h-month-card", canvas: CGSize(width: 480, height: 1500))
+        render(PeriodCard(state: state, kind: .month, period: thisMonth, statsByDay: statsByDay,
+                          pageWidth: 393),
+               name: "2i-month-card-phone", canvas: CGSize(width: 393, height: 1500))
+        render(PeriodCard(state: state, kind: .month, period: thisMonth, statsByDay: statsByDay,
+                          pageWidth: 1000),
+               name: "2j-month-card-wide", canvas: CGSize(width: 1000, height: 1400))
+
+        // The year card: the habit bars and the months' day rows. Rendered
+        // narrow — the whole year is far taller than any canvas, so this is
+        // the top of it.
+        let thisYear = YearRows.row(containing: Date())
+        // Pinned to the top and clipped: a year of day rows is several
+        // thousand points tall, and a canvas it overflows centres it, which
+        // would render the middle of June instead of the totals.
+        render(PeriodCard(state: state, kind: .year, period: thisYear, statsByDay: statsByDay,
+                          pageWidth: size.width)
+                .frame(height: 1400, alignment: .top).clipped(),
+               name: "2l-year-card", canvas: CGSize(width: 480, height: 1400))
+        render(PeriodCard(state: state, kind: .year, period: thisYear, statsByDay: statsByDay,
+                          pageWidth: 1000)
+                .frame(height: 1400, alignment: .top).clipped(),
+               name: "2m-year-card-wide", canvas: CGSize(width: 1000, height: 1400))
 
         let habitRows = Array(DayRows.rows(from: nil, minimumDays: 25).suffix(24))
         let rowHeight = DayGridLayout.matchingCell(pageWidth: size.width)

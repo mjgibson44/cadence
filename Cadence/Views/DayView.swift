@@ -1,211 +1,447 @@
 import SwiftUI
 
-/// The Day page: the whole history, one collapsible card per day, with today
-/// open and scrolled into view. Each day's header (its date and average bar)
-/// sticks to the top of the scroll area while the day's rows slide under it,
-/// and scrolling back into the past surfaces a "Back to today" button.
+/// Shared geometry for the Day page's two columns: the 24-hour grid on the
+/// left, the day's list on the right.
+enum DayLayout {
+    /// The pair stops growing here and centres in whatever's left over.
+    static let maxContentWidth: CGFloat = 860
+    /// One grid cell — a slice of an hour — and the air around it. One gap
+    /// for both axes, so the grid reads as an even field rather than as rows
+    /// that happen to sit near each other.
+    static let cellWidth: CGFloat = 8
+    static let cellGap: CGFloat = 4
+    /// The hour rows grow into a tall window and shrink to fit a short one.
+    /// All 24 always fit: the column doesn't scroll, so a row that didn't fit
+    /// would simply be missing.
+    static let minCellHeight: CGFloat = 9
+    static let maxCellHeight: CGFloat = 20
+    /// The hour's numeral or dot, and the air before its cells.
+    static let labelWidth: CGFloat = 22
+    static let labelGap: CGFloat = 12
+    /// The gutter each column keeps at both its edges.
+    static let gutter: CGFloat = 20
+    /// Cells per hour row: five-minute slices where there's room for twelve,
+    /// quarter hours where there isn't.
+    static let fineCells = 12
+    static let coarseCells = 4
+    /// What the list column needs left over before the grid may take the
+    /// finer grain — under this the list is doing the reading, not the grid.
+    static let minListWidth: CGFloat = 320
+    /// Between the icon and the text it leads, on every list row.
+    static let iconWidth: CGFloat = 16
+    static let iconGap: CGFloat = 10
+    /// Between list rows, and between the two lines inside one.
+    static let listRowGap: CGFloat = 11
+    static let detailGap: CGFloat = 4
+    /// A habit's checkbox and streak chip: square at one digit, and only as
+    /// wide as the longest streak in the list needs past that.
+    static let habitBoxSize: CGFloat = 26
+    static let streakDigitWidth: CGFloat = 9
+    static let streakChipPad: CGFloat = 12
+
+    /// The width every streak chip takes, so the boxes beside them line up
+    /// however long the figures are.
+    static func streakWidth(streaks: [Int]) -> CGFloat {
+        let digits = streaks.map { "\($0)".count }.max() ?? 1
+        return max(habitBoxSize, CGFloat(digits) * streakDigitWidth + streakChipPad)
+    }
+
+    static func containerWidth(pageWidth: CGFloat) -> CGFloat {
+        min(pageWidth, maxContentWidth)
+    }
+
+    /// The cell height that fits all 24 hours into the page, grown to fill it.
+    static func cellHeight(viewportHeight: CGFloat) -> CGFloat {
+        let forRows = viewportHeight - 2 * gutter - 23 * cellGap
+        return min(maxCellHeight, max(minCellHeight, forRows / 24))
+    }
+
+    static func gridWidth(cells: Int) -> CGFloat {
+        CGFloat(cells) * cellWidth + CGFloat(cells - 1) * cellGap
+    }
+
+    /// The whole left column: its gutters, the hour labels, and the cells.
+    static func timelineColumnWidth(cells: Int) -> CGFloat {
+        2 * gutter + labelWidth + labelGap + gridWidth(cells: cells)
+    }
+
+    /// The finer grain only while the list still has room to read.
+    static func cells(pageWidth: CGFloat) -> Int {
+        containerWidth(pageWidth: pageWidth) - timelineColumnWidth(cells: fineCells) >= minListWidth
+            ? fineCells : coarseCells
+    }
+}
+
+/// The Day page: one day at a time — the day's 24 hours down the left, and
+/// everything it holds down the right. The bar at the top says which day it
+/// is and steps between them.
 struct DayView: View {
     @Bindable var state: AppState
-    /// Whether the page is scrolled away from today (the bottom). Stored as a
-    /// flip rather than a distance so scrolling doesn't re-render the page
-    /// every frame.
-    @State private var isAwayFromToday = false
-
-    static let scrollSpace = "dayScroll"
 
     var body: some View {
-        let rows = DayRows.rows(from: earliestDataDate)
+        VStack(spacing: 0) {
+            DateNavBar(
+                state: state,
+                title: state.isSelectedDayToday
+                    ? "Today"
+                    : state.selectedDay.formatted(.dateTime.month(.abbreviated).day()),
+                subtitle: state.isSelectedDayToday
+                    ? nil
+                    : state.selectedDay.formatted(.dateTime.weekday(.abbreviated)),
+                canGoForward: !state.isSelectedDayToday,
+                selection: state.selectedDay,
+                onBack: { state.stepDay(by: -1) },
+                onForward: { state.stepDay(by: 1) },
+                onPick: { state.selectDay($0) }
+            )
 
-        GeometryReader { geo in
-            ScrollViewReader { proxy in
-                ScrollView {
-                    // Periodic so the average bar and the running session's
-                    // cells creep forward without any interaction.
-                    TimelineView(.periodic(from: .now, by: 15)) { context in
-                        DayList(
-                            state: state, rows: rows, pageWidth: geo.size.width, now: context.date,
-                            viewportHeight: geo.size.height,
-                            onTodayVisibilityChange: { isAwayFromToday = !$0 }
-                        )
-                    }
-                }
-                .coordinateSpace(name: Self.scrollSpace)
-                .onAppear {
-                    // Wait one layout turn so the target includes its rows
-                    // before aligning it.
-                    DispatchQueue.main.async {
-                        if let today = rows.last(where: \.isToday) {
-                            proxy.scrollTo(today.key, anchor: .bottom)
-                        }
-                    }
-                }
-                .overlay(alignment: .bottom) {
-                    if isAwayFromToday, let today = rows.last(where: \.isToday) {
-                        ScrollBackButton(label: "Back to today") {
-                            withAnimation(.easeInOut(duration: 0.35)) {
-                                proxy.scrollTo(today.key, anchor: .bottom)
-                            }
-                        }
-                    }
+            GeometryReader { geo in
+                // Periodic so the grid's running session and its meetings
+                // creep forward without any interaction.
+                TimelineView(.periodic(from: .now, by: 60)) { context in
+                    DayColumns(state: state, day: state.selectedDay,
+                               pageWidth: geo.size.width, viewportHeight: geo.size.height,
+                               now: context.date)
                 }
             }
-            .frame(width: geo.size.width, alignment: .leading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
-
-    private var earliestDataDate: Date? {
-        let earliestSession = state.statsStore.allDays
-            .filter { !$0.sessionLog.isEmpty }
-            .compactMap { DayRows.date(for: $0.date) }
-            .min()
-        return [earliestSession, state.sleepStore.earliestDate].compactMap(\.self).min()
-    }
 }
 
-/// The day cards — kept ScrollView-free so snapshots can render it.
-struct DayList: View {
+/// The day's two columns: the whole day's grid on the left, always in view,
+/// and the day's list on the right, which scrolls under it when there's more
+/// than a page of it. The rule between them runs the height of the page, not
+/// of its content, so a quiet day still reads as two columns.
+struct DayColumns: View {
     let state: AppState
-    let rows: [DayRow]
+    let day: Date
     let pageWidth: CGFloat
+    /// The page's height: what the grid sizes its rows to fit, and what the
+    /// divider spans.
+    var viewportHeight: CGFloat = 900
     var now: Date = Date()
-    /// Snapshot renders have no scroll space to measure against.
-    var stickyHeaders: Bool = true
-    /// The scroll viewport's height, for judging what's on screen.
-    var viewportHeight: CGFloat = 0
-    /// Fires with whether any part of today's section is currently visible.
-    var onTodayVisibilityChange: ((Bool) -> Void)? = nil
+    /// Snapshots render nothing inside a ScrollView, so they turn it off and
+    /// take the list at its full height.
+    var scrolls: Bool = true
 
     var body: some View {
-        let statsByDay = Dictionary(uniqueKeysWithValues: state.statsStore.allDays.map { ($0.date, $0) })
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(rows) { row in
-                let stats = statsByDay[row.key]
-                let isExpanded = state.isSummaryDayExpanded(row.key)
-                StickySection(
-                    coordinateSpace: DayView.scrollSpace,
-                    isSticky: stickyHeaders,
-                    headerHeight: DaySummaryLayout.headerHeight(isExpanded: isExpanded)
-                ) {
-                    DaySummaryHeader(
-                        date: row.date,
-                        header: DaySummary.header(state: state, dayKey: row.key,
-                                                  stats: stats, isToday: row.isToday, now: now),
-                        pageWidth: pageWidth,
-                        isToday: row.isToday,
-                        isExpanded: isExpanded,
-                        // Animated here, at the tap, so the header's height,
-                        // the rows and the padding all move in one transaction
-                        // — and the periodic TimelineView re-renders don't.
-                        onToggle: {
-                            withAnimation(.easeInOut(duration: 0.25)) {
-                                state.toggleSummaryDay(row.key)
-                            }
-                        }
-                    )
-                } content: {
-                    DaySummaryCard(
-                        state: state,
-                        dayKey: row.key,
-                        stats: stats,
-                        isToday: row.isToday,
-                        isExpanded: isExpanded,
-                        pageWidth: pageWidth,
-                        now: now
-                    )
-                    // A collapsed day is only its header, whose own edge
-                    // padding spaces it evenly top and bottom. An open day
-                    // repeats that same pad under its last row, so both ends
-                    // of the block match.
-                    .padding(.bottom, isExpanded ? DaySummaryLayout.dayEdgePad : 0)
+        let cells = DayLayout.cells(pageWidth: pageWidth)
+        let columnWidth = DayLayout.timelineColumnWidth(cells: cells)
+        let dayKey = DayRows.key(for: day)
+        // Today's log lives on `today` and is only folded into `allDays` when
+        // it saves, so read it from there rather than from the history.
+        let stats = state.statsStore.today.date == dayKey
+            ? state.statsStore.today
+            : state.statsStore.allDays.first { $0.date == dayKey }
+        let isToday = day == Calendar.current.startOfDay(for: now)
 
-                    Rectangle().fill(Theme.divider).frame(height: 1)
-                }
-                .id(row.key)
-                .background {
-                    if row.isToday { todayVisibilityTracker }
-                }
+        HStack(alignment: .top, spacing: 0) {
+            DayHourGrid(
+                cellColors: DaySummary.gridColors(state: state, day: day, stats: stats,
+                                                  isToday: isToday, cellsPerHour: cells, now: now),
+                cells: cells,
+                cellHeight: DayLayout.cellHeight(viewportHeight: viewportHeight),
+                nowCell: isToday
+                    ? TimeFormatting.minutesFromMidnight(of: now) * cells / 60
+                    : nil
+            )
+            .frame(width: columnWidth, alignment: .trailing)
+
+            let list = DayEntryList(state: state, day: day, dayKey: dayKey, stats: stats)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if scrolls {
+                ScrollView { list }
+            } else {
+                list
             }
         }
-    }
-
-    /// Today's section measured against the viewport: visible when any part
-    /// of it overlaps, so the "Back to today" button only appears once the
-    /// whole day has scrolled off — not merely once it stops being centered.
-    @ViewBuilder
-    private var todayVisibilityTracker: some View {
-        if let onTodayVisibilityChange, stickyHeaders {
-            GeometryReader { geo in
-                let isVisible = Self.isOnScreen(
-                    frame: geo.frame(in: .named(DayView.scrollSpace)),
-                    viewportHeight: viewportHeight
-                )
-                Color.clear
-                    .onChange(of: isVisible, initial: true) { _, new in
-                        onTodayVisibilityChange(new)
-                    }
-            }
+        .frame(height: viewportHeight, alignment: .top)
+        // Drawn over the pair rather than between them, so it spans the whole
+        // page height however short either column is.
+        .overlay(alignment: .leading) {
+            Rectangle()
+                .fill(Theme.divider)
+                .frame(width: 1)
+                .offset(x: columnWidth)
         }
-    }
-
-    /// Whether a section overlaps the viewport at all — its frame is measured
-    /// in the scroll space, so it sits above the top at negative y and below
-    /// the bottom past `viewportHeight`. Any overlap counts as showing.
-    static func isOnScreen(frame: CGRect, viewportHeight: CGFloat) -> Bool {
-        frame.maxY > 0 && frame.minY < viewportHeight
+        .frame(maxWidth: DayLayout.maxContentWidth)
+        .frame(maxWidth: .infinity)
     }
 }
 
-/// Gives a section's header its stuck-to-the-top behavior: the section
-/// measures its frame in the scroll space and offsets the header down by
-/// however far the section's top has scrolled past the viewport top, stopping
-/// at the section's bottom edge so the next section's header pushes it out.
-/// Plain math on an eager layout — the lazy pinned-header machinery this
-/// replaces could crash AppKit during live window resizes.
-///
-/// Shared by the Day and Week pages, which name their own scroll spaces.
-struct StickySection<Header: View, Content: View>: View {
-    /// The name the page gave its scroll view's coordinate space.
-    let coordinateSpace: String
-    var isSticky = true
-    /// This section's header height — expanded and collapsed days differ.
-    let headerHeight: CGFloat
-    @ViewBuilder let header: () -> Header
-    @ViewBuilder let content: () -> Content
-
-    /// Only the section currently spanning the viewport top carries a nonzero
-    /// offset, so scrolling re-renders one section, not the page.
-    @State private var stickyOffset: CGFloat = 0
+/// The day's 24 hours, one row an hour, midnight at the top: each row is the
+/// hour cut into equal cells, filled with the colour of whatever covered it.
+/// The clock reads down the left — midnight, noon and the sixes named, the
+/// quarters between them a larger dot — so a row can be found without
+/// counting.
+struct DayHourGrid: View {
+    /// One colour per cell, `cells` of them per hour, nil where the day has
+    /// nothing to say.
+    let cellColors: [Color?]
+    let cells: Int
+    /// How tall a row draws, which the page's height decides.
+    let cellHeight: CGFloat
+    /// The cell the clock is inside, when the day being shown is today.
+    var nowCell: Int? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            header()
-                .offset(y: stickyOffset)
-                .zIndex(1)
-            content()
-        }
-        .background {
-            if isSticky {
-                GeometryReader { geo in
-                    let frame = geo.frame(in: .named(coordinateSpace))
-                    let offset = offset(for: frame)
-                    Color.clear
-                        .onChange(of: offset, initial: true) { _, new in
-                            stickyOffset = new
+        VStack(spacing: DayLayout.cellGap) {
+            ForEach(0..<24, id: \.self) { hour in
+                HStack(spacing: DayLayout.labelGap) {
+                    // Held to the row's height: left to itself the label's
+                    // line box is taller than a cell, and it was the label,
+                    // not the gap, setting how far apart the rows sat.
+                    hourLabel(hour)
+                        .frame(width: DayLayout.labelWidth, height: cellHeight)
+                    HStack(spacing: DayLayout.cellGap) {
+                        ForEach(0..<cells, id: \.self) { index in
+                            RoundedRectangle(cornerRadius: Theme.radius)
+                                .fill(color(hour: hour, index: index))
+                                .frame(width: DayLayout.cellWidth, height: cellHeight)
+                                .nowRing(hour * cells + index == nowCell)
                         }
+                    }
                 }
             }
         }
+        .padding(DayLayout.gutter)
     }
 
-    private func offset(for frame: CGRect) -> CGFloat {
-        guard frame.minY < 0 else { return 0 }
-        return min(-frame.minY, max(0, frame.height - headerHeight))
+    private func color(hour: Int, index: Int) -> Color {
+        let position = hour * cells + index
+        guard position < cellColors.count else { return Theme.cellEmpty }
+        return cellColors[position] ?? Theme.cellEmpty
+    }
+
+    /// Only midnight, noon and the sixes are written; three and nine are a
+    /// larger dot, and the hours between them a small one. Four numerals down
+    /// a column of dots read as a list of numbers — two read as a clock.
+    @ViewBuilder
+    private func hourLabel(_ hour: Int) -> some View {
+        let clock = hour % 12 == 0 ? 12 : hour % 12
+        if clock == 12 || clock == 6 {
+            Text("\(clock)")
+                .font(.system(size: 15))
+                .foregroundStyle(Theme.textSecondary)
+                .lineLimit(1)
+                .fixedSize()
+        } else {
+            let size: CGFloat = (clock == 3 || clock == 9) ? 4 : 2
+            Circle()
+                .fill(Theme.textTertiary)
+                .frame(width: size, height: size)
+        }
+    }
+}
+
+/// The day's right column: everything logged on it in the order it happened,
+/// then — under a rule — the habits, each with the streak it stands at and a
+/// box to tick it off.
+struct DayEntryList: View {
+    let state: AppState
+    let day: Date
+    let dayKey: String
+    let stats: DailyStats?
+
+    var body: some View {
+        let items = DaySummary.dayItems(entries: stats?.sessionLog ?? [],
+                                        wake: wakeDate, bed: bedDate)
+        let habits = state.habitStore.enabledHabits
+        VStack(alignment: .leading, spacing: 0) {
+            if items.isEmpty {
+                Text("No sessions yet.")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.textSecondary)
+            } else {
+                VStack(alignment: .leading, spacing: DayLayout.listRowGap) {
+                    ForEach(items) { item in
+                        switch item {
+                        case .wakeup(let wake): wakeupRow(wake)
+                        case .bedtime(let bed): bedtimeRow(bed)
+                        case .entry(let entry): entryRow(entry)
+                        }
+                    }
+                }
+            }
+
+            if !habits.isEmpty {
+                // Read once for the whole list: the chips size to the longest
+                // of them, and every row would otherwise count its own again.
+                let streaks = habits.map { state.habitStore.streak(for: $0.id, asOf: day) }
+                let streakWidth = DayLayout.streakWidth(streaks: streaks)
+                Rectangle().fill(Theme.divider).frame(height: 1)
+                    .padding(.vertical, 22)
+                VStack(alignment: .leading, spacing: DayLayout.listRowGap) {
+                    ForEach(Array(zip(habits, streaks)), id: \.0.id) { habit, streak in
+                        habitRow(habit, streak: streak, streakWidth: streakWidth)
+                    }
+                }
+            }
+        }
+        .padding(DayLayout.gutter)
+    }
+
+    /// When this day's sleep entry says the day started, or nil before one
+    /// has been written.
+    private var wakeDate: Date? {
+        guard let wakeMinutes = state.sleepStore.entry(for: dayKey)?.wakeMinutes else { return nil }
+        return day.addingTimeInterval(Double(wakeMinutes) * 60)
+    }
+
+    /// When this day ended in sleep — credited back retroactively by the NEXT
+    /// day's entry, so it appears once that morning is logged.
+    private var bedDate: Date? {
+        guard let retro = state.sleepStore.retroBedtime(forDayKey: dayKey) else { return nil }
+        return day.addingTimeInterval(Double(retro.minutes) * 60)
+    }
+
+    // MARK: - The row scaffold
+
+    /// One line of the day: its icon, the time it happened, and what it was
+    /// out at the right edge. Anything it has to add — the answers it was
+    /// given, the note written on it — follows underneath, indented to the
+    /// time so the column of times stays unbroken.
+    private func listRow(icon: String, iconColor: Color, time: String,
+                         name: String, nameColor: Color,
+                         details: [String] = []) -> some View {
+        VStack(alignment: .leading, spacing: DayLayout.detailGap) {
+            HStack(spacing: DayLayout.iconGap) {
+                TypeIcon(symbol: icon, size: DayLayout.iconWidth)
+                    .foregroundStyle(iconColor)
+                    .frame(width: DayLayout.iconWidth)
+                Text(time)
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+                Spacer(minLength: 12)
+                Text(name)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(nameColor)
+                    .lineLimit(1)
+            }
+            ForEach(details.indices, id: \.self) { index in
+                Text(details[index])
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, DayLayout.iconWidth + DayLayout.iconGap)
+            }
+        }
+        .contentShape(Rectangle())
+    }
+
+    // MARK: - Entries
+
+    private func entryRow(_ entry: SessionEntry) -> some View {
+        let kind = entryKind(entry)
+        var details = DaySummary.answerLines(for: entry)
+        if let notes = entry.reflection?.trimmedNotes, !notes.isEmpty {
+            details.append(notes)
+        }
+        return Button {
+            state.editReflection(for: entry)
+        } label: {
+            listRow(icon: kind.icon, iconColor: kind.color,
+                    time: entry.isNote
+                        ? TimeFormatting.compactClock(of: entry.startDate)
+                        : TimeFormatting.compactRange(from: entry.startDate, to: entry.endDate),
+                    name: kind.name, nameColor: kind.color,
+                    details: details)
+        }
+        .buttonStyle(.plain)
+        .help("Edit this entry")
+    }
+
+    /// What the row is: a session says its type, a meal names itself (or just
+    /// "Food"), and a written entry is a "Mood" — each in its own color, the
+    /// only color the row carries.
+    private func entryKind(_ entry: SessionEntry) -> (icon: String, name: String, color: Color) {
+        guard !entry.isNote else {
+            return entry.isFood
+                ? ("drop", entry.reflection?.food?.meal ?? "Food", Theme.food)
+                : ("heart", "Mood", Theme.mood)
+        }
+        let config = state.sessionTypeStore.displayConfig(for: entry.category)
+        return (config?.icon ?? "clock",
+                config?.name ?? entry.category.capitalized,
+                config?.color ?? Theme.textPrimary)
+    }
+
+    /// The morning's wakeup, synthesized from the day's sleep entry, with the
+    /// night's symptoms and thoughts beneath it. Tapping it opens that entry.
+    private func wakeupRow(_ wake: Date) -> some View {
+        let entry = state.sleepStore.entry(for: dayKey)
+        var details: [String] = []
+        if let symptoms = entry?.symptoms, !symptoms.isEmpty {
+            details.append("Symptoms: " + symptoms.joined(separator: ", "))
+        }
+        let notes = entry?.notes.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !notes.isEmpty { details.append(notes) }
+        return Button {
+            state.openSleepEntry(for: day)
+        } label: {
+            listRow(icon: "sun.max", iconColor: Theme.nightBright,
+                    time: TimeFormatting.compactClock(of: wake),
+                    name: "Wakeup", nameColor: Theme.nightBright,
+                    details: details)
+        }
+        .buttonStyle(.plain)
+        .help("Edit this day's sleep")
+    }
+
+    /// The evening's bedtime, credited back by the following day's sleep
+    /// entry. Tapping it opens the entry it came from — the next morning's.
+    private func bedtimeRow(_ bed: Date) -> some View {
+        Button {
+            if let retro = state.sleepStore.retroBedtime(forDayKey: dayKey),
+               let nextDay = DayRows.date(for: retro.entryDayKey) {
+                state.openSleepEntry(for: nextDay)
+            }
+        } label: {
+            listRow(icon: "moon", iconColor: Theme.nightBright,
+                    time: TimeFormatting.compactClock(of: bed),
+                    name: "Sleep", nameColor: Theme.nightBright)
+        }
+        .buttonStyle(.plain)
+        .help("Edit the night this bedtime began")
+    }
+
+    // MARK: - Habits
+
+    /// One habit on this day: the box that ticks it off, and the streak it
+    /// stands at — in its own colour, dim at zero, like the Habit page's. The
+    /// chip takes the column's width rather than its own, so one habit's
+    /// two-digit run doesn't push that row's checkbox out of line.
+    private func habitRow(_ habit: Habit, streak: Int, streakWidth: CGFloat) -> some View {
+        HStack(spacing: DayLayout.iconGap) {
+            TypeIcon(symbol: habit.icon, size: DayLayout.iconWidth)
+                .foregroundStyle(habit.color)
+                .frame(width: DayLayout.iconWidth)
+            Text(habit.name)
+                .font(.system(size: 15))
+                .foregroundStyle(Theme.textPrimary)
+                .lineLimit(1)
+            Spacer(minLength: 12)
+            CheckBox(isOn: Binding(
+                get: { state.habitStore.isCompleted(habit.id, on: dayKey) },
+                set: { state.habitStore.setCompleted($0, habitId: habit.id, on: dayKey) }
+            ), tint: habit.color)
+            Text("\(streak)")
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(streak > 0 ? Theme.onFill : Theme.textSecondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .frame(width: streakWidth, height: DayLayout.habitBoxSize)
+                .background(streak > 0 ? habit.color : Theme.chip)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+        }
     }
 }
 
 /// The reference cell size the Habit page matches its columns to, so its grid
-/// reads consistently with the Day rows at any window size.
+/// reads consistently at any window size.
 enum DayGridLayout {
     static let cellGap: CGFloat = 5
     static let groupGap: CGFloat = 15

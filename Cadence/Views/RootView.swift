@@ -6,9 +6,6 @@ struct RootView: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-                .padding(.horizontal, 20)
-                .padding(.top, 18)
-                .padding(.bottom, 20)
 
             // One header rule for every mode, so the pages stay consistent.
             Rectangle().fill(Theme.divider).frame(height: 1)
@@ -16,6 +13,8 @@ struct RootView: View {
             switch state.mode {
             case .day: DayView(state: state)
             case .week: WeekView(state: state)
+            case .month: MonthView(state: state)
+            case .year: YearView(state: state)
             case .habit: HabitView(state: state)
             }
 
@@ -86,169 +85,50 @@ struct RootView: View {
         }
     }
 
+    /// The tab row: nothing but the periods, since everything that acts on the
+    /// page moved into the bar below. The same height as that bar, and its
+    /// labels start on the same gutter as the date under them — the tabs carry
+    /// a chip the rest of the header doesn't, so their boxes are pulled back
+    /// out to put the text, not the chip, on the gutter.
     private var header: some View {
-        HStack(spacing: 18) {
-            HStack(spacing: ModeTab.gap) {
-                ForEach(AppMode.allCases) { mode in
-                    ModeTab(label: mode.label, isSelected: state.mode == mode) {
-                        state.mode = mode
-                    }
+        HStack(spacing: ModeTab.gap) {
+            ForEach(AppMode.tabs) { mode in
+                ModeTab(label: mode.label, isSelected: state.mode == mode) {
+                    state.mode = mode
                 }
             }
-            // The tabs and the icons carry hover padding the rest of the
-            // header doesn't, so pull their boxes back out to keep the text
-            // and icons aligned with the 20pt page gutter below.
-            .padding(.leading, -ModeTab.horizontalPadding)
-
             Spacer(minLength: 8)
-
-            // The two icons keep their own hover boxes touching rather than
-            // sitting 18pt apart like the header's other items.
-            HStack(spacing: 0) {
-                AddMenuButton(state: state)
-                IconButton(symbol: "gearshape", size: 17) {
-                    state.activePanel = .settings
-                }
-            }
-            .padding(.trailing, -6)
         }
+        .padding(.horizontal, 20 - ModeTab.horizontalPadding)
+        .frame(height: DateNavBar.height)
     }
 }
 
-/// The header's +: a dropdown of the four things worth adding, each colored
-/// the way it appears in the day list.
-private struct AddMenuButton: View {
-    let state: AppState
-    @State private var isOpen = false
-    @State private var isHovered = false
-
-    /// The edge that makes the menu drop *down* from the +. The same value
-    /// means opposite things per platform: macOS reads it as the anchor edge
-    /// the popover hangs from (.bottom = below), iOS as the popover's arrow
-    /// direction (.bottom = arrow down = menu above — clipped by the top of
-    /// the phone).
-    #if os(iOS)
-    private static let downwardEdge = Edge.top
-    #else
-    private static let downwardEdge = Edge.bottom
-    #endif
-
-    var body: some View {
-        Button {
-            isOpen.toggle()
-        } label: {
-            TypeIcon(symbol: "plus", size: 17)
-                .foregroundStyle(isHovered || isOpen ? Theme.textPrimary : Theme.textSecondary)
-                .frame(width: 28, height: 28)
-                .background(isHovered || isOpen ? Theme.chip : .clear)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-        .help("Add an entry")
-        .popover(isPresented: $isOpen, arrowEdge: Self.downwardEdge) {
-            VStack(alignment: .leading, spacing: 2) {
-                row(verb: "Add Entry", name: "Sleep", icon: "moon", color: Theme.nightBright) {
-                    state.openSleepEntry()
-                }
-                row(verb: "Add Entry", name: "Habit", icon: "face.smiling", color: Theme.typePurple) {
-                    state.activePanel = .habitEntry
-                }
-                row(verb: "Start", name: "Session", icon: "cursorarrow", color: Theme.accent) {
-                    state.beginSessionFromMenu()
-                }
-                row(verb: "Add Entry", name: "Mood", icon: "heart", color: Theme.mood) {
-                    state.beginNewEntry()
-                }
-                row(verb: "Add Entry", name: "Food", icon: "drop", color: Theme.food) {
-                    state.beginNewEntry(kind: .food)
-                }
-            }
-            .padding(8)
-            #if os(iOS)
-            .presentationCompactAdaptation(.popover)
-            #endif
-        }
-    }
-
-    private func row(verb: String, name: String, icon: String, color: Color,
-                     action: @escaping () -> Void) -> some View {
-        MenuRow(verb: verb, name: name, icon: icon, color: color) {
-            isOpen = false
-            action()
-        }
-    }
-}
-
-/// One + menu row: the quiet verb in a fixed column, then the entry kind in
-/// its own color, so the four rows read as one aligned table.
-private struct MenuRow: View {
-    let verb: String
-    let name: String
-    let icon: String
-    let color: Color
-    let action: () -> Void
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 14) {
-                Text(verb)
-                    .font(.system(size: 15))
-                    .foregroundStyle(Theme.textSecondary)
-                    .frame(width: 74, alignment: .leading)
-                HStack(spacing: 8) {
-                    TypeIcon(symbol: icon, size: 15)
-                    Text(name)
-                        .font(.system(size: 15, weight: .semibold))
-                }
-                .foregroundStyle(color)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(isHovered ? Theme.chip : .clear)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-    }
-}
-
-/// One of the header's mode tabs: the selected mode is white with an
-/// underline, and any tab picks up a chip background while hovered.
+/// One of the header's mode tabs: the selected mode is white on a chip, the
+/// rest are quiet text, and hovering one previews that chip.
 private struct ModeTab: View {
     let label: String
     let isSelected: Bool
     let action: () -> Void
     @State private var isHovered = false
 
-    static let horizontalPadding: CGFloat = 8
-    /// Kept tight so the padded hover boxes still read as ~18pt apart.
-    static let gap: CGFloat = 4
+    static let horizontalPadding: CGFloat = 10
+    /// Kept tight so the padded chips still read as ~18pt apart.
+    static let gap: CGFloat = 2
 
     var body: some View {
         Button(action: action) {
             Text(label)
-                .font(.system(size: 17, weight: .bold))
+                .font(.system(size: 17, weight: .semibold))
                 .lineLimit(1)
-                // Not fixedSize: on a phone the tabs plus the icons are wider
-                // than the screen, and refusing to shrink made the whole
-                // layout overflow rather than just the header.
+                // Not fixedSize: on a phone four tabs are wider than the
+                // screen, and refusing to shrink made the whole layout
+                // overflow rather than just the header.
                 .minimumScaleFactor(0.7)
                 .foregroundStyle(isSelected || isHovered ? Theme.textPrimary : Theme.textSecondary)
-                .overlay(alignment: .bottom) {
-                    if isSelected {
-                        Rectangle()
-                            .fill(Theme.textPrimary)
-                            .frame(height: 2)
-                            .offset(y: 6)
-                    }
-                }
                 .padding(.horizontal, Self.horizontalPadding)
-                .padding(.vertical, 9)
-                .background(isHovered ? Theme.chip : .clear)
+                .padding(.vertical, 7)
+                .background(isSelected ? Theme.chip : (isHovered ? Theme.chipPressed.opacity(0.5) : .clear))
                 .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
         }
         .buttonStyle(.plain)
