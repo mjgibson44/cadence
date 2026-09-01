@@ -84,19 +84,23 @@ struct ActiveSessionBar: View {
     }
 
     /// The running session's rows. A wide window fits everything on one line
-    /// — name left, then the clock, then the controls on the far right. As
-    /// the window narrows, first the controls drop to their own line, then
-    /// the clock drops under the name.
+    /// — name left, the progress bar filling the gap, then the clock and the
+    /// controls on the far right. As the window narrows, the bar leaves the
+    /// row and spans the full width above the name; then the controls drop to
+    /// their own line, then the clock drops under the name.
     private func activeContent(session: Session, config: SessionTypeConfig) -> some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 12) {
                 nameBlock(config: config)
-                Spacer(minLength: 8)
+                Spacer(minLength: 16)
+                progressBar(session: session, config: config)
+                    .frame(minWidth: 120, maxWidth: 260)
                 detailText(session: session)
                 HStack(spacing: 8) { controlButtons(config: config) }
                     .padding(.leading, 20)
             }
             VStack(alignment: .leading, spacing: 12) {
+                progressBar(session: session, config: config)
                 HStack(spacing: 12) {
                     nameBlock(config: config)
                     Spacer(minLength: 8)
@@ -105,11 +109,25 @@ struct ActiveSessionBar: View {
                 FlowLayout(spacing: 8) { controlButtons(config: config) }
             }
             VStack(alignment: .leading, spacing: 12) {
+                progressBar(session: session, config: config)
                 nameBlock(config: config)
                 detailText(session: session)
                 FlowLayout(spacing: 8) { controlButtons(config: config) }
             }
         }
+    }
+
+    /// How far the session has got, in the type's own color. Once the target
+    /// has passed the track is full and turns amber, matching the "+Nm over"
+    /// the clock switches to.
+    private func progressBar(session: Session, config: SessionTypeConfig) -> some View {
+        // Reading `remaining` ties the fill to the timer's tick.
+        let _ = state.timerEngine.remaining
+        let fraction = state.isInOvertime ? 1 : session.progress
+        return SessionProgressBar(
+            fraction: fraction,
+            color: state.isInOvertime ? Theme.statusWarn : config.color
+        )
     }
 
     private func nameBlock(config: SessionTypeConfig) -> some View {
@@ -146,21 +164,13 @@ struct ActiveSessionBar: View {
             .lineLimit(1)
     }
 
-    /// While the sit/stand clock is running, the third chip drives the desk
-    /// rather than the session: standing up is the thing you want one click
-    /// away mid-session, and its label names the move to make. Types without
-    /// the clock keep the session switch there.
+    /// The shared chips, then the one only the bar has: expanding the session
+    /// onto its own page.
     @ViewBuilder private func controlButtons(config: SessionTypeConfig) -> some View {
-        ChipButton(label: "-5m") { state.subtractFiveMinutes() }
-        ChipButton(label: "+5m") { state.addFiveMinutes() }
-        if config.sitStandEnabled, state.sitStandManager.isActive {
-            ChipButton(label: state.sitStandManager.currentPhase.next == .stand ? "Stand up" : "Sit down") {
-                state.acceptPostureSwitch()
-            }
-        } else {
-            ChipButton(label: "Switch") { state.beginSwitch() }
+        sessionControlChips(state: state, config: config)
+        ChipIconButton(symbol: "arrow.up.left.and.arrow.down.right", label: "Expand") {
+            state.activePanel = .activeSession
         }
-        ChipButton(label: "End") { state.endSession() }
     }
 
     private var idleNudgeBanner: some View {
@@ -220,4 +230,51 @@ struct ActiveSessionBar: View {
         .background(Theme.chip.opacity(0.5))
         .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
     }
+}
+
+/// How far a running session has got: the track is the whole planned length,
+/// the fill is what's gone. Shared by the session bar and its expanded page.
+struct SessionProgressBar: View {
+    let fraction: Double
+    let color: Color
+    var height: CGFloat = 6
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: Theme.radius)
+                    .fill(Theme.chip)
+                RoundedRectangle(cornerRadius: Theme.radius)
+                    .fill(color)
+                    .frame(width: geo.size.width * min(1, max(0, fraction)))
+            }
+        }
+        .frame(height: height)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement()
+        .accessibilityLabel("Session progress")
+        .accessibilityValue("\(Int(min(1, max(0, fraction)) * 100)) percent")
+    }
+}
+
+/// The chips that act on the running session, in the order both the bar and
+/// the expanded page put them. While the sit/stand clock is running, the third
+/// chip drives the desk rather than the session: standing up is the thing you
+/// want one click away mid-session, and its label names the move to make.
+/// Types without the clock keep the session switch there.
+///
+/// A free function rather than a view, so each chip stays its own subview and
+/// a FlowLayout can wrap them.
+@ViewBuilder
+func sessionControlChips(state: AppState, config: SessionTypeConfig) -> some View {
+    ChipButton(label: "-5m") { state.subtractFiveMinutes() }
+    ChipButton(label: "+5m") { state.addFiveMinutes() }
+    if config.sitStandEnabled, state.sitStandManager.isActive {
+        ChipButton(label: state.sitStandManager.currentPhase.next == .stand ? "Stand up" : "Sit down") {
+            state.acceptPostureSwitch()
+        }
+    } else {
+        ChipButton(label: "Switch") { state.beginSwitch() }
+    }
+    ChipButton(label: "End") { state.endSession() }
 }

@@ -19,6 +19,8 @@ enum ActivePanel {
     case habitEntry
     case sleepEntry
     case settings
+    /// The running session blown up to a full page.
+    case activeSession
 }
 
 /// A session being reflected on after completion or reopened from a summary.
@@ -947,6 +949,8 @@ final class AppState {
     }
 
     private func cleanupSession() {
+        // Nothing left to expand once the session is over.
+        if activePanel == .activeSession { activePanel = nil }
         _ = sitStandManager.stop()
         timerEngine.stop()
         stopOvertime()

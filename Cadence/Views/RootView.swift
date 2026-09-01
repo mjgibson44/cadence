@@ -37,6 +37,9 @@ struct RootView: View {
             case .settings:
                 SettingsSheet(state: state)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
+            case .activeSession:
+                ActiveSessionScreen(state: state)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             case .none:
                 EmptyView()
             }
@@ -82,6 +85,7 @@ struct RootView: View {
         case .habitEntry: 2
         case .sleepEntry: 3
         case .settings: 4
+        case .activeSession: 5
         }
     }
 

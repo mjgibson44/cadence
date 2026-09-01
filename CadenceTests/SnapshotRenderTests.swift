@@ -161,6 +161,10 @@ final class SnapshotRenderTests: XCTestCase {
         render(RootView(state: state), name: "1d-day-active-session")
         render(RootView(state: state), name: "1e-day-active-session-wide",
                canvas: CGSize(width: 900, height: 720))
+        // The same session expanded onto its own page, narrow and wide.
+        render(ActiveSessionScreen(state: state), name: "1f-active-session-expanded")
+        render(ActiveSessionScreen(state: state), name: "1g-active-session-expanded-wide",
+               canvas: CGSize(width: 900, height: 720))
     }
 
     /// The post-session prompt, and the session lists it feeds.

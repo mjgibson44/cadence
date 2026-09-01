@@ -587,7 +587,10 @@ struct PeriodCard: View {
                 Text("\(day.dayNumber)")
                     .font(.system(size: 14, weight: day.isToday ? .bold : .regular))
                     .foregroundStyle(day.isToday ? Theme.textPrimary : Theme.textSecondary)
-                    .frame(width: 18, alignment: .trailing)
+                    // Left in its column, so the 1st sits on the same edge as
+                    // the 31st; the fixed width keeps the weekday letters
+                    // lined up behind it either way.
+                    .frame(width: 18, alignment: .leading)
                 Text(day.weekdayLetter)
                     .font(.system(size: 14))
                     .foregroundStyle(day.isToday ? Theme.textSecondary : Theme.textTertiary)
