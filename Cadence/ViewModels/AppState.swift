@@ -1,10 +1,13 @@
 import SwiftUI
 
-/// The three top-level views. The Day page carries the whole history — one
-/// collapsible card per day — so there is no separate Summary; the Week page
-/// sums those days seven at a time.
+/// The top-level views: the day being lived, then the same days summed a
+/// week, a month and a year at a time. The habit grid is still here but no
+/// longer offered a tab — everything it showed is on the period pages now.
 enum AppMode: String, CaseIterable, Identifiable {
-    case day, week, habit
+    case day, week, month, year, habit
+
+    /// The modes the header offers, in order.
+    static let tabs: [AppMode] = [.day, .week, .month, .year]
 
     var id: String { rawValue }
     var label: String { rawValue.capitalized }
@@ -81,25 +84,81 @@ final class AppState {
     var mode: AppMode = .day
     var activePanel: ActivePanel?
 
-    /// Days the user has toggled against their default: past days start
-    /// collapsed — the bar, habits and sleep lines carry the headline — while
-    /// today starts open, since it's the day being lived. One toggled set
-    /// rather than two, so the same tap opens one and shuts the other. Not
-    /// persisted; which days you had open is a property of this sitting with
-    /// the page, not of the data.
-    private var toggledSummaryDays: Set<String> = []
+    /// The day the Day page is showing, the Monday of the week the Week page
+    /// is showing, and the first of the month the Month page is showing. Each
+    /// page shows one at a time and steps through them from its header bar.
+    /// None can be set past the present: the pages show what happened, and
+    /// today is the end of it. Not persisted — where you had paged to is a
+    /// property of this sitting with the app, not of the data.
+    private(set) var selectedDay: Date = Calendar.current.startOfDay(for: Date())
+    private(set) var selectedWeekStart: Date = WeekRows.start(ofWeekContaining: Date())
+    private(set) var selectedMonthStart: Date = MonthRows.start(ofMonthContaining: Date())
+    private(set) var selectedYearStart: Date = YearRows.start(ofYearContaining: Date())
 
-    func isSummaryDayExpanded(_ dayKey: String) -> Bool {
-        let isToday = dayKey == DayRows.key(for: Date())
-        return isToday != toggledSummaryDays.contains(dayKey)
+    var isSelectedDayToday: Bool {
+        selectedDay == Calendar.current.startOfDay(for: Date())
     }
 
-    func toggleSummaryDay(_ dayKey: String) {
-        if toggledSummaryDays.contains(dayKey) {
-            toggledSummaryDays.remove(dayKey)
-        } else {
-            toggledSummaryDays.insert(dayKey)
-        }
+    var isSelectedWeekCurrent: Bool {
+        selectedWeekStart == WeekRows.start(ofWeekContaining: Date())
+    }
+
+    var isSelectedMonthCurrent: Bool {
+        selectedMonthStart == MonthRows.start(ofMonthContaining: Date())
+    }
+
+    var isSelectedYearCurrent: Bool {
+        selectedYearStart == YearRows.start(ofYearContaining: Date())
+    }
+
+    func selectDay(_ date: Date) {
+        let calendar = Calendar.current
+        selectedDay = min(calendar.startOfDay(for: date), calendar.startOfDay(for: Date()))
+    }
+
+    func stepDay(by days: Int) {
+        guard let stepped = Calendar.current.date(byAdding: .day, value: days, to: selectedDay)
+        else { return }
+        selectDay(stepped)
+    }
+
+    func selectWeek(containing date: Date) {
+        selectedWeekStart = min(WeekRows.start(ofWeekContaining: date),
+                                WeekRows.start(ofWeekContaining: Date()))
+    }
+
+    func stepWeek(by weeks: Int) {
+        guard let stepped = Calendar.current.date(byAdding: .day, value: 7 * weeks,
+                                                  to: selectedWeekStart) else { return }
+        selectWeek(containing: stepped)
+    }
+
+    func selectMonth(containing date: Date) {
+        selectedMonthStart = min(MonthRows.start(ofMonthContaining: date),
+                                 MonthRows.start(ofMonthContaining: Date()))
+    }
+
+    func stepMonth(by months: Int) {
+        guard let stepped = Calendar.current.date(byAdding: .month, value: months,
+                                                  to: selectedMonthStart) else { return }
+        selectMonth(containing: stepped)
+    }
+
+    func selectYear(containing date: Date) {
+        selectedYearStart = min(YearRows.start(ofYearContaining: date),
+                                YearRows.start(ofYearContaining: Date()))
+    }
+
+    func stepYear(by years: Int) {
+        guard let stepped = Calendar.current.date(byAdding: .year, value: years,
+                                                  to: selectedYearStart) else { return }
+        selectYear(containing: stepped)
+    }
+
+    /// dayKey → that day's stats, for the pages that read a stretch of days at
+    /// once.
+    var statsByDay: [String: DailyStats] {
+        Dictionary(uniqueKeysWithValues: statsStore.allDays.map { ($0.date, $0) })
     }
 
     // MARK: - Session setup state (New Session panel)

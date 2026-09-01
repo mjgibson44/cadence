@@ -1,9 +1,9 @@
 import XCTest
 @testable import Cadence
 
-/// The Week page's arithmetic: which days a week contains, and what one week
-/// adds up to.
-final class WeekSummaryTests: XCTestCase {
+/// The Week and Month pages' arithmetic: which days a period contains, and
+/// what one period adds up to.
+final class PeriodSummaryTests: XCTestCase {
 
     /// Wednesday of the week beginning Mon 31 Aug 2026 — so Aug 24-30 is a
     /// finished week and Aug 31-Sep 6 is the one being lived.
@@ -22,35 +22,75 @@ final class WeekSummaryTests: XCTestCase {
         XCTAssertEqual(WeekRows.start(ofWeekContaining: day("2026-08-30")), day("2026-08-24"))
     }
 
-    func testRowsRunOldestFirstThroughThisWeek() {
-        let rows = WeekRows.rows(from: day("2026-08-10"), today: today)
-        XCTAssertEqual(rows.map(\.key), ["2026-08-10", "2026-08-17", "2026-08-24", "2026-08-31"])
-        XCTAssertEqual(rows.map(\.isCurrent), [false, false, false, true])
-        // Every week carries all seven days, including the ones this week
-        // hasn't reached yet.
-        XCTAssertEqual(rows.last?.days.map(\.key),
+    /// A week carries all seven of its days, including the ones the week being
+    /// lived hasn't reached yet.
+    func testRowCarriesItsSevenDays() {
+        let row = WeekRows.row(containing: day("2026-09-02"), today: today)
+        XCTAssertEqual(row.key, "2026-08-31")
+        XCTAssertEqual(row.days.map(\.key),
                        ["2026-08-31", "2026-09-01", "2026-09-02", "2026-09-03",
                         "2026-09-04", "2026-09-05", "2026-09-06"])
-        XCTAssertEqual(rows.last?.days.filter(\.isToday).map(\.key), ["2026-09-02"])
-        XCTAssertEqual(rows.last?.end, day("2026-09-06"))
+        XCTAssertEqual(row.days.filter(\.isToday).map(\.key), ["2026-09-02"])
+        XCTAssertEqual(row.end, day("2026-09-06"))
+        XCTAssertTrue(row.isCurrent)
     }
 
-    func testRowsFallBackToAMinimumSpan() {
-        let rows = WeekRows.rows(from: nil, minimumWeeks: 4, today: today)
-        XCTAssertEqual(rows.count, 4)
-        XCTAssertEqual(rows.first?.key, "2026-08-10")
+    /// Only the week being lived is current; the ones behind it are closed.
+    func testPastWeekIsNotCurrent() {
+        let row = WeekRows.row(containing: day("2026-08-26"), today: today)
+        XCTAssertEqual(row.key, "2026-08-24")
+        XCTAssertFalse(row.isCurrent)
     }
 
     func testLabelRepeatsTheMonthOnlyWhenItChanges() {
-        XCTAssertEqual(WeekRows.label(start: day("2026-08-24"), end: day("2026-08-30")), "Aug 24-30")
-        XCTAssertEqual(WeekRows.label(start: day("2026-08-31"), end: day("2026-09-06")),
-                       "Aug 31-Sep 6")
+        XCTAssertEqual(WeekRows.label(start: day("2026-08-24")), "Aug 24-30")
+        XCTAssertEqual(WeekRows.label(start: day("2026-08-31")), "Aug 31-Sep 6")
+    }
+
+    // MARK: - Months
+
+    /// A month carries every one of its days, from the first to the last.
+    func testMonthRowCoversTheWholeMonth() {
+        let row = MonthRows.row(containing: day("2026-09-17"), today: today)
+        XCTAssertEqual(row.key, "2026-09-01")
+        XCTAssertEqual(row.days.count, 30)
+        XCTAssertEqual(row.end, day("2026-09-30"))
+        XCTAssertEqual(row.label, "September 2026")
+        XCTAssertTrue(row.isCurrent)
+        // Only the Mondays break the run of day rows into weeks.
+        XCTAssertEqual(row.days.filter(\.startsWeek).map(\.dayNumber), [7, 14, 21, 28])
+    }
+
+    /// February's short month, and a month behind the one being lived.
+    func testPastMonthIsNotCurrent() {
+        let row = MonthRows.row(containing: day("2026-02-10"), today: today)
+        XCTAssertEqual(row.key, "2026-02-01")
+        XCTAssertEqual(row.days.count, 28)
+        XCTAssertFalse(row.isCurrent)
+    }
+
+    /// The month being lived counts habits against the days that have
+    /// happened, not against all thirty — the same rule the week follows.
+    func testMonthCountsOnlyElapsedDays() {
+        let (habits, sleep) = stores(habitNames: ["Steps", "Read"],
+                                     completions: ["2026-09-01": ["Steps", "Read"],
+                                                   "2026-09-02": ["Steps"]])
+        let stats = PeriodSummary.stats(period: MonthRows.row(containing: day("2026-09-10"),
+                                                              today: today),
+                                        habitStore: habits, sleepStore: sleep, today: today)
+        XCTAssertEqual(stats.daysElapsed, 2)      // Sep 1 and 2
+        XCTAssertEqual(stats.habitsCompleted, 3)
+        XCTAssertEqual(stats.habitsPossible, 4)
+        XCTAssertEqual(stats.habits.map(\.days.count), [30, 30])
+        XCTAssertFalse(stats.isComplete)
+        // Nothing is kept every day of a month barely begun.
+        XCTAssertTrue(stats.superHabitIds.isEmpty)
     }
 
     // MARK: - Stats
 
-    private func week(_ key: String) -> WeekRow {
-        WeekRows.rows(from: day(key), today: today).first { $0.key == key }!
+    private func week(_ key: String) -> PeriodRow {
+        WeekRows.row(containing: day(key), today: today)
     }
 
     private func stores(sleepDays: [String] = [], habitNames: [String] = [],
@@ -76,7 +116,7 @@ final class WeekSummaryTests: XCTestCase {
     /// logged nights average those two.
     func testSleepAveragesOverTheNightsRecorded() {
         let (habits, sleep) = stores(sleepDays: ["2026-08-25", "2026-08-27"])
-        let stats = WeekSummary.stats(week: week("2026-08-24"), habitStore: habits,
+        let stats = PeriodSummary.stats(period: week("2026-08-24"), habitStore: habits,
                                       sleepStore: sleep, today: today)
         XCTAssertEqual(stats.totalSleepMinutes, 2 * 510)
         XCTAssertEqual(stats.sleepNights, 2)
@@ -85,7 +125,7 @@ final class WeekSummaryTests: XCTestCase {
 
     func testSleepAverageIsNilWithoutData() {
         let (habits, sleep) = stores()
-        let stats = WeekSummary.stats(week: week("2026-08-24"), habitStore: habits,
+        let stats = PeriodSummary.stats(period: week("2026-08-24"), habitStore: habits,
                                       sleepStore: sleep, today: today)
         XCTAssertEqual(stats.totalSleepMinutes, 0)
         XCTAssertNil(stats.averageSleepMinutes)
@@ -100,12 +140,12 @@ final class WeekSummaryTests: XCTestCase {
         for dayKey in allWeek.prefix(4) { completions[dayKey]?.append("Read") }
 
         let (habits, sleep) = stores(habitNames: ["Steps", "Read"], completions: completions)
-        let stats = WeekSummary.stats(week: week("2026-08-24"), habitStore: habits,
+        let stats = PeriodSummary.stats(period: week("2026-08-24"), habitStore: habits,
                                       sleepStore: sleep, today: today)
         XCTAssertEqual(stats.daysElapsed, 7)
         XCTAssertEqual(stats.habitsCompleted, 11)
         XCTAssertEqual(stats.habitsPossible, 14)
-        XCTAssertEqual(WeekSummary.averageLabel(stats.averageHabits), "1.6")
+        XCTAssertEqual(PeriodSummary.averageLabel(stats.averageHabits), "1.6")
         XCTAssertTrue(stats.isComplete)
 
         // Each habit reports its own week: seven days out of seven for the
@@ -130,7 +170,7 @@ final class WeekSummaryTests: XCTestCase {
                                                    // finished week can't know.
                                                    "2026-08-31": ["Steps"],
                                                    "2026-09-01": ["Steps"]])
-        let stats = WeekSummary.stats(week: week("2026-08-24"), habitStore: habits,
+        let stats = PeriodSummary.stats(period: week("2026-08-24"), habitStore: habits,
                                       sleepStore: sleep, today: today)
         XCTAssertEqual(stats.habits.map(\.streak), [3])
     }
@@ -144,7 +184,7 @@ final class WeekSummaryTests: XCTestCase {
                                                    "2026-08-27": ["Steps"],
                                                    "2026-08-28": ["Steps"],
                                                    "2026-08-29": ["Steps"]])
-        let stats = WeekSummary.stats(week: week("2026-08-24"), habitStore: habits,
+        let stats = PeriodSummary.stats(period: week("2026-08-24"), habitStore: habits,
                                       sleepStore: sleep, today: today)
         XCTAssertEqual(stats.habits.map(\.streak), [0])
         XCTAssertEqual(stats.habits.map(\.completed), [4])
@@ -159,7 +199,7 @@ final class WeekSummaryTests: XCTestCase {
                                                    "2026-08-31": ["Steps"],
                                                    "2026-09-01": ["Steps"]])
         // Today (Sep 2) isn't ticked yet; the four days behind it still count.
-        let stats = WeekSummary.stats(week: week("2026-08-31"), habitStore: habits,
+        let stats = PeriodSummary.stats(period: week("2026-08-31"), habitStore: habits,
                                       sleepStore: sleep, today: today)
         XCTAssertEqual(stats.habits.map(\.streak), [4])
     }
@@ -171,7 +211,7 @@ final class WeekSummaryTests: XCTestCase {
                                      completions: ["2026-08-31": ["Steps"],
                                                    "2026-09-01": ["Steps"],
                                                    "2026-09-02": ["Steps"]])
-        let stats = WeekSummary.stats(week: week("2026-08-31"), habitStore: habits,
+        let stats = PeriodSummary.stats(period: week("2026-08-31"), habitStore: habits,
                                       sleepStore: sleep, today: today)
         XCTAssertEqual(stats.habits.map(\.streak), [3])
         XCTAssertEqual(stats.habits.map(\.completed), [3])
@@ -185,13 +225,13 @@ final class WeekSummaryTests: XCTestCase {
         for dayKey in elapsed { completions[dayKey] = ["Steps"] }
 
         let (habits, sleep) = stores(habitNames: ["Steps", "Read"], completions: completions)
-        let stats = WeekSummary.stats(week: week("2026-08-31"), habitStore: habits,
+        let stats = PeriodSummary.stats(period: week("2026-08-31"), habitStore: habits,
                                       sleepStore: sleep, today: today)
         XCTAssertFalse(stats.isComplete)
         XCTAssertEqual(stats.daysElapsed, 3)
         XCTAssertEqual(stats.habitsCompleted, 3)
         XCTAssertEqual(stats.habitsPossible, 6)
-        XCTAssertEqual(WeekSummary.averageLabel(stats.averageHabits), "1")
+        XCTAssertEqual(PeriodSummary.averageLabel(stats.averageHabits), "1")
         // The days left in the week can't have been kept, so nothing is
         // "super" yet — but each habit still reports its days so far.
         XCTAssertTrue(stats.superHabitIds.isEmpty)
@@ -210,7 +250,7 @@ final class WeekSummaryTests: XCTestCase {
         read.enabled = false
         habits.update(read)
 
-        let stats = WeekSummary.stats(week: week("2026-08-24"), habitStore: habits,
+        let stats = PeriodSummary.stats(period: week("2026-08-24"), habitStore: habits,
                                       sleepStore: sleep, today: today)
         XCTAssertEqual(stats.habitCount, 1)
         XCTAssertEqual(stats.habitsCompleted, 7)
@@ -252,7 +292,7 @@ final class WeekSummaryTests: XCTestCase {
         sleep.setEntry(SleepEntry(dateKey: "2026-08-25", bedMinutes: -90, wakeMinutes: 420,
                                   symptoms: ["Restless"]))
 
-        let mentions = WeekSummary.mentions(week: week("2026-08-24"), statsByDay: statsByDay,
+        let mentions = PeriodSummary.mentions(period: week("2026-08-24"), statsByDay: statsByDay,
                                             sleepStore: sleep)
         XCTAssertEqual(mentions.hidden, 0)
         let byWord = Dictionary(uniqueKeysWithValues: mentions.chips.map { ($0.word, $0) })
@@ -277,7 +317,7 @@ final class WeekSummaryTests: XCTestCase {
             "2026-08-31": statsDay("2026-08-31", feelings: ["Tired"]),
         ]
         let (_, sleep) = stores()
-        let mentions = WeekSummary.mentions(week: week("2026-08-24"), statsByDay: statsByDay,
+        let mentions = PeriodSummary.mentions(period: week("2026-08-24"), statsByDay: statsByDay,
                                             sleepStore: sleep)
         XCTAssertEqual(mentions.chips.map(\.count), [1])
     }
@@ -290,7 +330,7 @@ final class WeekSummaryTests: XCTestCase {
             "2026-08-25": statsDay("2026-08-25", feelings: ["TIRED"]),
         ]
         let (_, sleep) = stores()
-        let mentions = WeekSummary.mentions(week: week("2026-08-24"), statsByDay: statsByDay,
+        let mentions = PeriodSummary.mentions(period: week("2026-08-24"), statsByDay: statsByDay,
                                             sleepStore: sleep)
         XCTAssertEqual(mentions.chips.count, 1)
         XCTAssertEqual(mentions.chips.first?.word, "Tired")
@@ -306,7 +346,7 @@ final class WeekSummaryTests: XCTestCase {
             "2026-08-25": statsDay("2026-08-25", feelings: ["Tired", "Tired"]),
         ]
         let (_, sleep) = stores()
-        let mentions = WeekSummary.mentions(week: week("2026-08-24"), statsByDay: statsByDay,
+        let mentions = PeriodSummary.mentions(period: week("2026-08-24"), statsByDay: statsByDay,
                                             sleepStore: sleep, limit: 4)
         XCTAssertEqual(mentions.chips.count, 4)
         XCTAssertEqual(mentions.hidden, 7)
@@ -315,8 +355,8 @@ final class WeekSummaryTests: XCTestCase {
     }
 
     func testAverageLabelDropsAWholeNumbersDecimal() {
-        XCTAssertEqual(WeekSummary.averageLabel(8), "8")
-        XCTAssertEqual(WeekSummary.averageLabel(7.5), "7.5")
-        XCTAssertEqual(WeekSummary.averageLabel(0), "0")
+        XCTAssertEqual(PeriodSummary.averageLabel(8), "8")
+        XCTAssertEqual(PeriodSummary.averageLabel(7.5), "7.5")
+        XCTAssertEqual(PeriodSummary.averageLabel(0), "0")
     }
 }

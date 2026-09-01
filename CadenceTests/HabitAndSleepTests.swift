@@ -249,30 +249,56 @@ final class WeekTimelineTests: XCTestCase {
     }
 }
 
-/// "Back to today" hides while any sliver of today is on screen — the old
-/// distance heuristic showed it while today's card was still half visible.
-@MainActor
-final class TodayVisibilityTests: XCTestCase {
+/// The Day page's two columns: how fine the hour grid draws, and how much
+/// room it leaves the list beside it.
+final class DayLayoutTests: XCTestCase {
 
-    private func frame(minY: CGFloat, height: CGFloat) -> CGRect {
-        CGRect(x: 0, y: minY, width: 400, height: height)
+    /// A phone gets quarter hours; a window with room for the finer grain and
+    /// a readable list gets five-minute slices.
+    func testGrainFollowsTheRoomLeftForTheList() {
+        XCTAssertEqual(DayLayout.cells(pageWidth: 393), DayLayout.coarseCells)
+        XCTAssertEqual(DayLayout.cells(pageWidth: 1000), DayLayout.fineCells)
     }
 
-    func testSectionSpanningViewportIsOnScreen() {
-        XCTAssertTrue(DayList.isOnScreen(frame: frame(minY: -200, height: 900), viewportHeight: 800))
+    /// The switch happens exactly where the list stops having its minimum.
+    func testGrainSwitchesAtTheListMinimum() {
+        let threshold = DayLayout.timelineColumnWidth(cells: DayLayout.fineCells)
+            + DayLayout.minListWidth
+        XCTAssertEqual(DayLayout.cells(pageWidth: threshold), DayLayout.fineCells)
+        XCTAssertEqual(DayLayout.cells(pageWidth: threshold - 1), DayLayout.coarseCells)
     }
 
-    func testPartlyVisibleSectionStillCounts() {
-        // Today's header is off the bottom but its top edge is showing.
-        XCTAssertTrue(DayList.isOnScreen(frame: frame(minY: 780, height: 600), viewportHeight: 800))
-        // Only its last rows are showing, the rest scrolled above.
-        XCTAssertTrue(DayList.isOnScreen(frame: frame(minY: -580, height: 600), viewportHeight: 800))
+    /// Every streak chip takes the width of the longest figure in the list, so
+    /// the checkboxes beside them stay in one column.
+    func testStreakChipsShareTheWidestWidth() {
+        // One digit: the chip stays the square the checkbox is.
+        XCTAssertEqual(DayLayout.streakWidth(streaks: [0, 4, 9]), DayLayout.habitBoxSize)
+        // One two-digit run widens the whole column, not just its own row.
+        let twoDigits = DayLayout.streakWidth(streaks: [4, 19, 3])
+        XCTAssertGreaterThan(twoDigits, DayLayout.habitBoxSize)
+        XCTAssertEqual(DayLayout.streakWidth(streaks: [19, 19]), twoDigits)
+        XCTAssertGreaterThan(DayLayout.streakWidth(streaks: [400]), twoDigits)
+        // No habits, no figures to size against.
+        XCTAssertEqual(DayLayout.streakWidth(streaks: []), DayLayout.habitBoxSize)
     }
 
-    func testFullyScrolledOffSectionIsNotOnScreen() {
-        // Entirely below the viewport, and entirely above it.
-        XCTAssertFalse(DayList.isOnScreen(frame: frame(minY: 800, height: 600), viewportHeight: 800))
-        XCTAssertFalse(DayList.isOnScreen(frame: frame(minY: -600, height: 600), viewportHeight: 800))
+    /// The rows grow into a tall page and shrink to fit a short one, and all
+    /// 24 hours fit either way — the column doesn't scroll.
+    func testRowsFitThePageHeight() {
+        let tall = DayLayout.cellHeight(viewportHeight: 2000)
+        XCTAssertEqual(tall, DayLayout.maxCellHeight)
+        let short = DayLayout.cellHeight(viewportHeight: 420)
+        XCTAssertLessThan(short, DayLayout.maxCellHeight)
+        XCTAssertLessThanOrEqual(24 * short + 23 * DayLayout.cellGap + 2 * DayLayout.gutter, 420)
+        // Never past the floor, however little room there is.
+        XCTAssertEqual(DayLayout.cellHeight(viewportHeight: 100), DayLayout.minCellHeight)
+    }
+
+    /// Past the cap the columns stop growing, so a wide window changes
+    /// nothing but the margins either side of them.
+    func testColumnsStopGrowingAtTheCap() {
+        XCTAssertEqual(DayLayout.containerWidth(pageWidth: 2000), DayLayout.maxContentWidth)
+        XCTAssertEqual(DayLayout.containerWidth(pageWidth: 600), 600)
     }
 }
 
@@ -593,7 +619,10 @@ final class SessionPersistenceTests: XCTestCase {
         XCTAssertNil(state.activeSession)
         XCTAssertFalse(state.isInOvertime)
         XCTAssertEqual(state.statsStore.today.sessionLog.count, 1)
-        XCTAssertEqual(state.statsStore.today.sessionLog.first?.durationSeconds, 30 * 60)
+        // The banked duration is measured between two `Date()`s taken a beat
+        // apart, so it lands a microsecond either side of the planned half hour.
+        XCTAssertEqual(state.statsStore.today.sessionLog.first?.durationSeconds ?? 0,
+                       30 * 60, accuracy: 0.01)
     }
 
     func testRestoredSessionKeepsItsOriginalStart() {
@@ -610,45 +639,24 @@ final class SessionPersistenceTests: XCTestCase {
 @MainActor
 final class DaySummaryCellTests: XCTestCase {
 
-    /// A session's timeline span: each end in minutes from midnight.
-    func testDaySpanMinutes() {
-        let cal = Calendar.current
-        let nine = cal.date(bySettingHour: 9, minute: 0, second: 0, of: Date())!
-        let ten30 = cal.date(bySettingHour: 10, minute: 30, second: 0, of: Date())!
-        let span = DaySummary.daySpanMinutes(start: nine, end: ten30)
-        XCTAssertEqual(span.start, 9 * 60)
-        XCTAssertEqual(span.end, 10 * 60 + 30)
-    }
-
-    /// A session that runs past midnight clamps to the end of its own day
-    /// rather than wrapping back to the morning.
-    func testDaySpanClampsAcrossMidnight() {
-        let cal = Calendar.current
-        let lateStart = cal.date(bySettingHour: 23, minute: 30, second: 0, of: Date())!
-        let end = lateStart.addingTimeInterval(60 * 60) // 12:30am next day
-        let span = DaySummary.daySpanMinutes(start: lateStart, end: end)
-        XCTAssertEqual(span.start, 23 * 60 + 30)
-        XCTAssertEqual(span.end, 24 * 60)
-    }
-
     /// The timeline's grain follows its width: 30-minute ticks at the
     /// narrowest, 15 with room, 5 with plenty — never letting a tick fall
     /// under 2pt with 2pt gaps, across the full 24-hour window.
     func testTimelineTickGrainFollowsWidth() {
-        XCTAssertEqual(DaySessionTimeline.step(forWidth: 212), 30)
-        XCTAssertEqual(DaySessionTimeline.step(forWidth: 400), 15)
+        XCTAssertEqual(TimelineGrain.step(forWidth: 212), 30)
+        XCTAssertEqual(TimelineGrain.step(forWidth: 400), 15)
         // 15-minute grain needs 96 ticks: 96 × 2pt + 95 × 2pt gaps.
-        XCTAssertEqual(DaySessionTimeline.step(forWidth: 4 * 96 - 2), 15)
-        XCTAssertEqual(DaySessionTimeline.step(forWidth: 4 * 96 - 3), 30)
+        XCTAssertEqual(TimelineGrain.step(forWidth: 4 * 96 - 2), 15)
+        XCTAssertEqual(TimelineGrain.step(forWidth: 4 * 96 - 3), 30)
         // The finest grain needs 288 ticks: 288 × 2pt + 287 × 2pt gaps.
-        XCTAssertEqual(DaySessionTimeline.step(forWidth: 4 * 288 - 2), 5)
-        XCTAssertEqual(DaySessionTimeline.step(forWidth: 4 * 288 - 3), 15)
+        XCTAssertEqual(TimelineGrain.step(forWidth: 4 * 288 - 2), 5)
+        XCTAssertEqual(TimelineGrain.step(forWidth: 4 * 288 - 3), 15)
     }
 
     /// The window spans the whole day, so clock minutes map straight onto it.
     func testTimelineWindowCoversFullDay() {
-        XCTAssertEqual(DaySessionTimeline.windowStartMinutes, 0)
-        XCTAssertEqual(DaySessionTimeline.windowEndMinutes, 24 * 60)
+        XCTAssertEqual(TimelineGrain.windowStartMinutes, 0)
+        XCTAssertEqual(TimelineGrain.windowEndMinutes, 24 * 60)
     }
 
     /// The wakeup files by its own timestamp, at the top of the morning —
@@ -699,27 +707,44 @@ final class DaySummaryCellTests: XCTestCase {
         XCTAssertEqual(DayTimeline.tickValues(blocks: sparse, blocksPerTick: 1), sparse)
     }
 
-    /// The header model: sleep and habit totals as compact bar labels and
-    /// fractions, and the day's blocks colored — sleep in the sleep blue.
-    func testHeaderModelTotalsAndBlocks() {
+    /// The day's blocks, coloured: sleep in the sleep blue, nil where the day
+    /// was awake and empty.
+    func testBlockColorsPaintSleepAndLeaveGaps() {
         let sleep = SleepStore(persisted: false)
         let todayKey = DayRows.key(for: Date())
         sleep.setEntry(SleepEntry(dateKey: todayKey, bedMinutes: -60, wakeMinutes: 480)) // 9h
-        let habits = HabitStore(persisted: false)
-        for name in ["Steps", "Read", "Stretch"] { habits.add(name: name) }
-        habits.setCompleted(true, habitId: habits.habits[0].id, on: todayKey)
-        let state = AppState(statsStore: StatsStore(persisted: false), habitStore: habits,
+        let state = AppState(statsStore: StatsStore(persisted: false),
+                             habitStore: HabitStore(persisted: false),
                              sleepStore: sleep, sessionTypeStore: SessionTypeStore(persisted: false))
 
         // isToday false so a persisted active session (AppState restores one
         // from UserDefaults) can't paint blocks into the assertion.
-        let header = DaySummary.header(state: state, dayKey: todayKey, stats: nil,
-                                       isToday: false, now: Date())
-        XCTAssertEqual(header.sleepLabel, "9hrs")
-        XCTAssertEqual(header.habitsLabel, "1/3")
-        XCTAssertEqual(header.blockColors.count, DayTimeline.blocksPerDay)
-        XCTAssertEqual(header.blockColors[0], Theme.typeBlue)   // asleep at midnight
-        XCTAssertNil(header.blockColors[100])                   // 8:20am, awake and empty
+        let colors = DaySummary.blockColors(state: state, dayKey: todayKey, stats: nil,
+                                            isToday: false, now: Date())
+        XCTAssertEqual(colors.count, DayTimeline.blocksPerDay)
+        XCTAssertEqual(colors[0], Theme.typeBlue)   // asleep at midnight
+        XCTAssertNil(colors[100])                   // 8:20am, awake and empty
+    }
+
+    /// The Day grid draws one cell per slice of an hour: 96 quarter hours at
+    /// the coarse grain, 288 five-minute slices at the fine one.
+    func testGridColorsFollowTheGrain() {
+        let sleep = SleepStore(persisted: false)
+        let today = Calendar.current.startOfDay(for: Date())
+        sleep.setEntry(SleepEntry(dateKey: DayRows.key(for: today), bedMinutes: -60, wakeMinutes: 480))
+        let state = AppState(statsStore: StatsStore(persisted: false),
+                             habitStore: HabitStore(persisted: false),
+                             sleepStore: sleep, sessionTypeStore: SessionTypeStore(persisted: false))
+
+        let coarse = DaySummary.gridColors(state: state, day: today, stats: nil, isToday: false,
+                                           cellsPerHour: DayLayout.coarseCells, now: Date())
+        let fine = DaySummary.gridColors(state: state, day: today, stats: nil, isToday: false,
+                                         cellsPerHour: DayLayout.fineCells, now: Date())
+        XCTAssertEqual(coarse.count, 24 * DayLayout.coarseCells)
+        XCTAssertEqual(fine.count, 24 * DayLayout.fineCells)
+        // Midnight is asleep at either grain.
+        XCTAssertEqual(coarse[0], Theme.typeBlue)
+        XCTAssertEqual(fine[0], Theme.typeBlue)
     }
 
     /// Each question answers on its own line, labeled — no dot-joined runs.

@@ -8,6 +8,8 @@ struct DayRow: Identifiable, Equatable {
     let dayNumber: Int
     let weekdayLetter: String
     let isFirstOfMonth: Bool
+    /// Monday — where the Month card breaks its day rows into weeks.
+    let startsWeek: Bool
     let monthLabel: String // "AUG"
     let isToday: Bool
 
@@ -47,6 +49,8 @@ enum DayRows {
             dayNumber: components.day ?? 1,
             weekdayLetter: calendar.veryShortWeekdaySymbols[(components.weekday ?? 1) - 1],
             isFirstOfMonth: components.day == 1,
+            // Calendar's weekday is 1 = Sunday, so Monday is 2.
+            startsWeek: components.weekday == 2,
             monthLabel: monthFormatter.string(from: day).uppercased(),
             isToday: day == calendar.startOfDay(for: today)
         )

@@ -2,9 +2,10 @@ import SwiftUI
 import XCTest
 @testable import Cadence
 
-/// Regression: live-resizing the window while the Summary page is scrolled
-/// (pinned day headers engaged) crashed the lazy layout. Hosts the real view
-/// in a real resizable window and shakes it.
+/// Regression: live-resizing the window while the Day page is scrolled
+/// crashed the lazy layout. Hosts the real view in a real resizable window
+/// and shakes it — the width sweep also crosses the grid's grain switch, so
+/// the columns are rebuilt mid-resize on the way through.
 @MainActor
 final class SummaryResizeTests: XCTestCase {
 
@@ -60,12 +61,37 @@ final class SummaryResizeTests: XCTestCase {
         return nil
     }
 
+    /// The Year page sums a whole year's sessions, habits and sleep on one
+    /// card. Hosts it for real and scrolls it: work that heavy hangs or
+    /// crashes here rather than in the user's hands.
+    func testYearPageHostsAndScrolls() {
+        let state = seededState()
+        state.mode = .year
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 700, height: 900),
+            styleMask: [.titled, .resizable],
+            backing: .buffered, defer: false
+        )
+        window.contentView = NSHostingView(rootView: RootView(state: state))
+        window.orderFrontRegardless()
+        pump(0.4)
+
+        let scrollView = findScrollView(in: window.contentView!)
+        XCTAssertNotNil(scrollView, "The Year page should host a scroll view")
+        for fraction in [0.0, 0.25, 0.5, 0.85, 1.0] {
+            guard let scrollView, let doc = scrollView.documentView else { break }
+            let maxY = max(0, doc.frame.height - scrollView.contentSize.height)
+            scrollView.contentView.scroll(to: NSPoint(x: 0, y: maxY * fraction))
+            scrollView.reflectScrolledClipView(scrollView.contentView)
+            pump(0.15)
+        }
+        window.orderOut(nil)
+    }
+
     func testSummarySurvivesResizeWhileScrolled() {
         let state = seededState()
         state.mode = .day
-        // Several days open, so section heights differ and change with width.
-        let rows = DayRows.rows(from: nil, minimumDays: 8)
-        for row in rows.suffix(4) { state.toggleSummaryDay(row.key) }
 
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 480, height: 940),

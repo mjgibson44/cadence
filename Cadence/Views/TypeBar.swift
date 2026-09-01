@@ -67,29 +67,3 @@ struct MonthDivider: View {
         .frame(height: 28)
     }
 }
-
-/// The floating button the Day and Week pages surface once they've been
-/// scrolled away from the present — "Back to today", "Back to this week".
-struct ScrollBackButton: View {
-    let label: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Text(label)
-                    .font(.system(size: 15, weight: .semibold))
-                Image(systemName: "arrow.down")
-                    .font(.system(size: 13, weight: .bold))
-            }
-            .foregroundStyle(Theme.onFill)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
-            .background(Color.white)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
-        }
-        .buttonStyle(.plain)
-        .padding(.bottom, 14)
-        .transition(.opacity)
-    }
-}

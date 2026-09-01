@@ -143,6 +143,13 @@ final class CalendarService {
         return seconds > 60 ? seconds : nil
     }
 
+    /// Today's timed events as plain spans, for the Day grid's placeholder —
+    /// the whole day, past entries included, so the grid can decide for itself
+    /// which of them it still has room to draw.
+    func todayEventSpans() -> [(start: Date, end: Date)] {
+        timedEventsToday.map { (start: $0.startDate, end: $0.endDate) }
+    }
+
     /// Returns all non-all-day events from now to end of day, sorted by start time.
     /// The full-day snapshot remains available in `timedEventsToday` for the clock.
     func fetchAllEventsToday() -> [EKEvent] {
