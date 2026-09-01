@@ -41,7 +41,7 @@ struct DayView: View {
                 }
                 .overlay(alignment: .bottom) {
                     if isAwayFromToday, let today = rows.last(where: \.isToday) {
-                        backToTodayButton {
+                        ScrollBackButton(label: "Back to today") {
                             withAnimation(.easeInOut(duration: 0.35)) {
                                 proxy.scrollTo(today.key, anchor: .bottom)
                             }
@@ -60,25 +60,6 @@ struct DayView: View {
             .compactMap { DayRows.date(for: $0.date) }
             .min()
         return [earliestSession, state.sleepStore.earliestDate].compactMap(\.self).min()
-    }
-
-    private func backToTodayButton(action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                Text("Back to today")
-                    .font(.system(size: 15, weight: .semibold))
-                Image(systemName: "arrow.down")
-                    .font(.system(size: 13, weight: .bold))
-            }
-            .foregroundStyle(Theme.onFill)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
-            .background(Color.white)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
-        }
-        .buttonStyle(.plain)
-        .padding(.bottom, 14)
-        .transition(.opacity)
     }
 }
 
@@ -101,7 +82,8 @@ struct DayList: View {
             ForEach(rows) { row in
                 let stats = statsByDay[row.key]
                 let isExpanded = state.isSummaryDayExpanded(row.key)
-                StickyDaySection(
+                StickySection(
+                    coordinateSpace: DayView.scrollSpace,
                     isSticky: stickyHeaders,
                     headerHeight: DaySummaryLayout.headerHeight(isExpanded: isExpanded)
                 ) {
@@ -174,13 +156,17 @@ struct DayList: View {
     }
 }
 
-/// Gives a day's header its stuck-to-the-top behavior: the section measures
-/// its frame in the scroll space and offsets the header down by however far
-/// the section's top has scrolled past the viewport top, stopping at the
-/// section's bottom edge so the next day's header pushes it out. Plain math
-/// on an eager layout — the lazy pinned-header machinery this replaces could
-/// crash AppKit during live window resizes.
-private struct StickyDaySection<Header: View, Content: View>: View {
+/// Gives a section's header its stuck-to-the-top behavior: the section
+/// measures its frame in the scroll space and offsets the header down by
+/// however far the section's top has scrolled past the viewport top, stopping
+/// at the section's bottom edge so the next section's header pushes it out.
+/// Plain math on an eager layout — the lazy pinned-header machinery this
+/// replaces could crash AppKit during live window resizes.
+///
+/// Shared by the Day and Week pages, which name their own scroll spaces.
+struct StickySection<Header: View, Content: View>: View {
+    /// The name the page gave its scroll view's coordinate space.
+    let coordinateSpace: String
     var isSticky = true
     /// This section's header height — expanded and collapsed days differ.
     let headerHeight: CGFloat
@@ -201,7 +187,7 @@ private struct StickyDaySection<Header: View, Content: View>: View {
         .background {
             if isSticky {
                 GeometryReader { geo in
-                    let frame = geo.frame(in: .named(DayView.scrollSpace))
+                    let frame = geo.frame(in: .named(coordinateSpace))
                     let offset = offset(for: frame)
                     Color.clear
                         .onChange(of: offset, initial: true) { _, new in

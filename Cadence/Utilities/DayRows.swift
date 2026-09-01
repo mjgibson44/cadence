@@ -29,6 +29,29 @@ enum DayRows {
         keyFormatter.date(from: key)
     }
 
+    private static let monthFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MMM"
+        return formatter
+    }()
+
+    /// One day's row. `day` is expected to be a midnight already; the Week
+    /// page builds rows for days a plain range wouldn't reach (the rest of the
+    /// week after today), which is why this is separate from `rows(from:)`.
+    static func row(for day: Date, today: Date = Date()) -> DayRow {
+        let calendar = Calendar.current
+        let components = calendar.dateComponents([.day, .weekday], from: day)
+        return DayRow(
+            date: day,
+            key: key(for: day),
+            dayNumber: components.day ?? 1,
+            weekdayLetter: calendar.veryShortWeekdaySymbols[(components.weekday ?? 1) - 1],
+            isFirstOfMonth: components.day == 1,
+            monthLabel: monthFormatter.string(from: day).uppercased(),
+            isToday: day == calendar.startOfDay(for: today)
+        )
+    }
+
     /// Chronological rows from `earliest` (or `minimumDays` back, whichever is
     /// older) through today. Oldest first so today sits at the bottom.
     static func rows(from earliest: Date?, minimumDays: Int = 14, today: Date = Date()) -> [DayRow] {
@@ -40,23 +63,10 @@ enum DayRows {
             start = min(calendar.startOfDay(for: earliest), fallbackStart)
         }
 
-        let monthFormatter = DateFormatter()
-        monthFormatter.dateFormat = "MMM"
-
         var rows: [DayRow] = []
         var day = start
         while day <= end {
-            let components = calendar.dateComponents([.day, .weekday], from: day)
-            let weekdaySymbol = calendar.veryShortWeekdaySymbols[(components.weekday ?? 1) - 1]
-            rows.append(DayRow(
-                date: day,
-                key: key(for: day),
-                dayNumber: components.day ?? 1,
-                weekdayLetter: weekdaySymbol,
-                isFirstOfMonth: components.day == 1,
-                monthLabel: monthFormatter.string(from: day).uppercased(),
-                isToday: day == end
-            ))
+            rows.append(row(for: day, today: today))
             day = calendar.date(byAdding: .day, value: 1, to: day)!
         }
         return rows

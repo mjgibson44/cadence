@@ -21,12 +21,16 @@ enum DaySummaryLayout {
     static let dayEdgePad: CGFloat = 30
     /// The header's date-and-stats line.
     static let dateRowHeight: CGFloat = 22
-    /// The line's fixed columns — date, weekday, sleep — so stacked day
+    /// The line's fixed columns — date, then the two stats — so stacked day
     /// headers read as aligned columns instead of drifting with each label's
-    /// own width. The habits stat is last and needs no column.
-    static let dateColumnWidth: CGFloat = 64
-    static let weekdayColumnWidth: CGFloat = 54
-    static let sleepStatColumnWidth: CGFloat = 86
+    /// own width. The stats sit together at the far right of the line, with
+    /// the date and its weekday at the left.
+    static let dateColumnWidth: CGFloat = 62
+    /// Between the date and its weekday: tighter than the line's own spacing,
+    /// so the two read as one date rather than two columns.
+    static let weekdayGap: CGFloat = 7
+    static let sleepStatColumnWidth: CGFloat = 82
+    static let habitsStatColumnWidth: CGFloat = 62
     /// Between that line and the day timeline under it.
     static let headerLineGap: CGFloat = 12
     /// The day header's fixed height — fixed so the sticky-header math never
@@ -309,19 +313,31 @@ struct DaySummaryHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 14) {
-                Text(date.formatted(.dateTime.month(.abbreviated).day()))
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .frame(width: DaySummaryLayout.dateColumnWidth, alignment: .leading)
-                // The day being lived says so, in place of its weekday.
-                Text(isToday ? "Today" : date.formatted(.dateTime.weekday(.abbreviated)))
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Theme.textSecondary)
-                    .frame(width: DaySummaryLayout.weekdayColumnWidth, alignment: .leading)
+                // The day being lived says so, and says nothing else: "Today"
+                // stands in for both its date and its weekday.
+                if isToday {
+                    Text("Today")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(Theme.textPrimary)
+                } else {
+                    HStack(spacing: DaySummaryLayout.weekdayGap) {
+                        Text(date.formatted(.dateTime.month(.abbreviated).day()))
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(Theme.textPrimary)
+                            .frame(width: DaySummaryLayout.dateColumnWidth, alignment: .leading)
+                        Text(date.formatted(.dateTime.weekday(.abbreviated)))
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(Theme.textSecondary)
+                    }
+                }
+                Spacer(minLength: 12)
+                // Fixed columns of their own, so the stats line up down the
+                // page and the right edge doesn't shift with the figures.
                 stat(icon: "moon", label: header.sleepLabel)
                     .frame(width: DaySummaryLayout.sleepStatColumnWidth, alignment: .leading)
                 if let habitsLabel = header.habitsLabel {
                     stat(icon: "face.smiling", label: habitsLabel)
+                        .frame(width: DaySummaryLayout.habitsStatColumnWidth, alignment: .leading)
                 }
             }
             .lineLimit(1)
