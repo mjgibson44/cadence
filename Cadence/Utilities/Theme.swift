@@ -306,6 +306,36 @@ struct SheetFooter: View {
     }
 }
 
+/// A ChipButton that carries a symbol instead of a word, in the same box —
+/// for controls a word would only lengthen, like the session bar's expand and
+/// the expanded page's collapse.
+struct ChipIconButton: View {
+    let symbol: String
+    /// Doubles as the tooltip and the accessibility label; a symbol says
+    /// nothing on its own.
+    let label: String
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.textPrimary)
+                // Matches a chip's text line, so the two sit at one height.
+                .frame(width: 17, height: 17)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background(isHovered ? Theme.chipPressed : Theme.chip)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .help(label)
+        .accessibilityLabel(label)
+    }
+}
+
 /// Left-aligned wrapping layout for the session-type chips.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 10
