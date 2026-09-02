@@ -10,6 +10,10 @@ struct SearchSheet: View {
     @State private var query: String
     @FocusState private var isFieldFocused: Bool
 
+    /// How long the phone's keyboard request waits: past the panel's 0.2s
+    /// arrival, with enough slack that a slow first open still lands.
+    private static let keyboardDelay: TimeInterval = 0.35
+
     /// `initialQuery` is for snapshots; in the app the field starts empty.
     init(state: AppState, initialQuery: String = "") {
         self.state = state
@@ -58,8 +62,17 @@ struct SearchSheet: View {
         .background(Theme.background)
         .onAppear {
             // The field isn't focusable until the panel has finished
-            // arriving, so the request is deferred a turn.
+            // arriving, so the request waits for it. A Mac needs only the
+            // next runloop turn; a phone won't raise the keyboard until the
+            // move transition has finished, so the request there waits out
+            // the animation instead.
+            #if os(iOS)
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.keyboardDelay) {
+                isFieldFocused = true
+            }
+            #else
             DispatchQueue.main.async { isFieldFocused = true }
+            #endif
         }
     }
 
