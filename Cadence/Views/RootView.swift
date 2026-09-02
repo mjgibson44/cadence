@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 struct RootView: View {
     @Bindable var state: AppState
@@ -10,13 +13,39 @@ struct RootView: View {
             // One header rule for every mode, so the pages stay consistent.
             Rectangle().fill(Theme.divider).frame(height: 1)
 
-            switch state.mode {
-            case .day: DayView(state: state)
-            case .week: WeekView(state: state)
-            case .month: MonthView(state: state)
-            case .year: YearView(state: state)
-            case .habit: HabitView(state: state)
+            Group {
+                switch state.mode {
+                case .day: DayView(state: state)
+                case .week: WeekView(state: state)
+                case .month: MonthView(state: state)
+                case .year: YearView(state: state)
+                case .habit: HabitView(state: state)
+                }
             }
+            #if os(iOS)
+            // A swipe pages the way the arrows do: left for the next period,
+            // right for the last. Simultaneous, so the lists under it still
+            // scroll, and acting only on a clearly sideways drag, so a scroll
+            // doesn't turn the page. A phone gesture: on a Mac the arrows
+            // are right there, and a mouse drag means selection. The shape
+            // makes the gaps between the grid's cells part of the page, so
+            // a swipe that starts on one still counts.
+            .contentShape(Rectangle())
+            .simultaneousGesture(
+                DragGesture(minimumDistance: SwipeNavigation.minimumDistance)
+                    .onEnded { value in
+                        guard state.activePanel == nil, state.pendingReflection == nil,
+                              let delta = SwipeNavigation.step(
+                                  translation: value.translation,
+                                  predictedEnd: value.predictedEndTranslation
+                              )
+                        else { return }
+                        if state.stepSelectedPeriod(by: delta) {
+                            UISelectionFeedbackGenerator().selectionChanged()
+                        }
+                    }
+            )
+            #endif
 
             // The running session rides under every page; when idle, only the
             // Day page keeps the bar, with the recommendation.
@@ -39,6 +68,9 @@ struct RootView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             case .activeSession:
                 ActiveSessionScreen(state: state)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            case .search:
+                SearchSheet(state: state)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             case .none:
                 EmptyView()
@@ -86,14 +118,16 @@ struct RootView: View {
         case .sleepEntry: 3
         case .settings: 4
         case .activeSession: 5
+        case .search: 6
         }
     }
 
-    /// The tab row: nothing but the periods, since everything that acts on the
-    /// page moved into the bar below. The same height as that bar, and its
-    /// labels start on the same gutter as the date under them — the tabs carry
-    /// a chip the rest of the header doesn't, so their boxes are pulled back
-    /// out to put the text, not the chip, on the gutter.
+    /// The tab row: the periods, and at the far end the search, which is
+    /// about every period at once rather than the one below. The same height
+    /// as the bar under it, and its labels start on the same gutter as the
+    /// date under them — the tabs carry a chip the rest of the header
+    /// doesn't, so their boxes are pulled back out to put the text, not the
+    /// chip, on the gutter.
     private var header: some View {
         HStack(spacing: ModeTab.gap) {
             ForEach(AppMode.tabs) { mode in
@@ -102,6 +136,15 @@ struct RootView: View {
                 }
             }
             Spacer(minLength: 8)
+            IconButton(symbol: "magnifyingglass", size: DateNavBar.iconSize, box: DateNavBar.buttonBox) {
+                state.activePanel = .search
+            }
+            .keyboardShortcut("f", modifiers: .command)
+            .help("Search")
+            // The row is inset for the tabs' chips, not for a button: push
+            // the box back out so its icon, like the gear under it, sits on
+            // the gutter.
+            .padding(.trailing, ModeTab.horizontalPadding - DateNavBar.edgeInset)
         }
         .padding(.horizontal, 20 - ModeTab.horizontalPadding)
         .frame(height: DateNavBar.height)
