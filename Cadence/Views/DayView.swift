@@ -3,8 +3,11 @@ import SwiftUI
 /// Shared geometry for the Day page's two columns: the 24-hour grid on the
 /// left, the day's list on the right.
 enum DayLayout {
-    /// The pair stops growing here and centres in whatever's left over.
-    static let maxContentWidth: CGFloat = 860
+    /// The list stops growing here. The timeline column stays where it is on
+    /// the left however wide the window gets; the list takes the whole rest of
+    /// the page and centres its rows inside it at this width, so a wide window
+    /// gives the day room without stretching a line of it across the screen.
+    static let maxListWidth: CGFloat = 640
     /// One grid cell — a slice of an hour — and the air around it. One gap
     /// for both axes, so the grid reads as an even field rather than as rows
     /// that happen to sit near each other.
@@ -46,8 +49,10 @@ enum DayLayout {
         return max(habitBoxSize, CGFloat(digits) * streakDigitWidth + streakChipPad)
     }
 
-    static func containerWidth(pageWidth: CGFloat) -> CGFloat {
-        min(pageWidth, maxContentWidth)
+    /// How wide the list's rows draw on a page of this width: the rest of the
+    /// page once the timeline column has taken its share, up to the cap.
+    static func listWidth(pageWidth: CGFloat, cells: Int) -> CGFloat {
+        min(maxListWidth, max(0, pageWidth - timelineColumnWidth(cells: cells)))
     }
 
     /// The cell height that fits all 24 hours into the page, grown to fill it.
@@ -67,7 +72,7 @@ enum DayLayout {
 
     /// The finer grain only while the list still has room to read.
     static func cells(pageWidth: CGFloat) -> Int {
-        containerWidth(pageWidth: pageWidth) - timelineColumnWidth(cells: fineCells) >= minListWidth
+        pageWidth - timelineColumnWidth(cells: fineCells) >= minListWidth
             ? fineCells : coarseCells
     }
 }
@@ -148,8 +153,12 @@ struct DayColumns: View {
             )
             .frame(width: columnWidth, alignment: .trailing)
 
+            // Capped, then centred in whatever the timeline column left: the
+            // rows keep their width on a wide window instead of stretching,
+            // and the scroller still runs down the page's right edge.
             let list = DayEntryList(state: state, day: day, dayKey: dayKey, stats: stats)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(maxWidth: DayLayout.maxListWidth, alignment: .leading)
+                .frame(maxWidth: .infinity)
             if scrolls {
                 ScrollView { list }
             } else {
@@ -165,7 +174,6 @@ struct DayColumns: View {
                 .frame(width: 1)
                 .offset(x: columnWidth)
         }
-        .frame(maxWidth: DayLayout.maxContentWidth)
         .frame(maxWidth: .infinity)
     }
 }

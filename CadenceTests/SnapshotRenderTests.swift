@@ -253,8 +253,9 @@ final class SnapshotRenderTests: XCTestCase {
         // and sheet bodies (extracted views) are rendered directly too.
         let today = Calendar.current.startOfDay(for: Date())
         // The Day page's two columns: the quarter-hour grid on a phone, the
-        // five-minute grid once the window has room for it, and the same pair
-        // capped and centred on a wide window.
+        // five-minute grid once the window has room for it, and — on a wide
+        // window — the timeline still on the left with the list centred in
+        // the room it left.
         render(DayColumns(state: state, day: today, pageWidth: 480,
                           viewportHeight: 900, scrolls: false),
                name: "1f-day-columns", canvas: CGSize(width: 480, height: 900))
@@ -264,6 +265,9 @@ final class SnapshotRenderTests: XCTestCase {
         render(DayColumns(state: state, day: today, pageWidth: 1000,
                           viewportHeight: 900, scrolls: false),
                name: "1i-day-columns-wide", canvas: CGSize(width: 1000, height: 900))
+        render(DayColumns(state: state, day: today, pageWidth: 1440,
+                          viewportHeight: 900, scrolls: false),
+               name: "1i2-day-columns-widest", canvas: CGSize(width: 1440, height: 900))
         // A short window: the rows shrink so all 24 hours still fit.
         render(DayColumns(state: state, day: today, pageWidth: 700,
                           viewportHeight: 420, scrolls: false),

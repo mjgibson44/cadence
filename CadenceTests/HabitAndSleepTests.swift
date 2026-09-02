@@ -294,11 +294,16 @@ final class DayLayoutTests: XCTestCase {
         XCTAssertEqual(DayLayout.cellHeight(viewportHeight: 100), DayLayout.minCellHeight)
     }
 
-    /// Past the cap the columns stop growing, so a wide window changes
-    /// nothing but the margins either side of them.
-    func testColumnsStopGrowingAtTheCap() {
-        XCTAssertEqual(DayLayout.containerWidth(pageWidth: 2000), DayLayout.maxContentWidth)
-        XCTAssertEqual(DayLayout.containerWidth(pageWidth: 600), 600)
+    /// The list takes what the timeline column leaves, up to its cap: a wide
+    /// window centres the rows in the leftover room rather than stretching
+    /// them, and the timeline column stays put on the left either way.
+    func testListStopsGrowingAtItsCap() {
+        let cells = DayLayout.fineCells
+        let column = DayLayout.timelineColumnWidth(cells: cells)
+        XCTAssertEqual(DayLayout.listWidth(pageWidth: 2000, cells: cells), DayLayout.maxListWidth)
+        XCTAssertEqual(DayLayout.listWidth(pageWidth: column + 500, cells: cells), 500)
+        // Never negative, however narrow the page.
+        XCTAssertEqual(DayLayout.listWidth(pageWidth: 100, cells: cells), 0)
     }
 }
 

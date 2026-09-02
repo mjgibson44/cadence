@@ -83,36 +83,34 @@ struct ActiveSessionBar: View {
         }
     }
 
-    /// The running session's rows. A wide window fits everything on one line
-    /// — name left, the progress bar filling the gap, then the clock and the
-    /// controls on the far right. As the window narrows, the bar leaves the
-    /// row and spans the full width above the name; then the controls drop to
-    /// their own line, then the clock drops under the name.
+    /// The running session's rows. The progress bar always spans the full
+    /// width on top; under it, a wide window fits everything on one line —
+    /// type and countdown left, then where the session lands and the controls
+    /// on the far right. As the window narrows the controls drop to their own
+    /// line, then the end time drops under the name.
     private func activeContent(session: Session, config: SessionTypeConfig) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
-                nameBlock(config: config)
-                Spacer(minLength: 16)
-                progressBar(session: session, config: config)
-                    .frame(minWidth: 120, maxWidth: 260)
-                detailText(session: session)
-                HStack(spacing: 8) { controlButtons(config: config) }
-                    .padding(.leading, 20)
-            }
-            VStack(alignment: .leading, spacing: 12) {
-                progressBar(session: session, config: config)
+        VStack(alignment: .leading, spacing: 12) {
+            progressBar(session: session, config: config)
+            ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
-                    nameBlock(config: config)
-                    Spacer(minLength: 8)
+                    nameBlock(session: session, config: config)
+                    Spacer(minLength: 16)
                     detailText(session: session)
+                    HStack(spacing: 8) { controlButtons(config: config) }
                 }
-                FlowLayout(spacing: 8) { controlButtons(config: config) }
-            }
-            VStack(alignment: .leading, spacing: 12) {
-                progressBar(session: session, config: config)
-                nameBlock(config: config)
-                detailText(session: session)
-                FlowLayout(spacing: 8) { controlButtons(config: config) }
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 12) {
+                        nameBlock(session: session, config: config)
+                        Spacer(minLength: 8)
+                        detailText(session: session)
+                    }
+                    FlowLayout(spacing: 8) { controlButtons(config: config) }
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    nameBlock(session: session, config: config)
+                    detailText(session: session)
+                    FlowLayout(spacing: 8) { controlButtons(config: config) }
+                }
             }
         }
     }
@@ -130,8 +128,13 @@ struct ActiveSessionBar: View {
         )
     }
 
-    private func nameBlock(config: SessionTypeConfig) -> some View {
-        HStack(spacing: 12) {
+    /// The type, and beside it what's left on its clock — the number you look
+    /// down at the bar to read, so it sits next to the name rather than off in
+    /// the details.
+    private func nameBlock(session: Session, config: SessionTypeConfig) -> some View {
+        // Reading `remaining` ties the clock to the timer's tick.
+        let _ = state.timerEngine.remaining
+        return HStack(spacing: 12) {
             RoundedRectangle(cornerRadius: Theme.radius)
                 .fill(config.color)
                 .frame(width: 34, height: 34)
@@ -143,22 +146,22 @@ struct ActiveSessionBar: View {
                 .font(.system(size: 20, weight: .bold))
                 .foregroundStyle(Theme.textPrimary)
                 .scalableTitle()
+            Text(sessionClockText(state: state, session: session))
+                .font(.system(size: 20, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(state.isInOvertime ? Theme.statusWarn : Theme.textSecondary)
+                .lineLimit(1)
         }
     }
 
-    /// "until 8:45 • 20 / 45m", or the overtime accrued once the target has
-    /// passed.
+    /// "until 8:45", or the overtime accrued once the target has passed.
     private func detailText(session: Session) -> some View {
         // Reading `remaining` ties this row to the timer's tick.
         let _ = state.timerEngine.remaining
-        var parts: [String] = []
-        if state.isInOvertime {
-            parts.append("+\(max(1, Int(session.overtime / 60)))m over")
-        } else {
-            parts.append("until \(session.targetEndDate.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute()))")
-        }
-        parts.append("\(Int(session.elapsed / 60)) / \(Int(session.totalDuration / 60))m")
-        return Text(parts.joined(separator: "  •  "))
+        let text = state.isInOvertime
+            ? "+\(max(1, Int(session.overtime / 60)))m over"
+            : "until \(session.targetEndDate.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute()))"
+        return Text(text)
             .font(.system(size: 17))
             .foregroundStyle(Theme.textSecondary)
             .lineLimit(1)
@@ -237,7 +240,9 @@ struct ActiveSessionBar: View {
 struct SessionProgressBar: View {
     let fraction: Double
     let color: Color
-    var height: CGFloat = 6
+    /// Tall enough to read as a bar of its own above the row, rather than as
+    /// a rule under it.
+    var height: CGFloat = 14
 
     var body: some View {
         GeometryReader { geo in
@@ -255,6 +260,18 @@ struct SessionProgressBar: View {
         .accessibilityLabel("Session progress")
         .accessibilityValue("\(Int(min(1, max(0, fraction)) * 100)) percent")
     }
+}
+
+/// What's left on the session's clock: "24:31", or "1:04:12" once an hour is
+/// in play. Past the target it counts the overtime up instead. Shared by the
+/// bar and the expanded page so both read the same number.
+func sessionClockText(state: AppState, session: Session) -> String {
+    let seconds = state.isInOvertime ? session.overtime : state.timerEngine.remaining
+    let total = max(0, Int(ceil(seconds)))
+    let body = total >= 3600
+        ? String(format: "%d:%02d:%02d", total / 3600, (total % 3600) / 60, total % 60)
+        : TimeFormatting.mmss(seconds)
+    return state.isInOvertime ? "+" + body : body
 }
 
 /// The chips that act on the running session, in the order both the bar and
