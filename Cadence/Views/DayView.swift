@@ -335,7 +335,7 @@ struct DayEntryList: View {
     // MARK: - Entries
 
     private func entryRow(_ entry: SessionEntry) -> some View {
-        let kind = entryKind(entry)
+        let kind = DaySummary.kind(of: entry, types: state.sessionTypeStore)
         var details = DaySummary.answerLines(for: entry)
         if let notes = entry.reflection?.trimmedNotes, !notes.isEmpty {
             details.append(notes)
@@ -352,21 +352,6 @@ struct DayEntryList: View {
         }
         .buttonStyle(.plain)
         .help("Edit this entry")
-    }
-
-    /// What the row is: a session says its type, a meal names itself (or just
-    /// "Food"), and a written entry is a "Mood" — each in its own color, the
-    /// only color the row carries.
-    private func entryKind(_ entry: SessionEntry) -> (icon: String, name: String, color: Color) {
-        guard !entry.isNote else {
-            return entry.isFood
-                ? ("drop", entry.reflection?.food?.meal ?? "Food", Theme.food)
-                : ("heart", "Mood", Theme.mood)
-        }
-        let config = state.sessionTypeStore.displayConfig(for: entry.category)
-        return (config?.icon ?? "clock",
-                config?.name ?? entry.category.capitalized,
-                config?.color ?? Theme.textPrimary)
     }
 
     /// The morning's wakeup, synthesized from the day's sleep entry, with the

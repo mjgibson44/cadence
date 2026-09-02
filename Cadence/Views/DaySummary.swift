@@ -45,9 +45,32 @@ enum DayListItem: Identifiable {
     }
 }
 
+/// What a row is: its icon, the name it goes by, and the one colour it
+/// carries. A session says its type, a meal names itself (or just "Food"),
+/// and a written entry is a "Mood".
+struct EntryKind: Equatable {
+    let icon: String
+    let name: String
+    let color: Color
+}
+
 /// Pure helpers behind the day's views: what its grid is painted with, and
 /// how its entries are ordered and summarized.
 enum DaySummary {
+
+    /// The kind of row an entry draws as. Shared by the Day list and the
+    /// search results, so a hit looks like the row it came from.
+    static func kind(of entry: SessionEntry, types: SessionTypeStore) -> EntryKind {
+        guard !entry.isNote else {
+            return entry.isFood
+                ? EntryKind(icon: "drop", name: entry.reflection?.food?.meal ?? "Food", color: Theme.food)
+                : EntryKind(icon: "heart", name: "Mood", color: Theme.mood)
+        }
+        let config = types.displayConfig(for: entry.category)
+        return EntryKind(icon: config?.icon ?? "clock",
+                         name: config?.name ?? entry.category.capitalized,
+                         color: config?.color ?? Theme.textPrimary)
+    }
 
     /// Stable chronological order by when each row *began*, which is the time
     /// its heading leads with — so the times read straight down.

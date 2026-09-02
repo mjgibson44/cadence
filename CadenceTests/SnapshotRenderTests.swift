@@ -247,7 +247,18 @@ final class SnapshotRenderTests: XCTestCase {
         render(RootView(state: state), name: "5c-habit-entry")
         state.activePanel = .settings
         render(RootView(state: state), name: "6-settings")
+        state.activePanel = .search
+        render(RootView(state: state), name: "8-search")
         state.activePanel = nil
+
+        // The search with something typed: the page itself, then its hits on
+        // their own — they sit in a ScrollView, which ImageRenderer leaves
+        // blank — at a Mac width and a phone width.
+        render(SearchSheet(state: state, initialQuery: "tired"), name: "8a-search-typed")
+        render(SearchResultsList(state: state, query: "tired").padding(24),
+               name: "8b-search-results", canvas: CGSize(width: 480, height: 1200))
+        render(SearchResultsList(state: state, query: "sync bug").padding(24),
+               name: "8c-search-results-phone", canvas: CGSize(width: 393, height: 900))
 
         // ScrollView contents don't render under ImageRenderer, so the page
         // and sheet bodies (extracted views) are rendered directly too.
