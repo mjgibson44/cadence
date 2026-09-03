@@ -32,12 +32,15 @@ struct PeriodLayout {
     /// pair while both end on the same edge.
     static let totalColumnWidth: CGFloat = 118
     static let avgColumnWidth: CGFloat = 100
-    static let streakColumnWidth: CGFloat = 46
-    /// Between a habit's day cells.
+    /// The floor a streak chip sits at; a longer figure widens every chip in
+    /// the block rather than just its own.
+    static let streakMinWidth: CGFloat = habitCellSize
+    /// Between a month's habit cells, which are too many to hold apart at
+    /// the width the rows are held apart.
     static let cellGap = TimelineGrain.tickGap
-    /// A habit's day cell: a square, this big wherever the period is short
-    /// enough for the row to hold one per day at that size. A month shrinks
-    /// them to fit; a week has room for all seven.
+    /// A habit's day cell: this tall always, and this wide too wherever the
+    /// period is short enough for the row to hold one per day at that size.
+    /// A month keeps the height and gives up the width.
     static let habitCellSize: CGFloat = 20
     /// What a habit's name keeps before its cells give up any width.
     static let habitNameWidth: CGFloat = 120
@@ -115,18 +118,35 @@ struct PeriodLayout {
         max(60, contentWidth - dayLabelWidth - Self.dayLabelGap)
     }
 
-    /// One habit day cell over a period of `days`: the square it wants,
-    /// shrunk only where a longer period cannot hold that many of them.
-    func habitCell(days: Int) -> CGFloat {
-        let gaps = CGFloat(max(0, days - 1)) * Self.cellGap
-        let forCells = contentWidth - Self.habitNameWidth - Self.streakColumnWidth
-            - Self.valueGap - gaps
-        return max(3, min(Self.habitCellSize, forCells / CGFloat(max(1, days))))
+    /// Between a habit's day cells across. A week holds its seven as far
+    /// apart as the rows are held apart down the block, so the cells read as
+    /// an even field; a month has thirty-one to fit and closes them up.
+    func habitCellGap(days: Int) -> CGFloat {
+        days <= 7 ? Self.habitRowGap : Self.cellGap
+    }
+
+    /// How wide one habit day cell draws over a period of `days`: the square
+    /// it wants, narrowed — never shortened — where a longer period cannot
+    /// hold that many of them.
+    func habitCellWidth(days: Int, streakWidth: CGFloat) -> CGFloat {
+        let gaps = CGFloat(max(0, days - 1)) * habitCellGap(days: days)
+        let forCells = contentWidth - Self.habitNameWidth - streakWidth - Self.valueGap - gaps
+        return max(2, min(Self.habitCellSize, forCells / CGFloat(max(1, days))))
     }
 
     /// A habit's cells and the gaps between them.
-    func gridWidth(days: Int) -> CGFloat {
-        CGFloat(days) * habitCell(days: days) + CGFloat(max(0, days - 1)) * Self.cellGap
+    func gridWidth(days: Int, cellWidth: CGFloat) -> CGFloat {
+        CGFloat(days) * cellWidth + CGFloat(max(0, days - 1)) * habitCellGap(days: days)
+    }
+
+    /// The width every streak chip in the block takes: the widest figure
+    /// among them, so a two-digit run grows the whole column rather than one
+    /// row of it, and every figure sits centred in the same box. Measured the
+    /// way the Day page measures its own streak chips.
+    static func streakWidth(streaks: [Int]) -> CGFloat {
+        let digits = streaks.map { "\($0)".count }.max() ?? 1
+        return max(streakMinWidth,
+                   CGFloat(digits) * DayLayout.streakDigitWidth + DayLayout.streakChipPad)
     }
 }
 
@@ -318,13 +338,20 @@ struct PeriodCard: View {
             }
         } else {
             let days = stats.habits.first?.days.count ?? period.days.count
+            // Measured once for the whole block: every chip takes the widest
+            // figure's width, and the cells take what that leaves.
+            let streakWidth = PeriodLayout.streakWidth(
+                streaks: habits.compactMap { byId[$0.id]?.streak }
+            )
+            let cellWidth = layout.habitCellWidth(days: days, streakWidth: streakWidth)
             section("Habits") {
-                weekdayHeader(days: days)
+                weekdayHeader(days: days, cellWidth: cellWidth, streakWidth: streakWidth)
             } content: {
                 VStack(alignment: .leading, spacing: PeriodLayout.habitRowGap) {
                     ForEach(habits) { habit in
                         if let stat = byId[habit.id] {
-                            habitRow(habit, stat: stat)
+                            habitRow(habit, stat: stat,
+                                     cellWidth: cellWidth, streakWidth: streakWidth)
                         }
                     }
                 }
@@ -338,22 +365,22 @@ struct PeriodCard: View {
     /// thirty letters saying which weekday each was, which is what its own
     /// day rows below already say.
     @ViewBuilder
-    private func weekdayHeader(days: Int) -> some View {
+    private func weekdayHeader(days: Int, cellWidth: CGFloat, streakWidth: CGFloat) -> some View {
         if kind == .week, period.days.count == days {
             HStack(spacing: 0) {
-                HStack(spacing: PeriodLayout.cellGap) {
+                HStack(spacing: layout.habitCellGap(days: days)) {
                     ForEach(period.days) { day in
                         Text(day.weekdayLetter)
                             .font(.system(size: 13))
                             .foregroundStyle(day.isToday ? Theme.textPrimary : Theme.textSecondary)
                             .lineLimit(1)
-                            .frame(width: layout.habitCell(days: days))
+                            .frame(width: cellWidth)
                     }
                 }
                 // The column each row ends with, held open so the letters
                 // land over the cells rather than over the streaks.
                 Spacer()
-                    .frame(width: PeriodLayout.streakColumnWidth + PeriodLayout.valueGap)
+                    .frame(width: streakWidth + PeriodLayout.valueGap)
             }
         }
     }
@@ -444,7 +471,8 @@ struct PeriodCard: View {
     /// cells — filled in the habit's colour on the days it was kept — then
     /// the streak it stood at, in its colour, dim at zero, like the Habit
     /// page's streak row, closing the row.
-    private func habitRow(_ habit: Habit, stat: PeriodHabitStat) -> some View {
+    private func habitRow(_ habit: Habit, stat: PeriodHabitStat,
+                          cellWidth: CGFloat, streakWidth: CGFloat) -> some View {
         HStack(spacing: 0) {
             HStack(spacing: 7) {
                 TypeIcon(symbol: habit.icon, size: 15)
@@ -459,38 +487,38 @@ struct PeriodCard: View {
             // their neighbours.
             .layoutPriority(1)
             Spacer(minLength: 8)
-            dayCells(habit, stat: stat)
-                .frame(width: layout.gridWidth(days: stat.days.count), alignment: .trailing)
+            dayCells(habit, stat: stat, cellWidth: cellWidth)
+                .frame(width: layout.gridWidth(days: stat.days.count, cellWidth: cellWidth),
+                       alignment: .trailing)
             Text("\(stat.streak)")
                 .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(stat.streak > 0 ? Theme.onFill : Theme.textSecondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
-                .padding(.horizontal, 8)
-                // As tall as the day cells beside it, so the row reads as
-                // one band of squares.
-                .frame(minWidth: PeriodLayout.habitCellSize,
-                       minHeight: PeriodLayout.habitCellSize)
+                // The block's own width, centred: every chip is the size of
+                // the longest run among them, and as tall as the day cells
+                // beside it.
+                .frame(width: streakWidth, height: PeriodLayout.habitCellSize)
                 .background(stat.streak > 0 ? habit.color : Theme.cellEmpty)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
-                .frame(width: PeriodLayout.streakColumnWidth, alignment: .trailing)
                 .padding(.leading, PeriodLayout.valueGap)
         }
     }
 
     /// A habit's days, in the order the rows below them run: the habit's
     /// colour where it was kept, an empty cell where it wasn't. Every day is
-    /// its own square — a run of them used to be bridged into one bar, which
+    /// its own cell — a run of them used to be bridged into one bar, which
     /// read as a streak rather than as the days it was made of, and left the
-    /// weekday letters over the seams instead of over the days. The days the
-    /// period hasn't reached yet are empty like any other day it wasn't kept.
-    private func dayCells(_ habit: Habit, stat: PeriodHabitStat) -> some View {
-        let cell = layout.habitCell(days: stat.days.count)
-        return HStack(spacing: PeriodLayout.cellGap) {
+    /// weekday letters over the seams instead of over the days. A week's
+    /// cells are squares; a month's are the same height and as wide as thirty
+    /// of them fit. The days the period hasn't reached yet are empty like any
+    /// other day it wasn't kept.
+    private func dayCells(_ habit: Habit, stat: PeriodHabitStat, cellWidth: CGFloat) -> some View {
+        HStack(spacing: layout.habitCellGap(days: stat.days.count)) {
             ForEach(Array(stat.days.enumerated()), id: \.offset) { _, done in
-                RoundedRectangle(cornerRadius: min(Theme.radius, cell / 2))
+                RoundedRectangle(cornerRadius: min(Theme.radius, cellWidth / 2))
                     .fill(done ? habit.color : Theme.cellEmpty)
-                    .frame(width: cell, height: cell)
+                    .frame(width: cellWidth, height: PeriodLayout.habitCellSize)
             }
         }
     }

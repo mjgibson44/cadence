@@ -45,11 +45,13 @@ struct ActiveSessionBar: View {
             idleContent(IdleStyle(title: "No Session Active", recommend: "Recommend next",
                                   start: "New Session"))
             idleContent(IdleStyle(title: "No Session", recommend: "Recommended", start: "New",
-                                  titleSize: 16, labelSize: 14, compact: true, spacing: 6))
+                                  titleSize: 16, labelSize: 14, compact: true, spacing: 6,
+                                  labelGap: 10))
             // Narrower still, or a long type name: the suggestion in its own
             // colour reads as one without a word in front of it.
             idleContent(IdleStyle(title: "No Session", recommend: nil, start: "New",
-                                  titleSize: 16, labelSize: 14, compact: true, spacing: 6))
+                                  titleSize: 16, labelSize: 14, compact: true, spacing: 6,
+                                  labelGap: 10))
         }
     }
 
@@ -65,6 +67,10 @@ struct ActiveSessionBar: View {
         /// the most width of anything on the row.
         var compact = false
         var spacing: CGFloat = 12
+        /// Between the word and the button it introduces — wider than the
+        /// row's own gaps, so the two read as a phrase and its answer rather
+        /// than as one crowded pair.
+        var labelGap: CGFloat = 16
     }
 
     private func idleContent(_ style: IdleStyle) -> some View {
@@ -89,7 +95,7 @@ struct ActiveSessionBar: View {
     /// starts it. The word in front of it drops away when the row is too
     /// narrow to say it.
     private func recommendation(_ style: IdleStyle) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: style.labelGap) {
             if let label = style.recommend {
                 Text(label)
                     .font(.system(size: style.labelSize))
