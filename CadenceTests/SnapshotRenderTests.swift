@@ -135,6 +135,14 @@ final class SnapshotRenderTests: XCTestCase {
         render(RootView(state: state), name: "1b-day-idle-nudge")
         render(RootView(state: state), name: "1c-day-idle-nudge-wide",
                canvas: CGSize(width: 900, height: 720))
+
+        // The idle bar on its own: one line either way, in full words while
+        // they fit and shorter ones when they don't.
+        let idle = seededState()
+        render(ActiveSessionBar(state: idle), name: "1m-idle-bar-wide",
+               canvas: CGSize(width: 900, height: 90))
+        render(ActiveSessionBar(state: idle), name: "1n-idle-bar-narrow",
+               canvas: CGSize(width: 393, height: 90))
     }
 
     /// The active-session container, with its progress bar on the top row.
@@ -247,14 +255,26 @@ final class SnapshotRenderTests: XCTestCase {
         render(RootView(state: state), name: "5c-habit-entry")
         state.activePanel = .settings
         render(RootView(state: state), name: "6-settings")
+        state.activePanel = .search
+        render(RootView(state: state), name: "8-search")
         state.activePanel = nil
+
+        // The search with something typed: the page itself, then its hits on
+        // their own — they sit in a ScrollView, which ImageRenderer leaves
+        // blank — at a Mac width and a phone width.
+        render(SearchSheet(state: state, initialQuery: "tired"), name: "8a-search-typed")
+        render(SearchResultsList(state: state, query: "tired").padding(24),
+               name: "8b-search-results", canvas: CGSize(width: 480, height: 1200))
+        render(SearchResultsList(state: state, query: "sync bug").padding(24),
+               name: "8c-search-results-phone", canvas: CGSize(width: 393, height: 900))
 
         // ScrollView contents don't render under ImageRenderer, so the page
         // and sheet bodies (extracted views) are rendered directly too.
         let today = Calendar.current.startOfDay(for: Date())
         // The Day page's two columns: the quarter-hour grid on a phone, the
-        // five-minute grid once the window has room for it, and the same pair
-        // capped and centred on a wide window.
+        // five-minute grid once the window has room for it, and — on a wide
+        // window — the timeline still on the left with the list centred in
+        // the room it left.
         render(DayColumns(state: state, day: today, pageWidth: 480,
                           viewportHeight: 900, scrolls: false),
                name: "1f-day-columns", canvas: CGSize(width: 480, height: 900))
@@ -264,6 +284,9 @@ final class SnapshotRenderTests: XCTestCase {
         render(DayColumns(state: state, day: today, pageWidth: 1000,
                           viewportHeight: 900, scrolls: false),
                name: "1i-day-columns-wide", canvas: CGSize(width: 1000, height: 900))
+        render(DayColumns(state: state, day: today, pageWidth: 1440,
+                          viewportHeight: 900, scrolls: false),
+               name: "1i2-day-columns-widest", canvas: CGSize(width: 1440, height: 900))
         // A short window: the rows shrink so all 24 hours still fit.
         render(DayColumns(state: state, day: today, pageWidth: 700,
                           viewportHeight: 420, scrolls: false),

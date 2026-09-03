@@ -21,6 +21,8 @@ enum ActivePanel {
     case settings
     /// The running session blown up to a full page.
     case activeSession
+    /// The search over every day's entries.
+    case search
 }
 
 /// A session being reflected on after completion or reopened from a summary.
@@ -155,6 +157,70 @@ final class AppState {
         guard let stepped = Calendar.current.date(byAdding: .year, value: years,
                                                   to: selectedYearStart) else { return }
         selectYear(containing: stepped)
+    }
+
+    // MARK: - The periods either side
+
+    /// The day, week, month or year `offset` steps from the one being shown.
+    /// What a swipe pulls in from the edge before it has been committed to —
+    /// and, at offset 0, the one being shown itself.
+    func day(offsetBy offset: Int) -> Date {
+        Calendar.current.date(byAdding: .day, value: offset, to: selectedDay) ?? selectedDay
+    }
+
+    func weekStart(offsetBy offset: Int) -> Date {
+        Calendar.current.date(byAdding: .day, value: 7 * offset, to: selectedWeekStart)
+            ?? selectedWeekStart
+    }
+
+    func monthStart(offsetBy offset: Int) -> Date {
+        Calendar.current.date(byAdding: .month, value: offset, to: selectedMonthStart)
+            ?? selectedMonthStart
+    }
+
+    func yearStart(offsetBy offset: Int) -> Date {
+        Calendar.current.date(byAdding: .year, value: offset, to: selectedYearStart)
+            ?? selectedYearStart
+    }
+
+    /// Jumps to one day on the Day page from wherever the app was — a search
+    /// hit tapped, say. Closes whatever panel was open, since the day is
+    /// what was asked for.
+    func showDay(_ date: Date) {
+        activePanel = nil
+        mode = .day
+        selectDay(date)
+    }
+
+    /// Whether the page being shown can step forward: false on the present,
+    /// where there is nothing recorded past it, and on the Habit page, which
+    /// has no period to step.
+    var canStepSelectedPeriodForward: Bool {
+        switch mode {
+        case .day: !isSelectedDayToday
+        case .week: !isSelectedWeekCurrent
+        case .month: !isSelectedMonthCurrent
+        case .year: !isSelectedYearCurrent
+        case .habit: false
+        }
+    }
+
+    /// One step through whatever the page shows — a day, a week, a month, a
+    /// year — forward when `delta` is positive. What a swipe does. Returns
+    /// false when there was nowhere to go, so the caller can stay quiet
+    /// rather than acknowledge a step that didn't happen.
+    @discardableResult
+    func stepSelectedPeriod(by delta: Int) -> Bool {
+        guard delta != 0 else { return false }
+        if delta > 0 && !canStepSelectedPeriodForward { return false }
+        switch mode {
+        case .day: stepDay(by: delta)
+        case .week: stepWeek(by: delta)
+        case .month: stepMonth(by: delta)
+        case .year: stepYear(by: delta)
+        case .habit: return false
+        }
+        return true
     }
 
     /// dayKey → that day's stats, for the pages that read a stretch of days at

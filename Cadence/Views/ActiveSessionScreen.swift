@@ -59,7 +59,7 @@ struct ActiveSessionScreen: View {
                 .scalableTitle()
                 .padding(.top, 18)
 
-            Text(clockText(session: session))
+            Text(sessionClockText(state: state, session: session))
                 .font(.system(size: 84, weight: .bold))
                 .monospacedDigit()
                 .foregroundStyle(state.isInOvertime ? Theme.statusWarn : Theme.textPrimary)
@@ -77,19 +77,11 @@ struct ActiveSessionScreen: View {
             SessionProgressBar(
                 fraction: state.isInOvertime ? 1 : session.progress,
                 color: state.isInOvertime ? Theme.statusWarn : config.color,
-                height: 10
+                height: 18
             )
             .padding(.top, 28)
             .sheetContentWidth()
             .padding(.horizontal, 24)
-
-            if let posture = postureLine(config: config) {
-                Text(posture)
-                    .font(.system(size: 16))
-                    .foregroundStyle(Theme.textTertiary)
-                    .lineLimit(1)
-                    .padding(.top, 12)
-            }
 
             controls(config: config)
                 .padding(.top, 32)
@@ -109,38 +101,11 @@ struct ActiveSessionScreen: View {
         }
     }
 
-    /// What's left, big: "24:31", or "1:04:12" once an hour is in play. Past
-    /// the target it counts the overtime up instead, matching the bar.
-    private func clockText(session: Session) -> String {
-        let seconds = state.isInOvertime ? session.overtime : state.timerEngine.remaining
-        let total = max(0, Int(ceil(seconds)))
-        let body = total >= 3600
-            ? String(format: "%d:%02d:%02d", total / 3600, (total % 3600) / 60, total % 60)
-            : TimeFormatting.mmss(seconds)
-        return state.isInOvertime ? "+" + body : body
-    }
-
-    /// The line under the clock — where the session lands and how much of it
-    /// has gone, the same facts the bar states in its own row.
+    /// The line under the clock — where the session lands, the same fact the
+    /// bar states beside its own clock.
     private func detailLine(session: Session) -> String {
-        var parts: [String] = []
-        if state.isInOvertime {
-            parts.append("over by \(max(1, Int(session.overtime / 60)))m")
-        } else {
-            parts.append("until \(session.targetEndDate.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute()))")
-        }
-        parts.append("\(Int(session.elapsed / 60)) / \(Int(session.totalDuration / 60))m")
-        return parts.joined(separator: "  •  ")
-    }
-
-    /// The desk's clock, for types that run one: which posture is on and how
-    /// long until it switches.
-    private func postureLine(config: SessionTypeConfig) -> String? {
-        guard config.sitStandEnabled, state.sitStandManager.isActive else { return nil }
-        let manager = state.sitStandManager
-        // Rounded up, so the last minute reads as a minute rather than none.
-        let minutes = max(1, Int(ceil(manager.phaseRemaining / 60)))
-        let next = manager.currentPhase.next == .stand ? "standing" : "sitting"
-        return "\(manager.currentPhase.label)  •  \(minutes)m until \(next)"
+        state.isInOvertime
+            ? "over by \(max(1, Int(session.overtime / 60)))m"
+            : "until \(session.targetEndDate.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute()))"
     }
 }

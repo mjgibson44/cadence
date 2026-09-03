@@ -53,6 +53,9 @@ enum Theme {
 
     // Accent (buttons, selection, habit fills)
     static let accent = Color(hex: 0xD9A03C)
+    /// Behind the words a search matched: the accent, thinned so the text
+    /// on it still reads.
+    static let highlight = accent.opacity(0.4)
 
     // Entry kinds without a session type behind them: meals and mood entries
     // carry their own colors, matching their icons.

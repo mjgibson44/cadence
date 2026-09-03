@@ -2,117 +2,165 @@ import SwiftUI
 
 /// The running session, fixed under every page: its type and clock on one
 /// row, its controls on the next. Also hosts the inline posture prompt and
-/// the idle reminder. When nothing is running, the Day page keeps an idle bar
-/// ("No Session Active" plus the recommended next session); the other pages
-/// draw nothing at all.
+/// the idle reminder. With nothing running it keeps an idle row instead —
+/// "No Session Active", what to run next, and the way in — so every page
+/// ends in the same bar whether or not a session is on.
 struct ActiveSessionBar: View {
     @Bindable var state: AppState
-    /// Whether the idle bar shows when no session is running.
-    var showsIdleRow: Bool = false
-
-    private var hasContent: Bool {
-        state.posturePrompt != nil || state.activeSession != nil
-            || state.isIdleNudgeVisible || showsIdleRow
-    }
 
     var body: some View {
-        if hasContent {
-            VStack(spacing: 0) {
-                Rectangle().fill(Theme.divider).frame(height: 1)
-                VStack(alignment: .leading, spacing: 12) {
-                    if let prompt = state.posturePrompt {
-                        postureBanner(prompt)
-                    }
+        VStack(spacing: 0) {
+            Rectangle().fill(Theme.divider).frame(height: 1)
+            VStack(alignment: .leading, spacing: 12) {
+                if let prompt = state.posturePrompt {
+                    postureBanner(prompt)
+                }
 
-                    if let session = state.activeSession,
-                       let config = state.sessionTypeStore.config(for: session.typeId) {
-                        activeContent(session: session, config: config)
+                if let session = state.activeSession,
+                   let config = state.sessionTypeStore.config(for: session.typeId) {
+                    activeContent(session: session, config: config)
+                } else {
+                    // The reminder stands in for the idle row rather than
+                    // stacking above it — there's nothing else to say
+                    // when no session is running.
+                    if state.isIdleNudgeVisible {
+                        idleNudgeBanner
                     } else {
-                        // The reminder stands in for the idle row rather than
-                        // stacking above it — there's nothing else to say
-                        // when no session is running.
-                        if state.isIdleNudgeVisible {
-                            idleNudgeBanner
-                        } else {
-                            idleRow
-                        }
-                        recommendRow
+                        idleRow
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(20)
             }
-            .background(Theme.background)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(20)
+        }
+        .background(Theme.background)
+    }
+
+    /// Nothing running: what the bar says so, what it suggests doing about
+    /// it, and the way in — all on one line, the suggestion sitting with the
+    /// button rather than on a row of its own. A narrow window says the same
+    /// things in fewer words, and a little smaller, before anything wraps.
+    private var idleRow: some View {
+        ViewThatFits(in: .horizontal) {
+            idleContent(IdleStyle(title: "No Session Active", recommend: "Recommend next",
+                                  start: "New Session"))
+            idleContent(IdleStyle(title: "No Session", recommend: "Recommended", start: "New",
+                                  titleSize: 16, labelSize: 14, compact: true, spacing: 6,
+                                  labelGap: 10))
+            // Narrower still, or a long type name: the suggestion in its own
+            // colour reads as one without a word in front of it.
+            idleContent(IdleStyle(title: "No Session", recommend: nil, start: "New",
+                                  titleSize: 16, labelSize: 14, compact: true, spacing: 6,
+                                  labelGap: 10))
         }
     }
 
-    private var idleRow: some View {
-        HStack(spacing: 8) {
-            Text("No Session Active")
-                .font(.system(size: 18, weight: .bold))
+    /// One rung of the idle row's ladder: the words it uses at that width and
+    /// how big it says them.
+    private struct IdleStyle {
+        let title: String
+        let recommend: String?
+        let start: String
+        var titleSize: CGFloat = 18
+        var labelSize: CGFloat = 17
+        /// Tightens the suggestion button, which carries an icon and so costs
+        /// the most width of anything on the row.
+        var compact = false
+        var spacing: CGFloat = 12
+        /// Between the word and the button it introduces — wider than the
+        /// row's own gaps, so the two read as a phrase and its answer rather
+        /// than as one crowded pair.
+        var labelGap: CGFloat = 16
+    }
+
+    private func idleContent(_ style: IdleStyle) -> some View {
+        HStack(spacing: style.spacing) {
+            Text(style.title)
+                .font(.system(size: style.titleSize, weight: .bold))
                 .foregroundStyle(Theme.textPrimary)
+                .lineLimit(1)
+                .fixedSize()
                 .scalableTitle()
-            Spacer(minLength: 8)
-            ChipButton(label: "Start Session") {
+            // A floor only — at any width that fits, this gap is what grows.
+            Spacer(minLength: 4)
+            recommendation(style)
+            ChipButton(label: style.start) {
                 state.activePanel = .newSession
             }
         }
     }
 
-    private var recommendRow: some View {
-        HStack(spacing: 10) {
-            Text("Recommend next")
-                .font(.system(size: 17))
-                .foregroundStyle(Theme.textSecondary)
+    /// What to do next, and one press to do it: the type in its own colour,
+    /// wearing its icon, so the thing being suggested is also the button that
+    /// starts it. The word in front of it drops away when the row is too
+    /// narrow to say it.
+    private func recommendation(_ style: IdleStyle) -> some View {
+        HStack(spacing: style.labelGap) {
+            if let label = style.recommend {
+                Text(label)
+                    .font(.system(size: style.labelSize))
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
             if let suggestion = state.suggestedNextSession() {
-                Button {
-                    state.startSuggestedSession()
-                } label: {
-                    HStack(spacing: 7) {
-                        Text(suggestion.config.name)
-                            .font(.system(size: 17, weight: .bold))
-                            .foregroundStyle(Theme.textPrimary)
-                        Image(systemName: "arrow.right")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(Theme.textPrimary)
-                    }
-                }
-                .buttonStyle(.plain)
-                .help(suggestion.reason ?? "")
+                suggestionButton(suggestion, compact: style.compact)
             }
         }
     }
 
-    /// The running session's rows. A wide window fits everything on one line
-    /// — name left, the progress bar filling the gap, then the clock and the
-    /// controls on the far right. As the window narrows, the bar leaves the
-    /// row and spans the full width above the name; then the controls drop to
-    /// their own line, then the clock drops under the name.
+    /// The suggested type as a chip in its own colour — the same shape the
+    /// bar's other chips take, filled rather than grey, since this one names
+    /// what it starts.
+    private func suggestionButton(_ suggestion: SessionSuggestion, compact: Bool) -> some View {
+        Button {
+            state.startSuggestedSession()
+        } label: {
+            HStack(spacing: compact ? 5 : 7) {
+                TypeIcon(symbol: suggestion.config.icon, size: compact ? 13 : 14)
+                Text(suggestion.config.name)
+                    .font(.system(size: compact ? 13 : 14, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .foregroundStyle(Theme.onFill)
+            .padding(.horizontal, compact ? 9 : 12)
+            .padding(.vertical, 8)
+            .background(suggestion.config.color)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+        }
+        .buttonStyle(.plain)
+        .help(suggestion.reason ?? "")
+    }
+
+    /// The running session's rows. The progress bar always spans the full
+    /// width on top; under it, a wide window fits everything on one line —
+    /// type and countdown left, then where the session lands and the controls
+    /// on the far right. As the window narrows the controls drop to their own
+    /// line, then the end time drops under the name.
     private func activeContent(session: Session, config: SessionTypeConfig) -> some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 12) {
-                nameBlock(config: config)
-                Spacer(minLength: 16)
-                progressBar(session: session, config: config)
-                    .frame(minWidth: 120, maxWidth: 260)
-                detailText(session: session)
-                HStack(spacing: 8) { controlButtons(config: config) }
-                    .padding(.leading, 20)
-            }
-            VStack(alignment: .leading, spacing: 12) {
-                progressBar(session: session, config: config)
+        VStack(alignment: .leading, spacing: 12) {
+            progressBar(session: session, config: config)
+            ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
-                    nameBlock(config: config)
-                    Spacer(minLength: 8)
+                    nameBlock(session: session, config: config)
+                    Spacer(minLength: 16)
                     detailText(session: session)
+                    HStack(spacing: 8) { controlButtons(config: config) }
                 }
-                FlowLayout(spacing: 8) { controlButtons(config: config) }
-            }
-            VStack(alignment: .leading, spacing: 12) {
-                progressBar(session: session, config: config)
-                nameBlock(config: config)
-                detailText(session: session)
-                FlowLayout(spacing: 8) { controlButtons(config: config) }
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 12) {
+                        nameBlock(session: session, config: config)
+                        Spacer(minLength: 8)
+                        detailText(session: session)
+                    }
+                    FlowLayout(spacing: 8) { controlButtons(config: config) }
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    nameBlock(session: session, config: config)
+                    detailText(session: session)
+                    FlowLayout(spacing: 8) { controlButtons(config: config) }
+                }
             }
         }
     }
@@ -130,8 +178,13 @@ struct ActiveSessionBar: View {
         )
     }
 
-    private func nameBlock(config: SessionTypeConfig) -> some View {
-        HStack(spacing: 12) {
+    /// The type, and beside it what's left on its clock — the number you look
+    /// down at the bar to read, so it sits next to the name rather than off in
+    /// the details.
+    private func nameBlock(session: Session, config: SessionTypeConfig) -> some View {
+        // Reading `remaining` ties the clock to the timer's tick.
+        let _ = state.timerEngine.remaining
+        return HStack(spacing: 12) {
             RoundedRectangle(cornerRadius: Theme.radius)
                 .fill(config.color)
                 .frame(width: 34, height: 34)
@@ -143,22 +196,22 @@ struct ActiveSessionBar: View {
                 .font(.system(size: 20, weight: .bold))
                 .foregroundStyle(Theme.textPrimary)
                 .scalableTitle()
+            Text(sessionClockText(state: state, session: session))
+                .font(.system(size: 20, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(state.isInOvertime ? Theme.statusWarn : Theme.textSecondary)
+                .lineLimit(1)
         }
     }
 
-    /// "until 8:45 • 20 / 45m", or the overtime accrued once the target has
-    /// passed.
+    /// "until 8:45", or the overtime accrued once the target has passed.
     private func detailText(session: Session) -> some View {
         // Reading `remaining` ties this row to the timer's tick.
         let _ = state.timerEngine.remaining
-        var parts: [String] = []
-        if state.isInOvertime {
-            parts.append("+\(max(1, Int(session.overtime / 60)))m over")
-        } else {
-            parts.append("until \(session.targetEndDate.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute()))")
-        }
-        parts.append("\(Int(session.elapsed / 60)) / \(Int(session.totalDuration / 60))m")
-        return Text(parts.joined(separator: "  •  "))
+        let text = state.isInOvertime
+            ? "+\(max(1, Int(session.overtime / 60)))m over"
+            : "until \(session.targetEndDate.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute()))"
+        return Text(text)
             .font(.system(size: 17))
             .foregroundStyle(Theme.textSecondary)
             .lineLimit(1)
@@ -237,7 +290,9 @@ struct ActiveSessionBar: View {
 struct SessionProgressBar: View {
     let fraction: Double
     let color: Color
-    var height: CGFloat = 6
+    /// Tall enough to read as a bar of its own above the row, rather than as
+    /// a rule under it.
+    var height: CGFloat = 14
 
     var body: some View {
         GeometryReader { geo in
@@ -255,6 +310,18 @@ struct SessionProgressBar: View {
         .accessibilityLabel("Session progress")
         .accessibilityValue("\(Int(min(1, max(0, fraction)) * 100)) percent")
     }
+}
+
+/// What's left on the session's clock: "24:31", or "1:04:12" once an hour is
+/// in play. Past the target it counts the overtime up instead. Shared by the
+/// bar and the expanded page so both read the same number.
+func sessionClockText(state: AppState, session: Session) -> String {
+    let seconds = state.isInOvertime ? session.overtime : state.timerEngine.remaining
+    let total = max(0, Int(ceil(seconds)))
+    let body = total >= 3600
+        ? String(format: "%d:%02d:%02d", total / 3600, (total % 3600) / 60, total % 60)
+        : TimeFormatting.mmss(seconds)
+    return state.isInOvertime ? "+" + body : body
 }
 
 /// The chips that act on the running session, in the order both the bar and

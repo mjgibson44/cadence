@@ -19,14 +19,17 @@ struct YearView: View {
                 onPick: { state.selectYear(containing: $0) }
             )
 
-            GeometryReader { geo in
+            // Paged by the finger: the years either side are drawn beside
+            // this one and dragged in.
+            PeriodPager(state: state) { offset, size in
                 ScrollView {
                     // Periodic so today's row creeps forward without any
                     // interaction.
                     TimelineView(.periodic(from: .now, by: 60)) { context in
-                        PeriodCard(state: state, kind: .year, period: year,
+                        PeriodCard(state: state, kind: .year,
+                                   period: YearRows.row(containing: state.yearStart(offsetBy: offset)),
                                    statsByDay: state.statsByDay,
-                                   pageWidth: geo.size.width, now: context.date)
+                                   pageWidth: size.width, now: context.date)
                     }
                 }
             }
