@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 /// Shared geometry for the Day page's two columns: the 24-hour grid on the
 /// left, the day's list on the right.
@@ -245,6 +248,55 @@ struct DayHourGrid: View {
     }
 }
 
+/// Opening one of the day's rows to edit what it holds: a click on the Mac,
+/// a press and hold on a phone. A tap is too cheap on a touch screen — the
+/// rows sit under a finger that is also scrolling the list and swiping
+/// between days, and a stray one opened a form over the page — so the phone
+/// asks for a deliberate hold, answering with a tick of haptic when it takes.
+private struct OpensEntry: ViewModifier {
+    let help: String
+    let action: () -> Void
+    /// Lights the row while it is being held, so the wait reads as the row
+    /// answering rather than as nothing happening.
+    @State private var isPressing = false
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        content
+            .contentShape(Rectangle())
+            .background(
+                Theme.chip
+                    .opacity(isPressing ? 0.6 : 0)
+                    // Wider than the words, so the light reads as the row
+                    // being held rather than as its text being selected.
+                    .padding(.horizontal, -8)
+                    .padding(.vertical, -5)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+            )
+            .onLongPressGesture(minimumDuration: Self.holdDuration) {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                action()
+            } onPressingChanged: { pressing in
+                withAnimation(.easeOut(duration: 0.15)) { isPressing = pressing }
+            }
+        #else
+        Button(action: action) { content }
+            .buttonStyle(.plain)
+            .help(help)
+        #endif
+    }
+
+    /// Long enough that a tap made in passing doesn't open anything, short
+    /// enough that a deliberate press isn't a wait.
+    static let holdDuration: TimeInterval = 0.35
+}
+
+extension View {
+    func opensEntry(_ help: String, action: @escaping () -> Void) -> some View {
+        modifier(OpensEntry(help: help, action: action))
+    }
+}
+
 /// The day's right column: everything logged on it in the order it happened,
 /// then — under a rule — the habits, each with the streak it stands at and a
 /// box to tick it off.
@@ -350,22 +402,17 @@ struct DayEntryList: View {
         if let notes = entry.reflection?.trimmedNotes, !notes.isEmpty {
             details.append(notes)
         }
-        return Button {
-            state.editReflection(for: entry)
-        } label: {
-            listRow(icon: kind.icon, iconColor: kind.color,
-                    time: entry.isNote
-                        ? TimeFormatting.compactClock(of: entry.startDate)
-                        : TimeFormatting.compactRange(from: entry.startDate, to: entry.endDate),
-                    name: kind.name, nameColor: kind.color,
-                    details: details)
-        }
-        .buttonStyle(.plain)
-        .help("Edit this entry")
+        return listRow(icon: kind.icon, iconColor: kind.color,
+                       time: entry.isNote
+                           ? TimeFormatting.compactClock(of: entry.startDate)
+                           : TimeFormatting.compactRange(from: entry.startDate, to: entry.endDate),
+                       name: kind.name, nameColor: kind.color,
+                       details: details)
+            .opensEntry("Edit this entry") { state.editReflection(for: entry) }
     }
 
     /// The morning's wakeup, synthesized from the day's sleep entry, with the
-    /// night's symptoms and thoughts beneath it. Tapping it opens that entry.
+    /// night's symptoms and thoughts beneath it. Opening it opens that entry.
     private func wakeupRow(_ wake: Date) -> some View {
         let entry = state.sleepStore.entry(for: dayKey)
         var details: [String] = []
@@ -374,33 +421,25 @@ struct DayEntryList: View {
         }
         let notes = entry?.notes.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !notes.isEmpty { details.append(notes) }
-        return Button {
-            state.openSleepEntry(for: day)
-        } label: {
-            listRow(icon: "sun.max", iconColor: Theme.nightBright,
-                    time: TimeFormatting.compactClock(of: wake),
-                    name: "Wakeup", nameColor: Theme.nightBright,
-                    details: details)
-        }
-        .buttonStyle(.plain)
-        .help("Edit this day's sleep")
+        return listRow(icon: "sun.max", iconColor: Theme.nightBright,
+                       time: TimeFormatting.compactClock(of: wake),
+                       name: "Wakeup", nameColor: Theme.nightBright,
+                       details: details)
+            .opensEntry("Edit this day's sleep") { state.openSleepEntry(for: day) }
     }
 
     /// The evening's bedtime, credited back by the following day's sleep
-    /// entry. Tapping it opens the entry it came from — the next morning's.
+    /// entry. Opening it opens the entry it came from — the next morning's.
     private func bedtimeRow(_ bed: Date) -> some View {
-        Button {
-            if let retro = state.sleepStore.retroBedtime(forDayKey: dayKey),
-               let nextDay = DayRows.date(for: retro.entryDayKey) {
-                state.openSleepEntry(for: nextDay)
+        listRow(icon: "moon", iconColor: Theme.nightBright,
+                time: TimeFormatting.compactClock(of: bed),
+                name: "Sleep", nameColor: Theme.nightBright)
+            .opensEntry("Edit the night this bedtime began") {
+                if let retro = state.sleepStore.retroBedtime(forDayKey: dayKey),
+                   let nextDay = DayRows.date(for: retro.entryDayKey) {
+                    state.openSleepEntry(for: nextDay)
+                }
             }
-        } label: {
-            listRow(icon: "moon", iconColor: Theme.nightBright,
-                    time: TimeFormatting.compactClock(of: bed),
-                    name: "Sleep", nameColor: Theme.nightBright)
-        }
-        .buttonStyle(.plain)
-        .help("Edit the night this bedtime began")
     }
 
     // MARK: - Habits
