@@ -168,6 +168,10 @@ final class AppState {
         selectDay(date)
     }
 
+    /// Which way the last swipe stepped — +1 forward, -1 back — so the page
+    /// arriving slides in from the side the finger pulled it.
+    private(set) var periodStepDirection: Int = -1
+
     /// Whether the page being shown can step forward: false on the present,
     /// where there is nothing recorded past it, and on the Habit page, which
     /// has no period to step.
@@ -189,6 +193,10 @@ final class AppState {
     func stepSelectedPeriod(by delta: Int) -> Bool {
         guard delta != 0 else { return false }
         if delta > 0 && !canStepSelectedPeriodForward { return false }
+        // Set before the step, so the page sliding in already knows which
+        // edge it is coming from. A refused step leaves it alone: nothing
+        // moved, so there is no direction to remember.
+        periodStepDirection = delta > 0 ? 1 : -1
         switch mode {
         case .day: stepDay(by: delta)
         case .week: stepWeek(by: delta)

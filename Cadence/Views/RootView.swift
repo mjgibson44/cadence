@@ -40,16 +40,22 @@ struct RootView: View {
                                   predictedEnd: value.predictedEndTranslation
                               )
                         else { return }
-                        if state.stepSelectedPeriod(by: delta) {
+                        // Animated here rather than in the step itself, so
+                        // the arrows and the date picker still swap the page
+                        // where it stands — only a swipe slides it.
+                        let stepped = withAnimation(PeriodSlide.animation) {
+                            state.stepSelectedPeriod(by: delta)
+                        }
+                        if stepped {
                             UISelectionFeedbackGenerator().selectionChanged()
                         }
                     }
             )
             #endif
 
-            // The running session rides under every page; when idle, only the
-            // Day page keeps the bar, with the recommendation.
-            ActiveSessionBar(state: state, showsIdleRow: state.mode == .day)
+            // The bar rides under every page, running or not: the session
+            // when there is one, and what to start when there isn't.
+            ActiveSessionBar(state: state)
         }
         .overlay {
             // Every panel opens full screen over the page.

@@ -2,68 +2,91 @@ import SwiftUI
 
 /// The running session, fixed under every page: its type and clock on one
 /// row, its controls on the next. Also hosts the inline posture prompt and
-/// the idle reminder. When nothing is running, the Day page keeps an idle bar
-/// ("No Session Active" plus the recommended next session); the other pages
-/// draw nothing at all.
+/// the idle reminder. With nothing running it keeps an idle row instead —
+/// "No Session Active", what to run next, and the way in — so every page
+/// ends in the same bar whether or not a session is on.
 struct ActiveSessionBar: View {
     @Bindable var state: AppState
-    /// Whether the idle bar shows when no session is running.
-    var showsIdleRow: Bool = false
-
-    private var hasContent: Bool {
-        state.posturePrompt != nil || state.activeSession != nil
-            || state.isIdleNudgeVisible || showsIdleRow
-    }
 
     var body: some View {
-        if hasContent {
-            VStack(spacing: 0) {
-                Rectangle().fill(Theme.divider).frame(height: 1)
-                VStack(alignment: .leading, spacing: 12) {
-                    if let prompt = state.posturePrompt {
-                        postureBanner(prompt)
-                    }
+        VStack(spacing: 0) {
+            Rectangle().fill(Theme.divider).frame(height: 1)
+            VStack(alignment: .leading, spacing: 12) {
+                if let prompt = state.posturePrompt {
+                    postureBanner(prompt)
+                }
 
-                    if let session = state.activeSession,
-                       let config = state.sessionTypeStore.config(for: session.typeId) {
-                        activeContent(session: session, config: config)
+                if let session = state.activeSession,
+                   let config = state.sessionTypeStore.config(for: session.typeId) {
+                    activeContent(session: session, config: config)
+                } else {
+                    // The reminder stands in for the idle row rather than
+                    // stacking above it — there's nothing else to say
+                    // when no session is running.
+                    if state.isIdleNudgeVisible {
+                        idleNudgeBanner
                     } else {
-                        // The reminder stands in for the idle row rather than
-                        // stacking above it — there's nothing else to say
-                        // when no session is running.
-                        if state.isIdleNudgeVisible {
-                            idleNudgeBanner
-                        } else {
-                            idleRow
-                        }
-                        recommendRow
+                        idleRow
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(20)
             }
-            .background(Theme.background)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(20)
+        }
+        .background(Theme.background)
+    }
+
+    /// Nothing running: what the bar says so, what it suggests doing about
+    /// it, and the way in — all on one line, the suggestion sitting with the
+    /// button rather than on a row of its own. A narrow window says the same
+    /// things in fewer words before anything wraps.
+    private var idleRow: some View {
+        ViewThatFits(in: .horizontal) {
+            idleContent(title: "No Session Active", recommend: "Recommend next",
+                        start: "Start Session", showsArrow: true, spacing: 12)
+            // Narrow: the same three things in fewer words, and without the
+            // arrow — the type name beside "Recommended" is already the
+            // thing to press.
+            idleContent(title: "No Session", recommend: "Recommended",
+                        start: "Start", showsArrow: false, spacing: 8)
+            // Narrower still, or a long type name: the suggestion reads as
+            // one without a word in front of it.
+            idleContent(title: "No Session", recommend: nil,
+                        start: "Start", showsArrow: false, spacing: 8)
         }
     }
 
-    private var idleRow: some View {
-        HStack(spacing: 8) {
-            Text("No Session Active")
+    private func idleContent(title: String, recommend: String?, start: String,
+                             showsArrow: Bool, spacing: CGFloat) -> some View {
+        HStack(spacing: spacing) {
+            Text(title)
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(Theme.textPrimary)
+                .lineLimit(1)
+                .fixedSize()
                 .scalableTitle()
-            Spacer(minLength: 8)
-            ChipButton(label: "Start Session") {
+            // A floor only — at any width that fits, this gap is what grows.
+            Spacer(minLength: 4)
+            recommendation(label: recommend, showsArrow: showsArrow)
+            ChipButton(label: start) {
                 state.activePanel = .newSession
             }
         }
     }
 
-    private var recommendRow: some View {
-        HStack(spacing: 10) {
-            Text("Recommend next")
-                .font(.system(size: 17))
-                .foregroundStyle(Theme.textSecondary)
+    /// What to do next, and one press to do it. The label stands on its own
+    /// when there's nothing to suggest — a quiet day still reads as a bar
+    /// rather than a gap — and drops away entirely when the row is too narrow
+    /// to say it.
+    private func recommendation(label: String?, showsArrow: Bool) -> some View {
+        HStack(spacing: 6) {
+            if let label {
+                Text(label)
+                    .font(.system(size: 17))
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
             if let suggestion = state.suggestedNextSession() {
                 Button {
                     state.startSuggestedSession()
@@ -72,9 +95,13 @@ struct ActiveSessionBar: View {
                         Text(suggestion.config.name)
                             .font(.system(size: 17, weight: .bold))
                             .foregroundStyle(Theme.textPrimary)
-                        Image(systemName: "arrow.right")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(Theme.textPrimary)
+                            .lineLimit(1)
+                            .fixedSize()
+                        if showsArrow {
+                            Image(systemName: "arrow.right")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(Theme.textPrimary)
+                        }
                     }
                 }
                 .buttonStyle(.plain)

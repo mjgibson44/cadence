@@ -109,6 +109,7 @@ struct DayView: View {
                                now: context.date)
                 }
             }
+            .periodSlide(direction: state.periodStepDirection, key: state.selectedDay)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

@@ -32,6 +32,7 @@ struct MonthView: View {
                     }
                 }
             }
+            .periodSlide(direction: state.periodStepDirection, key: month.start)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

@@ -135,6 +135,14 @@ final class SnapshotRenderTests: XCTestCase {
         render(RootView(state: state), name: "1b-day-idle-nudge")
         render(RootView(state: state), name: "1c-day-idle-nudge-wide",
                canvas: CGSize(width: 900, height: 720))
+
+        // The idle bar on its own: one line either way, in full words while
+        // they fit and shorter ones when they don't.
+        let idle = seededState()
+        render(ActiveSessionBar(state: idle), name: "1m-idle-bar-wide",
+               canvas: CGSize(width: 900, height: 90))
+        render(ActiveSessionBar(state: idle), name: "1n-idle-bar-narrow",
+               canvas: CGSize(width: 393, height: 90))
     }
 
     /// The active-session container, with its progress bar on the top row.

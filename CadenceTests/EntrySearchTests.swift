@@ -262,6 +262,31 @@ final class EntrySearchTests: XCTestCase {
                        calendar.date(byAdding: .year, value: -1, to: YearRows.start(ofYearContaining: Date())))
     }
 
+    /// The page slides the way the swipe went, so a step records its
+    /// direction — and one that goes nowhere leaves the last one standing,
+    /// since nothing moved to have a direction.
+    @MainActor
+    func testAStepRemembersWhichWayItWent() {
+        let state = AppState(
+            statsStore: StatsStore(persisted: false),
+            habitStore: HabitStore(persisted: false),
+            sleepStore: SleepStore(persisted: false),
+            sessionTypeStore: SessionTypeStore(persisted: false)
+        )
+        state.mode = .day
+
+        XCTAssertTrue(state.stepSelectedPeriod(by: -1))
+        XCTAssertEqual(state.periodStepDirection, -1)
+        XCTAssertTrue(state.stepSelectedPeriod(by: 1))
+        XCTAssertEqual(state.periodStepDirection, 1)
+        // Back on today: the forward step is refused, and the direction it
+        // would have gone is not recorded.
+        XCTAssertFalse(state.stepSelectedPeriod(by: 1))
+        XCTAssertEqual(state.periodStepDirection, 1)
+        XCTAssertTrue(state.stepSelectedPeriod(by: -1))
+        XCTAssertEqual(state.periodStepDirection, -1)
+    }
+
     /// The present is the end of what's recorded: a forward swipe there does
     /// nothing, and says so, so no click is played for a page that didn't turn.
     @MainActor

@@ -30,6 +30,7 @@ struct YearView: View {
                     }
                 }
             }
+            .periodSlide(direction: state.periodStepDirection, key: year.start)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

@@ -30,6 +30,7 @@ struct WeekView: View {
                     }
                 }
             }
+            .periodSlide(direction: state.periodStepDirection, key: week.start)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
