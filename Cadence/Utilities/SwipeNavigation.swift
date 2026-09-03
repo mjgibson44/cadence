@@ -17,11 +17,19 @@ enum SwipeNavigation {
     /// day's list doesn't turn the page under it.
     static let dominance: CGFloat = 1.5
 
+    /// Whether a drag has committed to being sideways rather than to
+    /// scrolling whatever is under it. What the page waits for before it
+    /// starts to follow the finger.
+    static func isSideways(_ translation: CGSize) -> Bool {
+        let dx = translation.width
+        return dx != 0 && abs(dx) > abs(translation.height) * dominance
+    }
+
     /// +1 to step forward (the finger moved left, pulling the next period
     /// in), -1 to step back, nil when the drag wasn't a swipe.
     static func step(translation: CGSize, predictedEnd: CGSize) -> Int? {
         let dx = translation.width
-        guard dx != 0, abs(dx) > abs(translation.height) * dominance else { return nil }
+        guard isSideways(translation) else { return nil }
         let flicked = abs(predictedEnd.width) >= flick && (predictedEnd.width < 0) == (dx < 0)
         guard abs(dx) >= travel || flicked else { return nil }
         return dx < 0 ? 1 : -1

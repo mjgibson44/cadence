@@ -262,29 +262,12 @@ final class EntrySearchTests: XCTestCase {
                        calendar.date(byAdding: .year, value: -1, to: YearRows.start(ofYearContaining: Date())))
     }
 
-    /// The page slides the way the swipe went, so a step records its
-    /// direction — and one that goes nowhere leaves the last one standing,
-    /// since nothing moved to have a direction.
-    @MainActor
-    func testAStepRemembersWhichWayItWent() {
-        let state = AppState(
-            statsStore: StatsStore(persisted: false),
-            habitStore: HabitStore(persisted: false),
-            sleepStore: SleepStore(persisted: false),
-            sessionTypeStore: SessionTypeStore(persisted: false)
-        )
-        state.mode = .day
-
-        XCTAssertTrue(state.stepSelectedPeriod(by: -1))
-        XCTAssertEqual(state.periodStepDirection, -1)
-        XCTAssertTrue(state.stepSelectedPeriod(by: 1))
-        XCTAssertEqual(state.periodStepDirection, 1)
-        // Back on today: the forward step is refused, and the direction it
-        // would have gone is not recorded.
-        XCTAssertFalse(state.stepSelectedPeriod(by: 1))
-        XCTAssertEqual(state.periodStepDirection, 1)
-        XCTAssertTrue(state.stepSelectedPeriod(by: -1))
-        XCTAssertEqual(state.periodStepDirection, -1)
+    /// A drag only takes the page over once it is clearly sideways; until
+    /// then it belongs to whatever is scrolling underneath.
+    func testOnlyASidewaysDragTakesThePage() {
+        XCTAssertTrue(SwipeNavigation.isSideways(CGSize(width: -40, height: 5)))
+        XCTAssertFalse(SwipeNavigation.isSideways(CGSize(width: -40, height: 40)))
+        XCTAssertFalse(SwipeNavigation.isSideways(CGSize(width: 0, height: 40)))
     }
 
     /// The present is the end of what's recorded: a forward swipe there does

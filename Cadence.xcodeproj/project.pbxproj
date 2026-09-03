@@ -19,6 +19,7 @@
 		0FA9CEEEFFBBC9627D9E9ADC /* CloudKitTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1C78135B3ECCF6686E7EC89 /* CloudKitTransport.swift */; };
 		16CB509A06EE1A8FD24CE4C9 /* SleepEntrySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B012122BF26AA781619EF70 /* SleepEntrySheet.swift */; };
 		175515EC9CC88436FB2D1E66 /* SitStandManagerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A46B0A1AB9A6FB763E07734 /* SitStandManagerTests.swift */; };
+		183D83ED507F3D9FC083D995 /* PeriodPager.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2A258B22038031FD37CC104 /* PeriodPager.swift */; };
 		1ABFD145F53D9EF83FA92BF4 /* WebsiteBlocker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EA6B6EC2A2FA4E4684ADF13 /* WebsiteBlocker.swift */; };
 		1D5923886C2F4648BD3C77F1 /* FoodLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3CDE3761579800292A9BD08 /* FoodLog.swift */; };
 		1DAD9F86BC2F2A79962567E8 /* ActiveSessionScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 038CE50D201E695DA3F74AB5 /* ActiveSessionScreen.swift */; };
@@ -64,7 +65,6 @@
 		6749CEFB9E589BA1DB1DDB49 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31D3728902B09B37567B5B1C /* RootView.swift */; };
 		6BA81C1329FF7DB529958AD2 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 976D6A4E28BD78162EED5EFB /* Theme.swift */; };
 		6F6DD34472391ACD1D30409F /* SwipeNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = F72F110DB1F5497C23C116E6 /* SwipeNavigation.swift */; };
-		75971BF49D3C2A3C3E5D203F /* PeriodSlide.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D87C401BF387AB106DDBF69 /* PeriodSlide.swift */; };
 		76197A7B7D59BD42AE6D41EE /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A749C288E5597F383050F5CC /* Assets.xcassets */; };
 		79DF5FDF9E424E13F1E70FE2 /* TimeFormattingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B36998469E388B5F6C622407 /* TimeFormattingTests.swift */; };
 		814FEE99F0E70F4CDF2E5107 /* HabitAndSleepTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2B81BA107E84545E52CA9B9 /* HabitAndSleepTests.swift */; };
@@ -72,7 +72,6 @@
 		8603518B0769A167F0238658 /* FoodEntryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D03FF80D655F850D60D395FA /* FoodEntryTests.swift */; };
 		8A2FFC246E4DB299CA1BB1CF /* PeriodCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = F63E5996F1AC9F7690B9381F /* PeriodCard.swift */; };
 		8D17B452AAF2C05151CD1B6C /* Constants.swift in Sources */ = {isa = PBXBuildFile; fileRef = 035DC6258724DFA30E9C08DC /* Constants.swift */; };
-		8D55E421691684B8D349FE71 /* PeriodSlide.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D87C401BF387AB106DDBF69 /* PeriodSlide.swift */; };
 		906DDC225781F9EEFAF926B2 /* TimerEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD9795C02A317516C7D092C1 /* TimerEngineTests.swift */; };
 		90D6330066B633299B6E5E4D /* DailyStats.swift in Sources */ = {isa = PBXBuildFile; fileRef = B524CDB3FE409EEF79857068 /* DailyStats.swift */; };
 		9375DD710823C3FD2C8C3111 /* background.js in Resources */ = {isa = PBXBuildFile; fileRef = 359B8D9BD51CDFF68E7651B0 /* background.js */; };
@@ -107,6 +106,7 @@
 		C12464EB6D24CA57EA2163A4 /* SearchSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A6435DA699A5AF51BBAE654 /* SearchSheet.swift */; };
 		C22F8A6B8B72E9B832B34776 /* SitStandManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC28EF1A32D75BD08DE1DF78 /* SitStandManager.swift */; };
 		C305290FC218DDB083D90BC5 /* DaySummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C0D5B85A8C4893F91BA9E4C /* DaySummary.swift */; };
+		C35338F4D3127F022FA959FF /* PeriodPager.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2A258B22038031FD37CC104 /* PeriodPager.swift */; };
 		C7955E9FBEEC8FE812BD3FEB /* DateNavBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = C500F612B7910C5FC9D6AC04 /* DateNavBar.swift */; };
 		CA5B742DA9FB0DDA8B7954BA /* MultiSelectSearchField.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02407F68D0003FF67C64FF2F /* MultiSelectSearchField.swift */; };
 		CAE7236B5B1C67EA78B07382 /* NewSessionSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 481C67F7A614A46EDA138DDA /* NewSessionSheet.swift */; };
@@ -194,7 +194,6 @@
 		359B8D9BD51CDFF68E7651B0 /* background.js */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = background.js; sourceTree = "<group>"; };
 		3699026A563240AD0F8A90CF /* LegacyDefaults.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LegacyDefaults.swift; sourceTree = "<group>"; };
 		3B8FB29A47F1AE1F1BDE8A9C /* DayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayView.swift; sourceTree = "<group>"; };
-		3D87C401BF387AB106DDBF69 /* PeriodSlide.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeriodSlide.swift; sourceTree = "<group>"; };
 		3E1CA8528403628B3AB68E56 /* SafariWebExtensionHandler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SafariWebExtensionHandler.swift; sourceTree = "<group>"; };
 		41E7084B37CCD42CC9594178 /* TimeFormatting.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeFormatting.swift; sourceTree = "<group>"; };
 		43849ED36F06A19861738DF6 /* PeriodRows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeriodRows.swift; sourceTree = "<group>"; };
@@ -233,6 +232,7 @@
 		B36998469E388B5F6C622407 /* TimeFormattingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeFormattingTests.swift; sourceTree = "<group>"; };
 		B524CDB3FE409EEF79857068 /* DailyStats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyStats.swift; sourceTree = "<group>"; };
 		BCD11A038136A50E0BF9F6E7 /* IdleNudger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IdleNudger.swift; sourceTree = "<group>"; };
+		C2A258B22038031FD37CC104 /* PeriodPager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeriodPager.swift; sourceTree = "<group>"; };
 		C2B81BA107E84545E52CA9B9 /* HabitAndSleepTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HabitAndSleepTests.swift; sourceTree = "<group>"; };
 		C500F612B7910C5FC9D6AC04 /* DateNavBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DateNavBar.swift; sourceTree = "<group>"; };
 		C75CE645AF067137F19884F9 /* PeriodSummaryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PeriodSummaryTests.swift; sourceTree = "<group>"; };
@@ -356,6 +356,7 @@
 				02407F68D0003FF67C64FF2F /* MultiSelectSearchField.swift */,
 				481C67F7A614A46EDA138DDA /* NewSessionSheet.swift */,
 				F63E5996F1AC9F7690B9381F /* PeriodCard.swift */,
+				C2A258B22038031FD37CC104 /* PeriodPager.swift */,
 				31D3728902B09B37567B5B1C /* RootView.swift */,
 				0A6435DA699A5AF51BBAE654 /* SearchSheet.swift */,
 				ABE52E9A0B350B0E710F46B4 /* SessionReflectionSheet.swift */,
@@ -396,7 +397,6 @@
 				22C829A100493FB79C83D03B /* DayRows.swift */,
 				34736E5C4C46966288EC6568 /* EntrySearch.swift */,
 				43849ED36F06A19861738DF6 /* PeriodRows.swift */,
-				3D87C401BF387AB106DDBF69 /* PeriodSlide.swift */,
 				F72F110DB1F5497C23C116E6 /* SwipeNavigation.swift */,
 				976D6A4E28BD78162EED5EFB /* Theme.swift */,
 				41E7084B37CCD42CC9594178 /* TimeFormatting.swift */,
@@ -601,8 +601,8 @@
 				9AE85A89D4D2C14DBC0E7124 /* NewSessionSheet.swift in Sources */,
 				D8D977D917C2649538F00298 /* NotificationService.swift in Sources */,
 				8A2FFC246E4DB299CA1BB1CF /* PeriodCard.swift in Sources */,
+				C35338F4D3127F022FA959FF /* PeriodPager.swift in Sources */,
 				ABDCAAD92754C5DB5E5ADC1C /* PeriodRows.swift in Sources */,
-				8D55E421691684B8D349FE71 /* PeriodSlide.swift in Sources */,
 				CD89691EEB8838B3F442DA9F /* PostureState.swift in Sources */,
 				1E86DE4CDF27CD263D788873 /* RootView.swift in Sources */,
 				1F1B2F7951CFC31168BC6C85 /* SafariExtensionBridge.swift in Sources */,
@@ -663,8 +663,8 @@
 				CAE7236B5B1C67EA78B07382 /* NewSessionSheet.swift in Sources */,
 				37C747D948816A0C30F64AD9 /* NotificationService.swift in Sources */,
 				CE361A913A11202560E816A7 /* PeriodCard.swift in Sources */,
+				183D83ED507F3D9FC083D995 /* PeriodPager.swift in Sources */,
 				055DE24F42529435B34F9185 /* PeriodRows.swift in Sources */,
-				75971BF49D3C2A3C3E5D203F /* PeriodSlide.swift in Sources */,
 				37ED8169C70183EA063F3EC6 /* PostureState.swift in Sources */,
 				6749CEFB9E589BA1DB1DDB49 /* RootView.swift in Sources */,
 				2002BBE28343D7F53FB57006 /* SafariExtensionBridge.swift in Sources */,

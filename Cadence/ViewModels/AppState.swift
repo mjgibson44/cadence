@@ -159,6 +159,30 @@ final class AppState {
         selectYear(containing: stepped)
     }
 
+    // MARK: - The periods either side
+
+    /// The day, week, month or year `offset` steps from the one being shown.
+    /// What a swipe pulls in from the edge before it has been committed to —
+    /// and, at offset 0, the one being shown itself.
+    func day(offsetBy offset: Int) -> Date {
+        Calendar.current.date(byAdding: .day, value: offset, to: selectedDay) ?? selectedDay
+    }
+
+    func weekStart(offsetBy offset: Int) -> Date {
+        Calendar.current.date(byAdding: .day, value: 7 * offset, to: selectedWeekStart)
+            ?? selectedWeekStart
+    }
+
+    func monthStart(offsetBy offset: Int) -> Date {
+        Calendar.current.date(byAdding: .month, value: offset, to: selectedMonthStart)
+            ?? selectedMonthStart
+    }
+
+    func yearStart(offsetBy offset: Int) -> Date {
+        Calendar.current.date(byAdding: .year, value: offset, to: selectedYearStart)
+            ?? selectedYearStart
+    }
+
     /// Jumps to one day on the Day page from wherever the app was — a search
     /// hit tapped, say. Closes whatever panel was open, since the day is
     /// what was asked for.
@@ -167,10 +191,6 @@ final class AppState {
         mode = .day
         selectDay(date)
     }
-
-    /// Which way the last swipe stepped — +1 forward, -1 back — so the page
-    /// arriving slides in from the side the finger pulled it.
-    private(set) var periodStepDirection: Int = -1
 
     /// Whether the page being shown can step forward: false on the present,
     /// where there is nothing recorded past it, and on the Habit page, which
@@ -193,10 +213,6 @@ final class AppState {
     func stepSelectedPeriod(by delta: Int) -> Bool {
         guard delta != 0 else { return false }
         if delta > 0 && !canStepSelectedPeriodForward { return false }
-        // Set before the step, so the page sliding in already knows which
-        // edge it is coming from. A refused step leaves it alone: nothing
-        // moved, so there is no direction to remember.
-        periodStepDirection = delta > 0 ? 1 : -1
         switch mode {
         case .day: stepDay(by: delta)
         case .week: stepWeek(by: delta)

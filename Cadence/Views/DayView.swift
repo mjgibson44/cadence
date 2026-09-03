@@ -100,16 +100,17 @@ struct DayView: View {
                 onPick: { state.selectDay($0) }
             )
 
-            GeometryReader { geo in
+            // Paged by the finger: the days either side are drawn beside
+            // this one and dragged in.
+            PeriodPager(state: state) { offset, size in
                 // Periodic so the grid's running session and its meetings
                 // creep forward without any interaction.
                 TimelineView(.periodic(from: .now, by: 60)) { context in
-                    DayColumns(state: state, day: state.selectedDay,
-                               pageWidth: geo.size.width, viewportHeight: geo.size.height,
+                    DayColumns(state: state, day: state.day(offsetBy: offset),
+                               pageWidth: size.width, viewportHeight: size.height,
                                now: context.date)
                 }
             }
-            .periodSlide(direction: state.periodStepDirection, key: state.selectedDay)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

@@ -1,7 +1,4 @@
 import SwiftUI
-#if os(iOS)
-import UIKit
-#endif
 
 struct RootView: View {
     @Bindable var state: AppState
@@ -22,36 +19,6 @@ struct RootView: View {
                 case .habit: HabitView(state: state)
                 }
             }
-            #if os(iOS)
-            // A swipe pages the way the arrows do: left for the next period,
-            // right for the last. Simultaneous, so the lists under it still
-            // scroll, and acting only on a clearly sideways drag, so a scroll
-            // doesn't turn the page. A phone gesture: on a Mac the arrows
-            // are right there, and a mouse drag means selection. The shape
-            // makes the gaps between the grid's cells part of the page, so
-            // a swipe that starts on one still counts.
-            .contentShape(Rectangle())
-            .simultaneousGesture(
-                DragGesture(minimumDistance: SwipeNavigation.minimumDistance)
-                    .onEnded { value in
-                        guard state.activePanel == nil, state.pendingReflection == nil,
-                              let delta = SwipeNavigation.step(
-                                  translation: value.translation,
-                                  predictedEnd: value.predictedEndTranslation
-                              )
-                        else { return }
-                        // Animated here rather than in the step itself, so
-                        // the arrows and the date picker still swap the page
-                        // where it stands — only a swipe slides it.
-                        let stepped = withAnimation(PeriodSlide.animation) {
-                            state.stepSelectedPeriod(by: delta)
-                        }
-                        if stepped {
-                            UISelectionFeedbackGenerator().selectionChanged()
-                        }
-                    }
-            )
-            #endif
 
             // The bar rides under every page, running or not: the session
             // when there is one, and what to start when there isn't.
