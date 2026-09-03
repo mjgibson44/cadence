@@ -39,75 +39,92 @@ struct ActiveSessionBar: View {
     /// Nothing running: what the bar says so, what it suggests doing about
     /// it, and the way in — all on one line, the suggestion sitting with the
     /// button rather than on a row of its own. A narrow window says the same
-    /// things in fewer words before anything wraps.
+    /// things in fewer words, and a little smaller, before anything wraps.
     private var idleRow: some View {
         ViewThatFits(in: .horizontal) {
-            idleContent(title: "No Session Active", recommend: "Recommend next",
-                        start: "Start Session", showsArrow: true, spacing: 12)
-            // Narrow: the same three things in fewer words, and without the
-            // arrow — the type name beside "Recommended" is already the
-            // thing to press.
-            idleContent(title: "No Session", recommend: "Recommended",
-                        start: "Start", showsArrow: false, spacing: 8)
-            // Narrower still, or a long type name: the suggestion reads as
-            // one without a word in front of it.
-            idleContent(title: "No Session", recommend: nil,
-                        start: "Start", showsArrow: false, spacing: 8)
+            idleContent(IdleStyle(title: "No Session Active", recommend: "Recommend next",
+                                  start: "New Session"))
+            idleContent(IdleStyle(title: "No Session", recommend: "Recommended", start: "New",
+                                  titleSize: 16, labelSize: 14, compact: true, spacing: 6))
+            // Narrower still, or a long type name: the suggestion in its own
+            // colour reads as one without a word in front of it.
+            idleContent(IdleStyle(title: "No Session", recommend: nil, start: "New",
+                                  titleSize: 16, labelSize: 14, compact: true, spacing: 6))
         }
     }
 
-    private func idleContent(title: String, recommend: String?, start: String,
-                             showsArrow: Bool, spacing: CGFloat) -> some View {
-        HStack(spacing: spacing) {
-            Text(title)
-                .font(.system(size: 18, weight: .bold))
+    /// One rung of the idle row's ladder: the words it uses at that width and
+    /// how big it says them.
+    private struct IdleStyle {
+        let title: String
+        let recommend: String?
+        let start: String
+        var titleSize: CGFloat = 18
+        var labelSize: CGFloat = 17
+        /// Tightens the suggestion button, which carries an icon and so costs
+        /// the most width of anything on the row.
+        var compact = false
+        var spacing: CGFloat = 12
+    }
+
+    private func idleContent(_ style: IdleStyle) -> some View {
+        HStack(spacing: style.spacing) {
+            Text(style.title)
+                .font(.system(size: style.titleSize, weight: .bold))
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)
                 .fixedSize()
                 .scalableTitle()
             // A floor only — at any width that fits, this gap is what grows.
             Spacer(minLength: 4)
-            recommendation(label: recommend, showsArrow: showsArrow)
-            ChipButton(label: start) {
+            recommendation(style)
+            ChipButton(label: style.start) {
                 state.activePanel = .newSession
             }
         }
     }
 
-    /// What to do next, and one press to do it. The label stands on its own
-    /// when there's nothing to suggest — a quiet day still reads as a bar
-    /// rather than a gap — and drops away entirely when the row is too narrow
-    /// to say it.
-    private func recommendation(label: String?, showsArrow: Bool) -> some View {
+    /// What to do next, and one press to do it: the type in its own colour,
+    /// wearing its icon, so the thing being suggested is also the button that
+    /// starts it. The word in front of it drops away when the row is too
+    /// narrow to say it.
+    private func recommendation(_ style: IdleStyle) -> some View {
         HStack(spacing: 6) {
-            if let label {
+            if let label = style.recommend {
                 Text(label)
-                    .font(.system(size: 17))
+                    .font(.system(size: style.labelSize))
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)
                     .fixedSize()
             }
             if let suggestion = state.suggestedNextSession() {
-                Button {
-                    state.startSuggestedSession()
-                } label: {
-                    HStack(spacing: 7) {
-                        Text(suggestion.config.name)
-                            .font(.system(size: 17, weight: .bold))
-                            .foregroundStyle(Theme.textPrimary)
-                            .lineLimit(1)
-                            .fixedSize()
-                        if showsArrow {
-                            Image(systemName: "arrow.right")
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundStyle(Theme.textPrimary)
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
-                .help(suggestion.reason ?? "")
+                suggestionButton(suggestion, compact: style.compact)
             }
         }
+    }
+
+    /// The suggested type as a chip in its own colour — the same shape the
+    /// bar's other chips take, filled rather than grey, since this one names
+    /// what it starts.
+    private func suggestionButton(_ suggestion: SessionSuggestion, compact: Bool) -> some View {
+        Button {
+            state.startSuggestedSession()
+        } label: {
+            HStack(spacing: compact ? 5 : 7) {
+                TypeIcon(symbol: suggestion.config.icon, size: compact ? 13 : 14)
+                Text(suggestion.config.name)
+                    .font(.system(size: compact ? 13 : 14, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .foregroundStyle(Theme.onFill)
+            .padding(.horizontal, compact ? 9 : 12)
+            .padding(.vertical, 8)
+            .background(suggestion.config.color)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+        }
+        .buttonStyle(.plain)
+        .help(suggestion.reason ?? "")
     }
 
     /// The running session's rows. The progress bar always spans the full
