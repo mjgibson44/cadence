@@ -25,10 +25,16 @@ struct DateNavBar: View {
     let onPick: (Date) -> Void
 
     static let height: CGFloat = 48
-    /// Every control's hit target. They sit flush against each other, so the
-    /// row reads as one set of controls rather than five scattered icons.
-    static let buttonBox: CGFloat = 32
-    static let iconSize: CGFloat = 17
+    /// The square each control draws under itself when hovered. They sit
+    /// flush against each other, so the row reads as one set of controls
+    /// rather than five scattered icons.
+    static let buttonBox: CGFloat = 36
+    static let iconSize: CGFloat = 20
+    /// What the controls actually catch: the full height of the bar, so a
+    /// thumb aimed near an icon rather than at it still lands. Taller than
+    /// the hover square on purpose — the square says where the icon is, not
+    /// how close you have to get to it.
+    static let buttonHit: CGFloat = height
     /// Pulls the end button's box off the gutter so its icon, not its hover
     /// square, lines up with the edge the content below keeps.
     static var edgeInset: CGFloat { (buttonBox - iconSize) / 2 }
@@ -54,7 +60,8 @@ struct DateNavBar: View {
                              help: "Forward", action: onForward)
                     CalendarPickerButton(selection: selection, onPick: onPick)
                     AddMenuButton(state: state)
-                    IconButton(symbol: "gearshape", size: Self.iconSize, box: Self.buttonBox) {
+                    IconButton(symbol: "gearshape", size: Self.iconSize,
+                               box: Self.buttonBox, hit: Self.buttonHit) {
                         state.activePanel = .settings
                     }
                     .help("Settings")
@@ -81,11 +88,13 @@ private struct NavArrow: View {
 
     var body: some View {
         Button(action: action) {
-            TypeIcon(symbol: symbol, size: 16)
+            TypeIcon(symbol: symbol, size: DateNavBar.iconSize)
                 .foregroundStyle(ink)
                 .frame(width: DateNavBar.buttonBox, height: DateNavBar.buttonBox)
                 .background(isHovered && isEnabled ? Theme.chip : .clear)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                .frame(height: DateNavBar.buttonHit)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!isEnabled)
@@ -107,7 +116,8 @@ private struct CalendarPickerButton: View {
     @State private var isOpen = false
 
     var body: some View {
-        IconButton(symbol: "calendar", size: DateNavBar.iconSize, box: DateNavBar.buttonBox) {
+        IconButton(symbol: "calendar", size: DateNavBar.iconSize,
+                   box: DateNavBar.buttonBox, hit: DateNavBar.buttonHit) {
             isOpen.toggle()
         }
         .help("Pick a date")
@@ -141,6 +151,8 @@ struct AddMenuButton: View {
                 .frame(width: DateNavBar.buttonBox, height: DateNavBar.buttonBox)
                 .background(isHovered || isOpen ? Theme.chip : .clear)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                .frame(height: DateNavBar.buttonHit)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }

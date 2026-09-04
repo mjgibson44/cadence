@@ -109,7 +109,8 @@ struct RootView: View {
                 }
             }
             Spacer(minLength: 8)
-            IconButton(symbol: "magnifyingglass", size: DateNavBar.iconSize, box: DateNavBar.buttonBox) {
+            IconButton(symbol: "magnifyingglass", size: DateNavBar.iconSize,
+                       box: DateNavBar.buttonBox, hit: DateNavBar.buttonHit) {
                 state.activePanel = .search
             }
             .keyboardShortcut("f", modifiers: .command)
@@ -150,6 +151,10 @@ private struct ModeTab: View {
                 .padding(.vertical, 7)
                 .background(isSelected ? Theme.chip : (isHovered ? Theme.chipPressed.opacity(0.5) : .clear))
                 .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                // The chip is shorter than the row it sits in; the tap isn't,
+                // so a thumb landing above or below it still switches tab.
+                .frame(height: DateNavBar.buttonHit)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }

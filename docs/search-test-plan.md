@@ -1,9 +1,9 @@
-# Test plan: search page and swipe navigation
+# Test plan: search page
 
-Manual checks for the two features added on `claude/search-swipe-navigation-1yepsn`.
-Run the unit tests first (`CadenceTests`, scheme Cadence, macOS); `EntrySearchTests`
-covers the matching, ordering, highlighting and swipe thresholds. `SnapshotRenderTests`
-writes `8-search*.png` alongside the other pages for a visual once-over.
+Manual checks for the search page. Run the unit tests first (`CadenceTests`, scheme
+Cadence, macOS); `EntrySearchTests` covers the matching, ordering and highlighting.
+`SnapshotRenderTests` writes `8-search*.png` alongside the other pages for a visual
+once-over.
 
 If Xcode complains that a new file is missing, run `xcodegen generate` (run.sh does
 this automatically when a source file is newer than the project).
@@ -49,25 +49,3 @@ this automatically when a source file is newer than the project).
 4. Tap a result: lands on that day, Day tab selected.
 5. Rotate to landscape and back; the header and search bar stay fixed while the
    results scroll under them.
-
-## Swipe — iPhone / iPad (iOS only; nothing changes on the Mac)
-
-1. Day tab, on Today. Swipe **left** anywhere on the page body (grid or list):
-   nothing happens (today is the end). Swipe **right**: the page steps to
-   yesterday with a light haptic tick; the title changes to the date. Swipe right
-   again: two days back. Swipe left: forward one day. Keep swiping left until Today:
-   further left swipes do nothing and give no haptic.
-2. Scroll the day's list up and down with a vertical drag: the day must not change.
-   Drag diagonally (mostly vertical): still no change.
-3. A short sideways nudge (under ~60pt, slow) does nothing; a quick flick does step.
-4. Week tab: swipe right steps a week back, the title shows the earlier range; left
-   steps forward, dead on the current week. The card still scrolls vertically.
-5. Month tab: same with months. Year tab: same with years.
-6. Swiping on the tab row, the date bar, or the session bar at the bottom does
-   nothing (the gesture covers only the page body).
-7. Open Settings or the search page and swipe sideways inside it: the page behind
-   does not change.
-8. With a session running, the bottom bar's buttons still tap normally and swiping
-   on the page still pages.
-9. Tap a row in the day list after swiping: it still opens the entry (the swipe
-   gesture must not swallow taps).

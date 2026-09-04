@@ -152,8 +152,13 @@ struct TypeIcon: View {
 struct IconButton: View {
     let symbol: String
     var size: CGFloat = 17
-    /// The hover square's edge; also the button's hit target.
+    /// The hover square's edge.
     var box: CGFloat = 28
+    /// How tall the button actually catches a click or a thumb. Taller than
+    /// the square it draws where there is room above and below — a finger is
+    /// blunter than the mark it aims at — and the square's own height when
+    /// there isn't, which is the default.
+    var hit: CGFloat? = nil
     let action: () -> Void
     @State private var isHovered = false
 
@@ -164,6 +169,8 @@ struct IconButton: View {
                 .frame(width: box, height: box)
                 .background(isHovered ? Theme.chip : .clear)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                .frame(height: hit ?? box)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }

@@ -19,15 +19,13 @@ struct WeekView: View {
                 onPick: { state.selectWeek(containing: $0) }
             )
 
-            // Paged by the finger: the weeks either side are drawn beside
-            // this one and dragged in.
-            PeriodPager(state: state) { offset, size in
+            PeriodPage { size in
                 ScrollView {
                     // Periodic so today's row creeps forward without any
                     // interaction.
                     TimelineView(.periodic(from: .now, by: 60)) { context in
                         PeriodCard(state: state, kind: .week,
-                                   period: WeekRows.row(containing: state.weekStart(offsetBy: offset)),
+                                   period: week,
                                    statsByDay: state.statsByDay,
                                    pageWidth: size.width, now: context.date)
                     }
