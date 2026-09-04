@@ -3,7 +3,7 @@ import XCTest
 @testable import Cadence
 
 /// The search over every day's entries: what it finds, what it refuses, how
-/// it orders and highlights — and the swipe that pages between periods.
+/// it orders and highlights, and how the pages step between periods.
 final class EntrySearchTests: XCTestCase {
 
     private let types = SessionTypeStore(persisted: false)
@@ -203,89 +203,31 @@ final class EntrySearchTests: XCTestCase {
         XCTAssertEqual(state.selectedDay, Calendar.current.startOfDay(for: target))
     }
 
-    // MARK: - Swiping between periods
-
-    func testASidewaysDragIsASwipe() {
-        XCTAssertEqual(SwipeNavigation.step(translation: CGSize(width: -80, height: 5),
-                                            predictedEnd: CGSize(width: -80, height: 5)), 1)
-        XCTAssertEqual(SwipeNavigation.step(translation: CGSize(width: 80, height: -10),
-                                            predictedEnd: CGSize(width: 80, height: -10)), -1)
-    }
-
-    func testAScrollOrAShortDragIsNot() {
-        // Mostly vertical: the list was being scrolled.
-        XCTAssertNil(SwipeNavigation.step(translation: CGSize(width: -60, height: 80),
-                                          predictedEnd: CGSize(width: -60, height: 80)))
-        // Sideways but timid, and not going anywhere.
-        XCTAssertNil(SwipeNavigation.step(translation: CGSize(width: -30, height: 0),
-                                          predictedEnd: CGSize(width: -40, height: 0)))
-        XCTAssertNil(SwipeNavigation.step(translation: .zero, predictedEnd: .zero))
-    }
-
-    /// A quick flick hasn't travelled far when the finger lifts, but it was
-    /// clearly on its way.
-    func testAFlickCountsByWhereItWasHeading() {
-        XCTAssertEqual(SwipeNavigation.step(translation: CGSize(width: -30, height: 2),
-                                            predictedEnd: CGSize(width: -260, height: 10)), 1)
-    }
-
+    /// The present is the end of what's recorded, so the nav bar's forward
+    /// arrow is dead there — and stepping forward anyway stays put.
     @MainActor
-    func testASwipeStepsWhateverThePageShows() {
+    func testThePresentIsAsFarForwardAsThePagesGo() {
         let state = AppState(
             statsStore: StatsStore(persisted: false),
             habitStore: HabitStore(persisted: false),
             sleepStore: SleepStore(persisted: false),
             sessionTypeStore: SessionTypeStore(persisted: false)
         )
-        let calendar = Calendar.current
 
-        state.mode = .day
-        XCTAssertTrue(state.stepSelectedPeriod(by: -1))
-        XCTAssertEqual(state.selectedDay,
-                       calendar.date(byAdding: .day, value: -1, to: calendar.startOfDay(for: Date())))
-        XCTAssertTrue(state.stepSelectedPeriod(by: 1))
+        XCTAssertTrue(state.isSelectedDayToday)
+        state.stepDay(by: 1)
         XCTAssertTrue(state.isSelectedDayToday)
 
-        state.mode = .week
-        XCTAssertTrue(state.stepSelectedPeriod(by: -1))
-        XCTAssertEqual(state.selectedWeekStart,
-                       calendar.date(byAdding: .day, value: -7, to: WeekRows.start(ofWeekContaining: Date())))
+        XCTAssertTrue(state.isSelectedWeekCurrent)
+        state.stepWeek(by: 1)
+        XCTAssertTrue(state.isSelectedWeekCurrent)
 
-        state.mode = .month
-        XCTAssertTrue(state.stepSelectedPeriod(by: -1))
-        XCTAssertEqual(state.selectedMonthStart,
-                       calendar.date(byAdding: .month, value: -1, to: MonthRows.start(ofMonthContaining: Date())))
+        XCTAssertTrue(state.isSelectedMonthCurrent)
+        state.stepMonth(by: 1)
+        XCTAssertTrue(state.isSelectedMonthCurrent)
 
-        state.mode = .year
-        XCTAssertTrue(state.stepSelectedPeriod(by: -1))
-        XCTAssertEqual(state.selectedYearStart,
-                       calendar.date(byAdding: .year, value: -1, to: YearRows.start(ofYearContaining: Date())))
-    }
-
-    /// A drag only takes the page over once it is clearly sideways; until
-    /// then it belongs to whatever is scrolling underneath.
-    func testOnlyASidewaysDragTakesThePage() {
-        XCTAssertTrue(SwipeNavigation.isSideways(CGSize(width: -40, height: 5)))
-        XCTAssertFalse(SwipeNavigation.isSideways(CGSize(width: -40, height: 40)))
-        XCTAssertFalse(SwipeNavigation.isSideways(CGSize(width: 0, height: 40)))
-    }
-
-    /// The present is the end of what's recorded: a forward swipe there does
-    /// nothing, and says so, so no click is played for a page that didn't turn.
-    @MainActor
-    func testAForwardSwipeOnThePresentGoesNowhere() {
-        let state = AppState(
-            statsStore: StatsStore(persisted: false),
-            habitStore: HabitStore(persisted: false),
-            sleepStore: SleepStore(persisted: false),
-            sessionTypeStore: SessionTypeStore(persisted: false)
-        )
-        for mode in AppMode.tabs {
-            state.mode = mode
-            XCTAssertFalse(state.canStepSelectedPeriodForward, "\(mode)")
-            XCTAssertFalse(state.stepSelectedPeriod(by: 1), "\(mode)")
-        }
-        state.mode = .habit
-        XCTAssertFalse(state.stepSelectedPeriod(by: -1))
+        XCTAssertTrue(state.isSelectedYearCurrent)
+        state.stepYear(by: 1)
+        XCTAssertTrue(state.isSelectedYearCurrent)
     }
 }
