@@ -1,0 +1,137 @@
+name: Release
+
+# Every merge to master that touches the app builds both platforms and sends
+# them to TestFlight. Nothing here needs a laptop: the two signing certificates
+# and the App Store Connect key all live in Actions secrets.
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'Cadence/**'
+      - 'CadenceiOS/**'
+      - 'CadenceSafariExtension/**'
+      - '*.entitlements'
+      - 'project.yml'
+      - 'testflight.sh'
+      - 'tools/**'
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
+    inputs:
+      upload:
+        description: 'Send the builds to TestFlight (off = build and stop)'
+        type: boolean
+        default: true
+      platform:
+        description: 'Which platforms to ship'
+        type: choice
+        options: [both, ios, mac]
+        default: both
+
+# Build numbers must keep rising, and two runs racing each other could both
+# read the same highest-so-far. One release at a time, and never cancelled
+# half-way through an upload.
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+jobs:
+  testflight:
+    name: TestFlight
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The build number counts commits, so a shallow clone would lie.
+          fetch-depth: 0
+
+      # Picking the newest Xcode on the image beats pinning a path that image
+      # updates will move.
+      - name: Use the newest Xcode
+        run: |
+          newest=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          sudo xcode-select -s "$newest"
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install --quiet xcodegen
+
+      # Two certificates, not one: the app is signed by Apple Distribution and
+      # the macOS .pkg by the installer certificate. Missing the second is a
+      # failure that only shows up at the very end of a macOS run.
+      - name: Import the signing certificates
+        env:
+          DIST_P12: ${{ secrets.APPLE_DIST_CERT_P12 }}
+          DIST_PASSWORD: ${{ secrets.APPLE_DIST_CERT_PASSWORD }}
+          INSTALLER_P12: ${{ secrets.APPLE_INSTALLER_CERT_P12 }}
+          INSTALLER_PASSWORD: ${{ secrets.APPLE_INSTALLER_CERT_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/release.keychain-db"
+          password=$(uuidgen)
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+
+          import() {
+            echo "$2" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+            security import "$RUNNER_TEMP/cert.p12" -k "$keychain" -P "$3" \
+              -T /usr/bin/codesign -T /usr/bin/productbuild \
+              -T /usr/bin/productsign -T /usr/bin/xcodebuild -T /usr/bin/security
+            rm "$RUNNER_TEMP/cert.p12"
+          }
+          import distribution "$DIST_P12" "$DIST_PASSWORD"
+          import installer "$INSTALLER_P12" "$INSTALLER_PASSWORD"
+
+          # Without this, codesign prompts for the keychain — and hangs.
+          security set-key-partition-list -S apple-tool:,apple:,codesign: \
+            -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" \
+            $(security list-keychains -d user | tr -d '"')
+          security find-identity -v "$keychain"
+
+      - name: Write the App Store Connect key
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          mkdir -p ~/.appstoreconnect/private_keys
+          echo "$ASC_KEY_P8" | base64 --decode \
+            > ~/.appstoreconnect/private_keys/AuthKey_"$ASC_KEY_ID".p8
+          chmod 600 ~/.appstoreconnect/private_keys/AuthKey_"$ASC_KEY_ID".p8
+
+      # A broken build is worse on a tester's device than in a log. The suite
+      # is macOS-only, and signing it would need a certificate it never ships
+      # under, so it builds unsigned.
+      # Deliberately not -quiet: it suppresses per-suite progress entirely, so a
+      # stalled test looks identical to a slow one and the log says nothing at
+      # all until the end. The suite is 254 tests in about a minute, of which
+      # SummaryResizeTests is ~55s on its own — it drives a real resizable
+      # window — so a run much past that is stuck, not working.
+      - name: Test
+        run: |
+          xcodegen generate
+          xcodebuild test -project Cadence.xcodeproj -scheme Cadence \
+            -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO
+
+      - name: Archive, export and upload
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          # A push always ships; a manual run can ask for the build alone.
+          TESTFLIGHT_ACTION: ${{ github.event_name == 'workflow_dispatch' && inputs.upload == false && 'export' || 'upload' }}
+        run: ./testflight.sh "${{ github.event_name == 'workflow_dispatch' && inputs.platform || 'both' }}"
+
+      - name: Keep the builds
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cadence-build
+          path: |
+            build/testflight/**/*.ipa
+            build/testflight/**/*.pkg
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Forget the certificates
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/release.keychain-db" || true
