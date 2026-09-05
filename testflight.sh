@@ -35,14 +35,22 @@ if [ ! -f "$ASC_KEY_PATH" ]; then
     exit 1
 fi
 
-# The archive's signature is thrown away: -exportArchive re-signs the app, the
-# extension and the .pkg with the distribution certificate and the profiles
-# below. Automatic signing would still insist on a *development* identity to
-# produce that throwaway signature, and on a bare CI keychain that means Apple
-# mints a new development certificate on every single run. Ad-hoc signing needs
-# no identity at all, so xcodebuild never has to talk to Apple.
+# The archive must be signed for real, even though -exportArchive re-signs it
+# moments later. Skipping it with CODE_SIGNING_ALLOWED=NO strips the
+# entitlements out of the binary, and the export re-signs from what the archive
+# contains — so the app ships with only the profile's defaults. That silently
+# cost the iOS build its iCloud entitlements and failed the macOS upload
+# outright on "App sandbox not enabled" (90296).
+#
+# The cost of signing properly is that automatic signing wants a *development*
+# identity, and on a bare CI keychain -allowProvisioningUpdates makes Apple
+# mint one per run. A stray certificate is cosmetic; a build with no
+# entitlements is broken, so this is the right way round.
 ARCHIVE_SIGNING=(
-    CODE_SIGNING_ALLOWED=NO
+    -allowProvisioningUpdates
+    -authenticationKeyPath "$ASC_KEY_PATH"
+    -authenticationKeyID "$ASC_KEY_ID"
+    -authenticationKeyIssuerID "$ASC_ISSUER_ID"
 )
 
 # Settled before the archive, because the number is stamped into it. Needs the
@@ -126,6 +134,11 @@ PLIST
         -archivePath "$archive" \
         -exportPath "$export_dir" \
         -exportOptionsPlist "$OUT/ExportOptions-$scheme.plist"
+
+    # A correctly signed app with no entitlements looks fine to codesign and to
+    # the eye. Only this catches it, so it runs before anything can be uploaded.
+    echo "→ [$scheme] Verifying entitlements survived the re-sign..."
+    ./tools/verify-entitlements.py "$altool_platform" "$export_dir"
 
     local file
     file=$(ls "$export_dir"/$artifact | head -n 1)
