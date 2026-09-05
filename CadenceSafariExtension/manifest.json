@@ -3,6 +3,13 @@
   "name": "Cadence Blocker",
   "version": "1.0.0",
   "description": "Blocks websites while a Cadence focus session is active.",
+  "icons": {
+    "48": "icon-48.png",
+    "96": "icon-96.png",
+    "128": "icon-128.png",
+    "256": "icon-256.png",
+    "512": "icon-512.png"
+  },
   "background": {
     "service_worker": "background.js",
     "persistent": false
