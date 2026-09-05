@@ -35,23 +35,23 @@ if [ ! -f "$ASC_KEY_PATH" ]; then
     exit 1
 fi
 
-# The archive must be signed for real, even though -exportArchive re-signs it
-# moments later. Skipping it with CODE_SIGNING_ALLOWED=NO strips the
-# entitlements out of the binary, and the export re-signs from what the archive
-# contains — so the app ships with only the profile's defaults. That silently
-# cost the iOS build its iCloud entitlements and failed the macOS upload
-# outright on "App sandbox not enabled" (90296).
+# The archive is signed with the distribution certificate and the App Store
+# profiles directly, in the Distribution configuration, which carries a
+# per-target PROVISIONING_PROFILE_SPECIFIER — the app and the Safari extension
+# need different profiles, and a command-line setting would give them the same
+# one.
 #
-# The cost of signing properly is that automatic signing wants a *development*
-# identity, and on a bare CI keychain -allowProvisioningUpdates makes Apple
-# mint one per run. A stray certificate is cosmetic; a build with no
-# entitlements is broken, so this is the right way round.
-ARCHIVE_SIGNING=(
-    -allowProvisioningUpdates
-    -authenticationKeyPath "$ASC_KEY_PATH"
-    -authenticationKeyID "$ASC_KEY_ID"
-    -authenticationKeyIssuerID "$ASC_ISSUER_ID"
-)
+# That leaves nothing for xcodebuild to ask Apple for, which is the point.
+# Automatic signing wants a *development* identity to sign the archive, and on
+# a bare CI keychain -allowProvisioningUpdates makes Apple mint a new
+# development certificate on every run.
+#
+# What this must not do is skip signing. CODE_SIGNING_ALLOWED=NO stops the
+# minting too, but it strips the entitlements out of the binary and the export
+# re-signs from what the archive holds: build 29 shipped to TestFlight with no
+# iCloud, and macOS was rejected for "App sandbox not enabled" (90296).
+CONFIGURATION=Distribution
+ARCHIVE_SIGNING=()
 
 # Settled before the archive, because the number is stamped into it. Needs the
 # credentials above: it reads what App Store Connect has already accepted.
@@ -98,11 +98,11 @@ $extra"
     xcodebuild \
         -project Cadence.xcodeproj \
         -scheme "$scheme" \
-        -configuration Release \
+        -configuration "$CONFIGURATION" \
         -destination "$destination" \
         -archivePath "$archive" \
         CURRENT_PROJECT_VERSION="$BUILD" \
-        "${ARCHIVE_SIGNING[@]}" \
+        ${ARCHIVE_SIGNING[@]+"${ARCHIVE_SIGNING[@]}"} \
         -quiet \
         archive
 

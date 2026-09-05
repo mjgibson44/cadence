@@ -6,6 +6,14 @@ options:
     iOS: "17.0"
   xcodeVersion: "16.0"
 
+# App Store signing lives in its own configuration. Putting it in Release would
+# mean install.sh built a distribution-signed app, which will not launch
+# locally; Debug and Release are left exactly as they were.
+configs:
+  Debug: debug
+  Release: release
+  Distribution: release
+
 settings:
   base:
     SWIFT_VERSION: "5.9"
@@ -44,6 +52,11 @@ targets:
         # so one grant survives across rebuilds.
         Release:
           CODE_SIGN_INJECT_BASE_ENTITLEMENTS: "NO"
+        Distribution:
+          CODE_SIGN_STYLE: Manual
+          CODE_SIGN_IDENTITY: "Apple Distribution"
+          PROVISIONING_PROFILE_SPECIFIER: "Cadence Mac App Store"
+          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: "NO"
 
   # Safari has no "load unpacked" flow — a web extension has to ship as a
   # signed app-extension target inside the app. This replaces the Apple Events
@@ -74,6 +87,11 @@ targets:
         # Matches the app: a grant keyed to one build is a grant lost on the
         # next reinstall.
         Release:
+          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: "NO"
+        Distribution:
+          CODE_SIGN_STYLE: Manual
+          CODE_SIGN_IDENTITY: "Apple Distribution"
+          PROVISIONING_PROFILE_SPECIFIER: "Cadence Safari Ext Mac App Store"
           CODE_SIGN_INJECT_BASE_ENTITLEMENTS: "NO"
 
   CadenceTests:
@@ -119,3 +137,8 @@ targets:
         # upside-down off.
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+      configs:
+        Distribution:
+          CODE_SIGN_STYLE: Manual
+          CODE_SIGN_IDENTITY: "Apple Distribution"
+          PROVISIONING_PROFILE_SPECIFIER: "Cadence iOS App Store"
