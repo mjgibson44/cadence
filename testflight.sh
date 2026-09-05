@@ -14,9 +14,9 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 PLATFORM="${1:-both}"
-# Build numbers must strictly increase per upload. The commit count is
-# monotonic and reproducible, so it beats hand-editing project.yml.
-BUILD="${2:-$(git rev-list --count HEAD)}"
+# A CI run triggered by hand can ask for the build without the upload, which is
+# the only way to exercise signing without consuming a build number.
+ACTION="${TESTFLIGHT_ACTION:-upload}"
 
 ASC_KEY_ID="${ASC_KEY_ID:-Y522RRXDS5}"
 ASC_KEY_PATH="$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY_ID.p8"
@@ -45,15 +45,45 @@ AUTH=(
     -authenticationKeyIssuerID "$ASC_ISSUER_ID"
 )
 
+# Settled before the archive, because the number is stamped into it. Needs the
+# credentials above: it reads what App Store Connect has already accepted.
+BUILD="${2:-$(./tools/next-build-number.py)}"
+
 echo "→ Regenerating Xcode project..."
 xcodegen generate >/dev/null
 
+# The export signs manually, which means naming profiles that have to exist on
+# this machine. On a fresh CI runner none do, so ensure-profiles.py creates or
+# repairs them and prints the bundle-id-to-name map ExportOptions needs.
+profiles_xml() {
+    local platform="$1" mapping bundle name
+    mapping="$(./tools/ensure-profiles.py "$platform")"
+    printf '    <key>provisioningProfiles</key>\n    <dict>\n'
+    while IFS='=' read -r bundle name; do
+        [ -n "$bundle" ] || continue
+        printf '        <key>%s</key>\n        <string>%s</string>\n' "$bundle" "$name"
+    done <<< "$mapping"
+    printf '    </dict>'
+}
+
 # $1 scheme  $2 sdk destination  $3 altool platform  $4 artifact glob
-# $5 extra ExportOptions keys (profile map, and the installer cert for macOS)
 distribute() {
-    local scheme="$1" destination="$2" altool_platform="$3" artifact="$4" extra="$5"
+    local scheme="$1" destination="$2" altool_platform="$3" artifact="$4" extra
     local archive="$OUT/$scheme.xcarchive"
     local export_dir="$OUT/$scheme"
+
+    # Ahead of the archive: a missing certificate should fail in seconds, not
+    # after a full build, and an installed profile is one less thing automatic
+    # signing has to go and ask Apple for.
+    echo "→ [$scheme] Ensuring App Store profiles..."
+    extra="$(profiles_xml "$altool_platform")"
+    if [ "$altool_platform" = "macos" ]; then
+        # The Mac App Store wants the .pkg signed by the installer certificate,
+        # which is a different one from the app's.
+        extra="    <key>installerSigningCertificate</key>
+    <string>3rd Party Mac Developer Installer</string>
+$extra"
+    fi
 
     echo "→ [$scheme] Archiving (build $BUILD)..."
     rm -rf "$archive" "$export_dir"
@@ -100,6 +130,11 @@ PLIST
     local file
     file=$(ls "$export_dir"/$artifact | head -n 1)
 
+    if [ "$ACTION" != "upload" ]; then
+        echo "✓ [$scheme] Built $(basename "$file"); not uploading (TESTFLIGHT_ACTION=$ACTION)."
+        return 0
+    fi
+
     echo "→ [$scheme] Validating $(basename "$file")..."
     xcrun altool --validate-app -f "$file" -t "$altool_platform" \
         --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
@@ -113,30 +148,12 @@ PLIST
 
 mkdir -p "$OUT"
 
-IOS_EXTRA="    <key>provisioningProfiles</key>
-    <dict>
-        <key>com.mjgibson44.cadence</key>
-        <string>Cadence iOS App Store</string>
-    </dict>"
-
-# The Mac app embeds the Safari extension, so that bundle needs its own
-# profile, and the Mac App Store wants a .pkg signed by the installer cert.
-MAC_EXTRA="    <key>installerSigningCertificate</key>
-    <string>3rd Party Mac Developer Installer</string>
-    <key>provisioningProfiles</key>
-    <dict>
-        <key>com.mjgibson44.cadence</key>
-        <string>Cadence Mac App Store</string>
-        <key>com.mjgibson44.cadence.SafariExtension</key>
-        <string>Cadence Safari Ext Mac App Store</string>
-    </dict>"
-
 case "$PLATFORM" in
-    ios)  distribute CadenceiOS "generic/platform=iOS"   ios    "*.ipa" "$IOS_EXTRA" ;;
-    mac)  distribute Cadence    "generic/platform=macOS" macos  "*.pkg" "$MAC_EXTRA" ;;
+    ios)  distribute CadenceiOS "generic/platform=iOS"   ios    "*.ipa" ;;
+    mac)  distribute Cadence    "generic/platform=macOS" macos  "*.pkg" ;;
     both)
-        distribute CadenceiOS "generic/platform=iOS"   ios   "*.ipa" "$IOS_EXTRA"
-        distribute Cadence    "generic/platform=macOS" macos "*.pkg" "$MAC_EXTRA"
+        distribute CadenceiOS "generic/platform=iOS"   ios   "*.ipa"
+        distribute Cadence    "generic/platform=macOS" macos "*.pkg"
         ;;
     *)
         echo "✗ Unknown platform '$PLATFORM' (expected: ios, mac, both)" >&2

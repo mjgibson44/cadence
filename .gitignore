@@ -8,3 +8,6 @@ DerivedData/
 # Xcode per-user state (window layout, breakpoints, scheme selection)
 xcuserdata/
 *.xcuserstate
+
+# Python bytecode from tools/
+__pycache__/
