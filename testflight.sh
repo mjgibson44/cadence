@@ -35,14 +35,14 @@ if [ ! -f "$ASC_KEY_PATH" ]; then
     exit 1
 fi
 
-# xcodebuild needs the same API key the upload uses: signing is automatic, so
-# it has to talk to App Store Connect to fetch the distribution certificate and
-# regenerate the App Store profiles. Without these it fails with "No Accounts".
-AUTH=(
-    -allowProvisioningUpdates
-    -authenticationKeyPath "$ASC_KEY_PATH"
-    -authenticationKeyID "$ASC_KEY_ID"
-    -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+# The archive's signature is thrown away: -exportArchive re-signs the app, the
+# extension and the .pkg with the distribution certificate and the profiles
+# below. Automatic signing would still insist on a *development* identity to
+# produce that throwaway signature, and on a bare CI keychain that means Apple
+# mints a new development certificate on every single run. Ad-hoc signing needs
+# no identity at all, so xcodebuild never has to talk to Apple.
+ARCHIVE_SIGNING=(
+    CODE_SIGNING_ALLOWED=NO
 )
 
 # Settled before the archive, because the number is stamped into it. Needs the
@@ -94,7 +94,7 @@ $extra"
         -destination "$destination" \
         -archivePath "$archive" \
         CURRENT_PROJECT_VERSION="$BUILD" \
-        "${AUTH[@]}" \
+        "${ARCHIVE_SIGNING[@]}" \
         -quiet \
         archive
 
