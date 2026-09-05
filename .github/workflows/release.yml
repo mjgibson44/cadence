@@ -102,10 +102,15 @@ jobs:
       # A broken build is worse on a tester's device than in a log. The suite
       # is macOS-only, and signing it would need a certificate it never ships
       # under, so it builds unsigned.
+      # Deliberately not -quiet: it suppresses per-suite progress entirely, so a
+      # stalled test looks identical to a slow one and the log says nothing at
+      # all until the end. The suite is 254 tests in about a minute, of which
+      # SummaryResizeTests is ~55s on its own — it drives a real resizable
+      # window — so a run much past that is stuck, not working.
       - name: Test
         run: |
           xcodegen generate
-          xcodebuild test -quiet -project Cadence.xcodeproj -scheme Cadence \
+          xcodebuild test -project Cadence.xcodeproj -scheme Cadence \
             -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO
 
       - name: Archive, export and upload
