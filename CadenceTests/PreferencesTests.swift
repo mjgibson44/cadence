@@ -103,6 +103,38 @@ final class PreferencesTests: XCTestCase {
         XCTAssertEqual(fired, 2)
     }
 
+    /// Writing a clamped setting used to recurse until the stack ran out:
+    /// `@Observable` rewrites a stored property as a computed one, so
+    /// `value = clamp(value)` inside `didSet` goes back through the setter
+    /// instead of quietly assigning. Every stepper in Settings and onboarding
+    /// drove one of these, so the app crashed on the first nudge of any of
+    /// them. A value already in range is the case that looped forever.
+    func testWritingASettingAlreadyInRangeDoesNotRecurse() {
+        let preferences = store()
+        var saves = 0
+        preferences.onChange = { saves += 1 }
+
+        preferences.sitMinutes = 40          // in range: nothing to clamp
+        XCTAssertEqual(preferences.sitMinutes, 40)
+        preferences.workdayStartMinute = 9 * 60
+        XCTAssertEqual(preferences.workdayStartMinute, 9 * 60)
+        preferences.breakBlockMinutes = 20
+        XCTAssertEqual(preferences.breakBlockMinutes, 20)
+
+        XCTAssertEqual(saves, 3, "one save per write, not one per bounce")
+    }
+
+    /// And the clamping path saves once too, not once per pass through it.
+    func testAClampedWriteStillSavesExactlyOnce() {
+        let preferences = store()
+        var saves = 0
+        preferences.onChange = { saves += 1 }
+
+        preferences.sitMinutes = 10_000
+        XCTAssertEqual(preferences.sitMinutes, PreferencesStore.Limits.phaseMinutes.upperBound)
+        XCTAssertEqual(saves, 1)
+    }
+
     func testResetHandsBackAFirstRun() {
         let preferences = store()
         preferences.hasCompletedOnboarding = true
