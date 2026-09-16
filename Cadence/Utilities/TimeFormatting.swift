@@ -9,6 +9,20 @@ enum TimeFormatting {
         return String(format: "%02d:%02d", m, s)
     }
 
+    /// A session's clock: "24:31", or "1:04:12" once an hour is in play,
+    /// and prefixed with "+" while it counts overtime up rather than down.
+    ///
+    /// The menu bar used to format its own with `mmss`, which has no hours —
+    /// so a two-hour session (a stock preset) read "120:00" up there and
+    /// "1:59:47" everywhere else.
+    static func sessionClock(_ seconds: TimeInterval, isOvertime: Bool = false) -> String {
+        let total = max(0, Int(ceil(seconds)))
+        let body = total >= 3600
+            ? String(format: "%d:%02d:%02d", total / 3600, (total % 3600) / 60, total % 60)
+            : mmss(seconds)
+        return isOvertime ? "+" + body : body
+    }
+
     /// Formats seconds into a short label like "25m" or "1h 30m"
     static func shortDuration(_ seconds: TimeInterval) -> String {
         let total = Int(seconds)

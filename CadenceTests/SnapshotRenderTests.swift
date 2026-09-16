@@ -181,6 +181,36 @@ final class SnapshotRenderTests: XCTestCase {
                canvas: CGSize(width: 900, height: 720))
     }
 
+    /// The menu bar popover, both ways round. `MenuBarExtra` in `.window`
+    /// style renders a real view, so it can be looked at here rather than only
+    /// by clicking the menu bar.
+    func testRenderMenuBarPopover() {
+        render(MenuBarPopover(state: seededState()), name: "8a-menubar-idle",
+               canvas: CGSize(width: 320, height: 230))
+
+        // Same seam the active-session renders use: AppState owns
+        // `activeSession`, and the persisted key is the only way in.
+        let key = "cadence.activeSession"
+        let defaults = UserDefaults.standard
+        let previous = defaults.data(forKey: key)
+        defer {
+            if let previous {
+                defaults.set(previous, forKey: key)
+            } else {
+                defaults.removeObject(forKey: key)
+            }
+        }
+        let start = Date().addingTimeInterval(-26 * 60)
+        let session = Session(typeId: "focus", mode: .focus, totalDuration: 50 * 60,
+                              startDate: start, targetEndDate: start.addingTimeInterval(50 * 60))
+        defaults.set(try! JSONEncoder().encode(session), forKey: key)
+
+        let running = seededState()
+        XCTAssertNotNil(running.activeSession)
+        render(MenuBarPopover(state: running), name: "8b-menubar-running",
+               canvas: CGSize(width: 320, height: 300))
+    }
+
     /// The post-session prompt, and the session lists it feeds.
     func testRenderSessionReflection() {
         let state = seededState()

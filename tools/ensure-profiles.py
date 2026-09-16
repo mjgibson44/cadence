@@ -29,15 +29,25 @@ import urllib.parse
 import asc
 
 MAIN_BUNDLE = "com.mjgibson44.cadence"
-# The Mac app embeds the Safari extension, and every embedded bundle needs its
-# own profile or the export refuses to sign it.
-EXTENSION_BUNDLE = "com.mjgibson44.cadence.SafariExtension"
+# The Mac app embeds the Safari extension and the iOS app embeds the widgets.
+# Every embedded bundle needs its own profile or the export refuses to sign it.
+SAFARI_BUNDLE = "com.mjgibson44.cadence.SafariExtension"
+WIDGETS_BUNDLE = "com.mjgibson44.cadence.widgets"
 
 PROFILES = {
-    "ios": [("Cadence iOS App Store", MAIN_BUNDLE, "IOS_APP_STORE")],
+    "ios": [("Cadence iOS App Store", MAIN_BUNDLE, "IOS_APP_STORE"),
+            ("Cadence Widgets App Store", WIDGETS_BUNDLE, "IOS_APP_STORE")],
     "macos": [("Cadence Mac App Store", MAIN_BUNDLE, "MAC_APP_STORE"),
-              ("Cadence Safari Ext Mac App Store", EXTENSION_BUNDLE, "MAC_APP_STORE")],
+              ("Cadence Safari Ext Mac App Store", SAFARI_BUNDLE, "MAC_APP_STORE")],
 }
+
+# App Groups is not a capability this script can turn on: the App Store Connect
+# API exposes bundle ids and profiles but not app groups, so the group itself
+# and its assignment to an App ID are a one-time step in the developer portal.
+# Checked rather than assumed, because the failure otherwise arrives as a
+# signing error with nothing in it about app groups.
+APP_GROUP = "group.com.mjgibson44.cadence"
+NEEDS_APP_GROUP = {MAIN_BUNDLE, WIDGETS_BUNDLE}
 
 # Xcode 16 reads the second; older tooling reads the first. Both are cheap.
 INSTALL_DIRS = [
@@ -105,6 +115,22 @@ def bundle_identifier(identifier, platform):
     return made["data"]["id"]
 
 
+def warn_if_app_group_missing(identifier, bundle_id):
+    """The snapshot and the tick queue both live in the app group. An App ID
+    without the capability still produces a profile, and the build then fails
+    at signing with a message that never mentions app groups."""
+    if identifier not in NEEDS_APP_GROUP:
+        return
+    found = asc.call("GET", f"/v1/bundleIds/{bundle_id}/bundleIdCapabilities?limit=200")
+    enabled = {item["attributes"].get("capabilityType")
+               for item in (found or {}).get("data", [])}
+    if "APP_GROUPS" in enabled:
+        return
+    print(f"  ! {identifier} has no App Groups capability.", file=sys.stderr)
+    print(f"    developer.apple.com → Identifiers → {identifier} → App Groups,", file=sys.stderr)
+    print(f"    and assign {APP_GROUP}. The widgets read nothing without it.", file=sys.stderr)
+
+
 def related_ids(profile_id, relationship):
     found = asc.call("GET", f"/v1/profiles/{profile_id}/relationships/{relationship}")
     data = (found or {}).get("data")
@@ -122,6 +148,7 @@ def usable(profile, certificate_id, bundle_id):
 
 def ensure(name, identifier, profile_type, certificate_id, platform):
     bundle_id = bundle_identifier(identifier, platform)
+    warn_if_app_group_missing(identifier, bundle_id)
     query = (f"/v1/profiles?filter[profileType]={profile_type}"
              f"&filter[name]={urllib.parse.quote(name)}&limit=200")
     for candidate in list(asc.pages(query)):

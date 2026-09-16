@@ -29,7 +29,9 @@ import tempfile
 
 # artifact glob -> {path inside the app bundle: source entitlements file}
 TARGETS = {
-    "ios": ("*.ipa", {"": "CadenceiOS.entitlements"}),
+    "ios": ("*.ipa", {"": "CadenceiOS.entitlements",
+                      "PlugIns/CadenceWidgets.appex":
+                          "CadenceWidgets/CadenceWidgets.entitlements"}),
     "macos": ("*.pkg", {"": "Cadence.entitlements",
                         "Contents/PlugIns/CadenceSafariExtension.appex":
                             "CadenceSafariExtension/CadenceSafariExtension.entitlements"}),
