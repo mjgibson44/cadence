@@ -1,0 +1,1913 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cadence — widget, Live Activity &amp; menu bar mockups</title>
+<style>
+/* ── Cadence design tokens, lifted from Cadence/Utilities/Theme.swift ────── */
+:root{
+  --bg:#141414; --surface:#1A1A1A; --chip:#2E2E2E; --chip-pressed:#3A3A3A;
+  --cell-empty:#262626; --cell-future:#1B1B1B; --cell-calendar:#3A3A3A;
+  --divider:rgba(255,255,255,.10);
+  --text:#ffffff; --text2:#8C8C8C; --text3:#6A6A6A; --on-fill:rgba(0,0,0,.85);
+  --accent:#D9A03C; --food:#67CC2D; --mood:#B75D1D;
+  --good:#3DC24B; --warn:#D0982F; --bad:#DB4747;
+  --night-dim:#3A4A80; --night-bright:#5C7BD9;
+  --t-blue:#3D5BC4; --t-gold:#D0982F; --t-green:#3DC24B; --t-red:#DB4747;
+  --t-purple:#8E22AA; --t-yellow:#E8D620; --t-mint:#8FC93D; --t-teal:#2FAE9C;
+  --t-cyan:#3AA6D9; --t-indigo:#5F55D4; --t-pink:#D4479C; --t-brown:#A3714A;
+  --r:2px;                 /* Theme.radius — one radius for everything inside */
+  --widget-r:22px;         /* the OS's own corner on a home screen widget    */
+}
+*{box-sizing:border-box}
+html{ -webkit-font-smoothing:antialiased }
+body{
+  margin:0; background:#0B0B0B; color:var(--text);
+  font:15px/1.5 -apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Helvetica,Arial,sans-serif;
+}
+.wrap{max-width:1180px;margin:0 auto;padding:48px 28px 120px}
+h1{font-size:30px;font-weight:700;letter-spacing:-.02em;margin:0 0 10px}
+h2{font-size:21px;font-weight:700;margin:0 0 6px;letter-spacing:-.01em}
+h3{font-size:15px;font-weight:600;margin:0 0 4px}
+p.lede{color:var(--text2);margin:0 0 34px;max-width:70ch}
+section{margin:0 0 72px;scroll-margin-top:20px}
+.sechead{border-top:1px solid var(--divider);padding-top:22px;margin-bottom:26px}
+.sechead p{color:var(--text2);margin:6px 0 0;max-width:78ch;font-size:14px}
+code{font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;background:#1E1E1E;padding:1px 5px;border-radius:3px;color:#C9C9C9}
+
+/* table of contents */
+nav.toc{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 46px}
+nav.toc a{color:var(--text2);text-decoration:none;font-size:13px;border:1px solid var(--divider);
+  padding:6px 11px;border-radius:2px;background:#161616}
+nav.toc a:hover{color:var(--text);background:var(--chip)}
+
+/* the stage each mockup sits on — a neutral "home screen" so a dark card reads as a card */
+.stage{display:flex;flex-wrap:wrap;gap:34px;align-items:flex-start}
+.plate{background:linear-gradient(150deg,#3a3f4a 0%,#23262d 45%,#171a20 100%);
+  padding:26px;border-radius:26px;display:inline-block}
+.plate.light{background:linear-gradient(150deg,#6a6f7d 0%,#4a4f5b 100%)}
+.spec{margin-top:12px;max-width:340px}
+.spec h3{color:var(--text)}
+.spec p{color:var(--text2);font-size:13px;margin:4px 0 0;line-height:1.55}
+.spec .sz{color:var(--text3);font-size:11.5px;letter-spacing:.06em;text-transform:uppercase;margin-top:6px}
+.item{display:flex;flex-direction:column}
+
+/* ── the widget card itself ─────────────────────────────────────────────── */
+.w{background:var(--bg);border-radius:var(--widget-r);padding:14px;display:flex;flex-direction:column;
+  overflow:hidden;position:relative;font-feature-settings:"tnum";
+  box-shadow:0 10px 26px rgba(0,0,0,.5), 0 1px 0 rgba(255,255,255,.05) inset}
+.w.small{width:170px;height:170px}
+.w.medium{width:364px;height:170px}
+.w.large{width:364px;height:382px}
+.w.xl{width:364px;height:382px}
+
+/* type chip: the rounded square the app puts a type's icon in */
+.tchip{border-radius:var(--r);display:grid;place-items:center;flex:none;color:var(--on-fill)}
+.i{display:block;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+
+/* rows, labels, figures */
+.row{display:flex;align-items:center;gap:8px}
+.between{justify-content:space-between}
+.t1{color:var(--text)} .t2{color:var(--text2)} .t3{color:var(--text3)}
+.mono{font-variant-numeric:tabular-nums;font-feature-settings:"tnum"}
+.b{font-weight:700} .sb{font-weight:600}
+.hdr{font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--text2)}
+.rule{height:1px;background:var(--divider);width:100%;flex:none}
+
+/* progress bar — SessionProgressBar */
+.pbar{background:var(--chip);border-radius:var(--r);overflow:hidden;width:100%;flex:none}
+.pbar>i{display:block;height:100%;border-radius:var(--r)}
+
+/* chips — ChipButton */
+.chip{background:var(--chip);border-radius:var(--r);color:var(--text);
+  padding:6px 9px;font-size:12px;font-weight:600;white-space:nowrap}
+.chip.fill{color:var(--on-fill)}
+.chip.ghost{background:transparent;border:1px solid var(--divider);color:var(--text2)}
+
+/* the day ribbon — continuous proportional segments (small & medium) */
+.ribbon{position:relative;background:var(--cell-empty);border-radius:var(--r);overflow:hidden;width:100%;flex:none}
+.ribbon .seg{position:absolute;top:0;bottom:0;min-width:1.5px;border-radius:var(--r)}
+.ribbon .future{position:absolute;top:0;bottom:0;right:0;background:var(--cell-future)}
+.ribbon .nowline{position:absolute;top:-1px;bottom:-1px;width:1px;background:#fff;opacity:.85}
+.ribbon .planned{position:absolute;top:0;bottom:0;opacity:.32}
+
+/* the quantised block row — 15-minute blocks (large) */
+.blocks{display:flex;gap:1px;width:100%;flex:none;align-items:stretch}
+.blocks>i{flex:1;border-radius:1px;background:var(--cell-empty);align-self:stretch}
+.blocks>i.f{background:var(--cell-future)}
+
+/* the vertical hour column — the Day page */
+.hcol{display:flex;flex-direction:column;gap:1px;flex:1;min-height:0}
+.hrow{display:flex;gap:6px;align-items:stretch;flex:1;min-height:0}
+.hlab{width:15px;font-size:8px;line-height:1;color:var(--text3);display:flex;align-items:center;justify-content:flex-end;flex:none}
+.hcells{display:flex;gap:1.5px;flex:1}
+.hcells>i{flex:1;background:var(--cell-empty);border-radius:1px}
+.hcells>i.f{background:var(--cell-future)}
+.hrow.now .hlab{color:var(--text)}
+
+/* goal bars */
+.goal{display:flex;align-items:center;gap:7px;line-height:1}
+.goal .gname{font-size:11px;width:44px;flex:none;color:var(--text2)}
+.goal .gtrack{flex:1;background:var(--chip);border-radius:var(--r);height:8px;overflow:hidden}
+.goal .gtrack>i{display:block;height:100%;border-radius:var(--r)}
+.goal .gval{font-size:10.5px;width:52px;text-align:right;flex:none;color:var(--text2);font-variant-numeric:tabular-nums}
+.goal.met .gval{color:var(--good)}
+
+/* habit cells */
+.hab{display:flex;align-items:center;gap:5px;line-height:1}
+.hab .hname{font-size:10.5px;flex:1;color:var(--text2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hab .hcells2{display:flex;gap:3px;flex:none}
+.hab .hcells2>i{width:8px;height:8px;border-radius:var(--r);background:var(--cell-empty);display:block}
+.hab .streak{background:var(--chip);border-radius:var(--r);font-size:10px;font-weight:700;
+  padding:2px 5px;min-width:20px;text-align:center;color:var(--text)}
+
+/* habits */
+.hrow2{display:flex;align-items:center;gap:7px;line-height:1}
+.hrow2 .hn{font-size:11.5px;flex:1;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* the tick box, tinted to the habit's own colour — DayView's habitRow */
+.tick{width:15px;height:15px;border-radius:var(--r);flex:none;display:grid;place-items:center}
+.tick.off{background:var(--cell-empty);box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.14)}
+/* the streak chip: the habit's colour when alive, cellEmpty at zero */
+.sk{border-radius:var(--r);font-size:10.5px;font-weight:700;padding:3px 5px;min-width:19px;
+  text-align:center;flex:none;font-variant-numeric:tabular-nums}
+.sk.on{color:var(--on-fill)} .sk.off{background:var(--cell-empty);color:var(--text2)}
+/* HabitView's column grid: habits across, days down, runs merging into bars */
+.hgrid{display:flex;gap:4px;align-items:flex-start}
+.hcolumn{position:relative;flex:1}
+.hcolumn>div{position:absolute;left:0;right:0;border-radius:var(--r)}
+/* the pinned streak cell above each column */
+.skcell{border-radius:var(--r);display:grid;place-items:center;font-weight:700;
+  font-variant-numeric:tabular-nums}
+/* the year card's run bar */
+.runbar{position:relative;background:var(--cell-empty);border-radius:var(--r);overflow:hidden;width:100%}
+.runbar>i{position:absolute;top:0;bottom:0;border-radius:var(--r);display:block}
+
+/* heat table */
+.heat{display:grid;gap:3px}
+.heat .hcellwrap{display:flex;gap:3px}
+.heat i{flex:1;height:16px;border-radius:var(--r);background:var(--cell-empty);display:block}
+
+/* accessory (Lock Screen) widgets render monochrome/vibrant */
+.lockplate{background:linear-gradient(170deg,#4b5566 0%,#2b3140 55%,#1a1e27 100%);
+  padding:26px;border-radius:26px;display:inline-block}
+.acc{color:#fff}
+.acc .glass{background:rgba(255,255,255,.18);border-radius:100px}
+.accr{width:160px;height:74px;background:rgba(255,255,255,.18);border-radius:12px;padding:8px 10px;
+  display:flex;flex-direction:column;justify-content:center;gap:5px}
+.accr .mbar{height:6px;background:rgba(255,255,255,.3);border-radius:2px;overflow:hidden}
+.accr .mbar>i{display:block;height:100%;background:#fff;border-radius:2px}
+
+/* Live Activity */
+.la{width:368px;background:var(--bg);border-radius:22px;padding:14px 16px;
+  display:flex;flex-direction:column;gap:11px;box-shadow:0 12px 30px rgba(0,0,0,.55)}
+.la .appmark{display:flex;align-items:center;gap:5px;color:var(--text3);font-size:10.5px}
+.island{background:#000;border-radius:44px;color:#fff}
+.island.compact{height:37px;border-radius:22px;padding:0 13px;display:inline-flex;align-items:center;gap:0}
+.island.minimal{height:37px;width:37px;border-radius:50%;display:inline-grid;place-items:center}
+.island.expanded{width:368px;padding:16px 18px 14px;display:flex;flex-direction:column;gap:12px}
+/* the top of a phone screen, so a black island reads against a lit display */
+.phonetop{background:linear-gradient(170deg,#556073 0%,#333a4a 60%,#222733 100%);
+  border-radius:26px 26px 12px 12px;padding:12px 16px 22px;display:flex;
+  justify-content:center;align-items:flex-start;min-height:74px}
+
+/* Mac menu bar */
+.macbar{width:660px;height:26px;background:rgba(30,30,32,.92);backdrop-filter:blur(20px);
+  border-radius:8px 8px 0 0;display:flex;align-items:center;justify-content:flex-end;
+  gap:16px;padding:0 12px;font-size:12px;color:#E6E6E6}
+.macbar .mbitem{display:flex;align-items:center;gap:4px}
+.macbar .mbitem.active{background:rgba(255,255,255,.22);border-radius:4px;padding:2px 6px;margin:0 -2px}
+.popover{width:320px;background:#1C1C1E;border:1px solid rgba(255,255,255,.12);border-radius:10px;
+  box-shadow:0 18px 44px rgba(0,0,0,.6);padding:0;overflow:hidden;
+  font-feature-settings:"tnum"}
+.popover .pad{padding:14px}
+.popover .mrow{display:flex;align-items:center;gap:8px;padding:7px 14px;font-size:13px;color:#E6E6E6}
+.popover .mrow:hover{background:rgba(255,255,255,.08)}
+.popover .mrow .sc{margin-left:auto;color:var(--text3);font-size:12px}
+.macdesk{background:linear-gradient(160deg,#2f3a46,#1b2128);padding:0 0 30px;border-radius:12px;display:inline-block;overflow:hidden}
+.macdesk .under{padding:0 12px;display:flex;justify-content:flex-end}
+
+/* palette swatches */
+.pal{display:flex;flex-wrap:wrap;gap:10px}
+.pal .sw{width:104px}
+.pal .sw i{display:block;height:36px;border-radius:var(--r);margin-bottom:5px}
+.pal .sw b{font-size:11px;font-weight:600;display:block}
+.pal .sw span{font-size:10.5px;color:var(--text3);font-variant-numeric:tabular-nums}
+.note{background:#17181A;border-left:2px solid var(--accent);padding:12px 16px;border-radius:0 3px 3px 0;
+  color:var(--text2);font-size:13.5px;max-width:82ch;margin:20px 0 0;line-height:1.6}
+.note b{color:var(--text)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>Cadence — widgets, Live Activity &amp; menu bar</h1>
+<p class="lede">Visual mockups for the three pieces sketched in
+<code>docs/widgets-live-activities.md</code>. Everything here is drawn with the app's own
+tokens from <code>Theme.swift</code> — the same background, the 2pt radius on every internal
+element, the twelve-colour type palette and the real SVG icon set — so the sizes and densities
+are honest rather than illustrative. Widgets are drawn at iPhone 6.7" point sizes, 1&nbsp;pt = 1&nbsp;px.
+The data is one plausible week: <b>Wednesday 16 September 2026, 2:11pm</b>, mid-way through a
+50-minute Focus session that ends at 2:35.</p>
+
+<nav class="toc">
+  <a href="#tokens">Tokens</a>
+  <a href="#small-daily">Small · daily</a>
+  <a href="#small-weekly">Small · weekly</a>
+  <a href="#medium">Medium</a>
+  <a href="#large">Large</a>
+  <a href="#habits">Habits</a>
+  <a href="#accessory">Lock Screen</a>
+  <a href="#live">Live Activity</a>
+  <a href="#menubar">Mac menu bar</a>
+</nav>
+
+<!-- ══════════════════════════════════════════════════════════════════════ -->
+<section id="tokens">
+  <div class="sechead">
+    <h2>Tokens</h2>
+    <p>Straight out of <code>Theme.swift</code>. Everything below uses these and nothing else —
+       if a mockup looks wrong against the app, it's the layout that's wrong, not the palette.</p>
+  </div>
+  <div class="pal" id="palette"></div>
+  <div class="note"><b>Light mode is the open question.</b> Widgets follow the system appearance;
+    Cadence is hard-wired <code>.preferredColorScheme(.dark)</code>. Every card here is fixed-dark,
+    which is legitimate and keeps the twelve type colours exactly as tuned — but it will sit
+    dark on a light home screen. The alternative is re-checking all twelve on a light ground.</div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════════════ -->
+<section id="small-daily">
+  <div class="sechead">
+    <h2>Small · daily</h2>
+    <p>170&times;170&nbsp;pt. Roughly 142&nbsp;pt of usable width — which is why the day is drawn as
+       continuous proportional segments here rather than the app's 288 five-minute blocks
+       (those would be 0.5&nbsp;pt each).</p>
+  </div>
+  <div class="stage">
+
+    <div class="item"><div class="plate">
+      <div class="w small" id="a1">
+        <div class="row between" style="margin-bottom:8px">
+          <span class="hdr">Wed 16</span>
+          <span class="t2 mono" style="font-size:11px">3h 20m</span>
+        </div>
+        <div class="hcol" id="a1col"></div>
+        <div class="row" style="gap:6px;margin-top:9px">
+          <span class="tchip" style="background:var(--t-gold);width:15px;height:15px">
+            <svg class="i" width="9" height="9"><use href="#i-pointer"/></svg></span>
+          <span class="sb" style="font-size:12px">Focus</span>
+          <span class="mono sb t1" style="font-size:12px;margin-left:auto">24:31</span>
+        </div>
+      </div>
+    </div><div class="spec">
+      <h3>A1 · Today's column</h3>
+      <p>The Day page's own hour column, coarse-grained to fit, with the now-line and the hours
+         numbered every six. The running session and its countdown sit under it.</p>
+      <p class="sz">Most recognisably Cadence</p>
+    </div></div>
+
+    <div class="item"><div class="plate">
+      <div class="w small" id="a2">
+        <div class="row between" style="margin-bottom:3px">
+          <span class="hdr">Today</span>
+          <span class="t3" style="font-size:10px">2:11pm</span>
+        </div>
+        <div class="row" style="align-items:baseline;gap:5px;margin-bottom:10px">
+          <span class="b mono" style="font-size:23px;letter-spacing:-.02em">3h 20m</span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:8px" id="a2goals"></div>
+        <div style="flex:1"></div>
+        <div class="t3" style="font-size:10px">focus goal · 100m left</div>
+      </div>
+    </div><div class="spec">
+      <h3>A2 · Goal bars</h3>
+      <p>Each type filled to <code>minutes(for:) / dailyGoalMinutes</code>. Types with no goal
+         (Meeting, Media) are left off — a bar with no target says nothing.</p>
+      <p><b>Worth noting:</b> <code>dailyGoalMinutes</code> has no UI in the app today. It's set in
+         Settings and read only by the suggestion engine. This would be the first place you can
+         see a goal you set.</p>
+      <p class="sz">Highest value of the four</p>
+    </div></div>
+
+    <div class="item"><div class="plate">
+      <div class="w small" id="a3">
+        <div class="hdr" style="margin-bottom:9px">Up next</div>
+        <div class="row" style="gap:8px;margin-bottom:9px">
+          <span class="tchip" style="background:var(--t-red);width:30px;height:30px">
+            <svg class="i" width="16" height="16"><use href="#i-zap"/></svg></span>
+          <div style="min-width:0">
+            <div class="b" style="font-size:17px;line-height:1.1">Move</div>
+            <div class="t2 mono" style="font-size:12px">15m</div>
+          </div>
+        </div>
+        <div class="t2" style="font-size:11px;line-height:1.35">It&rsquo;s been 47 min since your last break</div>
+        <div style="flex:1"></div>
+        <div class="chip fill" style="background:var(--t-red);text-align:center;font-size:13px;padding:8px">Start</div>
+      </div>
+    </div><div class="spec">
+      <h3>A3 · What&rsquo;s next</h3>
+      <p><code>suggestedNextSession()</code> as the whole widget — type, minutes, and the reason
+         string it already produces. Flips to a countdown and progress bar while a session runs.</p>
+      <p>With an interactive <code>Button(intent:)</code> this becomes the fastest way to start a
+         session on the phone. Deep-links to the New Session sheet until then.</p>
+      <p class="sz">Small · daily</p>
+    </div></div>
+
+    <div class="item"><div class="plate">
+      <div class="w small" id="a4">
+        <div class="row between" style="margin-bottom:10px">
+          <span class="hdr">Wed 16</span>
+          <span class="t3" style="font-size:10px">2:11pm</span>
+        </div>
+        <div class="b mono" style="font-size:31px;letter-spacing:-.02em;line-height:1">3h 20m</div>
+        <div class="t2" style="font-size:11px;margin-top:2px">focus &middot; 1h meetings</div>
+        <div style="flex:1"></div>
+        <div class="ribbon" style="height:22px" id="a4rib"></div>
+        <div class="row between t3" style="font-size:9px;margin-top:5px">
+          <span>12a</span><span>6a</span><span>12p</span><span>6p</span><span>12a</span>
+        </div>
+      </div>
+    </div><div class="spec">
+      <h3>A4 · Day ribbon</h3>
+      <p>One horizontal 24-hour ribbon with the day's headline figure above it. Cheapest to build,
+         and says the least — but it's the piece every other size reuses.</p>
+      <p class="sz">Small · daily</p>
+    </div></div>
+
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════════════ -->
+<section id="small-weekly">
+  <div class="sechead">
+    <h2>Small · weekly</h2>
+    <p>Same 170&times;170. Today is Wednesday, so Thursday through Sunday are days the week hasn't
+       reached — drawn emptier rather than omitted, the way <code>PeriodRow</code> already builds
+       every card the same shape.</p>
+  </div>
+  <div class="stage">
+
+    <div class="item"><div class="plate">
+      <div class="w small" id="b1">
+        <div class="row between" style="margin-bottom:10px">
+          <span class="hdr">Sep 14-20</span>
+          <span class="t2 mono" style="font-size:11px" id="b1total">14h</span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:6px;flex:1" id="b1rows"></div>
+      </div>
+    </div><div class="spec">
+      <h3>B1 · Seven ribbons</h3>
+      <p>The Week card's day rows, miniaturised — weekday letter, then a full-day ribbon. Literally
+         the Week page cropped. Individual sessions don't resolve at this size and don't need to:
+         it reads as texture, and the shape of a week is the point.</p>
+      <p class="sz">Most on-brand weekly option</p>
+    </div></div>
+
+    <div class="item"><div class="plate">
+      <div class="w small" id="b2">
+        <div class="row between" style="margin-bottom:4px">
+          <span class="hdr">Habits</span>
+          <span class="t2 mono" style="font-size:11px">10/12</span>
+        </div>
+        <div class="row t3" style="font-size:9px;justify-content:flex-end;gap:3px;margin-bottom:7px" id="b2head"></div>
+        <div style="display:flex;flex-direction:column;gap:9px" id="b2rows"></div>
+      </div>
+    </div><div class="spec">
+      <h3>B2 · Habit week</h3>
+      <p>The habit grid exactly as the app draws it — 7 columns, streak chip closing each row.
+         Reuses <code>PeriodHabitStat</code> untouched. Degrades past about four habits, which is
+         an argument for making the widget configurable.</p>
+      <p class="sz">Small · weekly</p>
+    </div></div>
+
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════════════ -->
+<section id="medium">
+  <div class="sechead">
+    <h2>Medium</h2>
+    <p>364&times;170&nbsp;pt — about 336&nbsp;pt of content. Still ribbons rather than blocks: 288
+       five-minute blocks would be 1.1&nbsp;pt each.</p>
+  </div>
+  <div class="stage">
+
+    <div class="item"><div class="plate">
+      <div class="w medium" id="c1">
+        <div class="row between" style="margin-bottom:9px">
+          <span class="hdr">Sep 14-20</span>
+          <span class="t3" style="font-size:10px">Week</span>
+        </div>
+        <div style="display:flex;gap:16px;flex:1;min-height:0">
+          <div style="display:flex;flex-direction:column;gap:6px;flex:1;min-width:0" id="c1rows"></div>
+          <div style="width:112px;flex:none;display:flex;flex-direction:column;gap:9px" id="c1totals"></div>
+        </div>
+      </div>
+    </div><div class="spec">
+      <h3>C1 · Week ribbons + totals</h3>
+      <p>B1 at full width plus the week's top three types from <code>PeriodSummary.typeStats</code> —
+         the Week page's two strongest sections side by side.</p>
+      <p class="sz">Strongest medium candidate</p>
+    </div></div>
+
+    <div class="item"><div class="plate">
+      <div class="w medium" id="c2">
+        <div style="display:flex;gap:14px;flex:1;min-height:0">
+          <div style="width:96px;flex:none;display:flex;flex-direction:column;min-height:0">
+            <div class="hdr" style="margin-bottom:7px">Wed 16</div>
+            <div class="hcol" id="c2col"></div>
+          </div>
+          <div style="flex:1;min-width:0;display:flex;flex-direction:column">
+            <div class="row between" style="margin-bottom:8px">
+              <span class="hdr">Today</span><span class="t2 mono" style="font-size:11px">3h 20m</span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:9px" id="c2list"></div>
+            <div style="flex:1"></div>
+            <div class="rule" style="margin-bottom:8px"></div>
+            <div class="row" style="gap:7px">
+              <span class="tchip" style="background:var(--t-gold);width:18px;height:18px">
+                <svg class="i" width="10" height="10"><use href="#i-pointer"/></svg></span>
+              <span class="sb" style="font-size:12.5px">Focus</span>
+              <span class="t2" style="font-size:11px">until 2:35</span>
+              <span class="mono sb" style="font-size:13px;margin-left:auto">24:31</span>
+            </div>
+            <div class="pbar" style="height:6px;margin-top:6px"><i style="width:52%;background:var(--t-gold)"></i></div>
+          </div>
+        </div>
+      </div>
+    </div><div class="spec">
+      <h3>C2 · Today in detail</h3>
+      <p>The Day page, halved: the hour column on the left, the last few entries on the right as
+         the Day list draws them (icon, name, <code>compactRange</code>), and the active session
+         pinned to the bottom.</p>
+      <p class="sz">Most useful mid-day</p>
+    </div></div>
+
+    <div class="item"><div class="plate">
+      <div class="w medium" id="c3">
+        <div class="row between" style="margin-bottom:10px">
+          <span class="hdr">Today</span>
+          <span class="t2 mono" style="font-size:11px">3h 20m focus</span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:10px" id="c3goals"></div>
+        <div style="flex:1"></div>
+        <div class="rule" style="margin:11px 0 10px"></div>
+        <div class="row" style="gap:9px">
+          <span class="t2" style="font-size:11.5px">Recommended</span>
+          <span class="chip fill" style="background:var(--t-red);display:inline-flex;align-items:center;gap:5px">
+            <svg class="i" width="11" height="11"><use href="#i-zap"/></svg>Move 15m</span>
+          <span class="chip" style="margin-left:auto">New Session</span>
+        </div>
+      </div>
+    </div><div class="spec">
+      <h3>C3 · Goals + next</h3>
+      <p>The four goal bars across the top, the suggestion and a Start button beneath. The
+         &ldquo;act on it&rdquo; widget rather than the &ldquo;read it&rdquo; one — and the one that
+         most wants iOS&nbsp;17 <code>Button(intent:)</code>.</p>
+      <p class="sz">Medium</p>
+    </div></div>
+
+    <div class="item"><div class="plate">
+      <div class="w medium" id="c4">
+        <div class="row between" style="margin-bottom:10px">
+          <span class="hdr">Sep 14-20</span>
+          <span class="t3" style="font-size:10px">minutes per day</span>
+        </div>
+        <div class="row t3" style="font-size:9.5px;gap:3px;padding-left:79px;margin-bottom:6px" id="c4head"></div>
+        <div style="display:flex;flex-direction:column;gap:6px" id="c4rows"></div>
+      </div>
+    </div><div class="spec">
+      <h3>C4 · Week heat table</h3>
+      <p>Types down, days across, each cell the type's colour at an opacity scaled to minutes.
+         Reads as a proper ledger &mdash; and because it encodes with <i>density</i> rather than hue,
+         it's the one design that survives the Lock Screen's monochrome rendering intact.
+         See <a href="#accessory" style="color:var(--accent)">Lock Screen</a>.</p>
+      <p class="sz">Medium</p>
+    </div></div>
+
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════════════ -->
+<section id="large">
+  <div class="sechead">
+    <h2>Large</h2>
+    <p>364&times;382&nbsp;pt. There's finally room for the app's <b>quantised blocks</b> — 96
+       fifteen-minute blocks per day at ~2.5&nbsp;pt each, which is the grid texture the app is
+       actually built from.</p>
+  </div>
+  <div class="stage">
+
+    <div class="item"><div class="plate">
+      <div class="w large" id="d1" style="padding:16px">
+        <div class="row between" style="margin-bottom:10px">
+          <span class="b" style="font-size:15px">Sep 14-20</span>
+          <span class="t3" style="font-size:10.5px">Week</span>
+        </div>
+
+        <div class="hdr" style="margin-bottom:8px">Overall</div>
+        <div style="display:flex;flex-direction:column;gap:6px">
+          <div class="row between"><span class="t2" style="font-size:12px">Sleep</span>
+            <span><span class="sb mono" style="font-size:12px">21hrs</span> <span class="t2" style="font-size:11px">Total</span>
+            &nbsp;&nbsp;<span class="sb mono" style="font-size:12px">7hrs</span> <span class="t2" style="font-size:11px">Avg</span></span></div>
+          <div class="row between"><span class="t2" style="font-size:12px">Habits</span>
+            <span><span class="sb mono" style="font-size:12px">10/12</span> <span class="t2" style="font-size:11px">Total</span>
+            &nbsp;&nbsp;<span class="sb mono" style="font-size:12px">3.3/4</span> <span class="t2" style="font-size:11px">Avg</span></span></div>
+        </div>
+
+        <div class="rule" style="margin:11px 0"></div>
+        <div class="hdr" style="margin-bottom:8px">Sessions</div>
+        <div style="display:flex;flex-direction:column;gap:6px" id="d1types"></div>
+
+        <div class="rule" style="margin:11px 0"></div>
+        <div class="hdr" style="margin-bottom:9px">Sessions by Day</div>
+        <div style="display:flex;flex-direction:column;gap:4px;flex:1;min-height:0" id="d1days"></div>
+      </div>
+    </div><div class="spec">
+      <h3>D1 · The Week card</h3>
+      <p><code>PeriodCard(kind: .week)</code> trimmed to fit — Overall, the session table with its
+         Total / Daily-avg columns, and the seven day rows as real 15-minute blocks. The densest,
+         most distinctive thing this app could put on a home screen, and the layout already exists.</p>
+      <p class="sz">Large · the headline widget</p>
+    </div></div>
+
+    <div class="item"><div class="plate">
+      <div class="w large" id="d2" style="padding:16px">
+        <div class="row between" style="margin-bottom:12px">
+          <span class="b" style="font-size:15px">Wed 16</span>
+          <span class="t2 mono" style="font-size:12px">3h 20m</span>
+        </div>
+        <div style="display:flex;gap:14px;flex:1;min-height:0">
+          <div style="width:104px;flex:none;display:flex;flex-direction:column;min-height:0">
+            <div class="hcol" id="d2col"></div>
+          </div>
+          <div style="flex:1;min-width:0;display:flex;flex-direction:column">
+            <div style="display:flex;flex-direction:column;gap:10px" id="d2list"></div>
+          </div>
+        </div>
+        <div class="rule" style="margin:13px 0 11px"></div>
+        <div style="display:flex;flex-direction:column;gap:8px" id="d2goals"></div>
+        <div class="rule" style="margin:11px 0"></div>
+        <div class="row" style="gap:8px">
+          <span class="tchip" style="background:var(--t-gold);width:22px;height:22px">
+            <svg class="i" width="12" height="12"><use href="#i-pointer"/></svg></span>
+          <span class="b" style="font-size:14px">Focus</span>
+          <span class="mono t2" style="font-size:14px">24:31</span>
+          <span class="t2" style="font-size:11.5px;margin-left:auto">until 2:35</span>
+        </div>
+        <div class="pbar" style="height:8px;margin-top:8px"><i style="width:52%;background:var(--t-gold)"></i></div>
+      </div>
+    </div><div class="spec">
+      <h3>D2 · Today, whole</h3>
+      <p>The Day page: fine-grain hour column left, the day's entries right, goal bars along the
+         bottom, and the active session bar where the app puts it &mdash; at the very bottom, under
+         everything.</p>
+      <p class="sz">Large</p>
+    </div></div>
+
+    <div class="item"><div class="plate">
+      <div class="w large" id="d3" style="padding:16px">
+        <div class="row between" style="margin-bottom:12px">
+          <span class="b" style="font-size:15px">Last 14 days</span>
+          <span class="t3" style="font-size:10.5px">Sep 3-16</span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:6px;flex:1" id="d3days"></div>
+        <div class="rule" style="margin:12px 0 10px"></div>
+        <div class="row between">
+          <span class="t2" style="font-size:12px">Focus &middot; daily avg</span>
+          <span class="sb mono" style="font-size:13px">4h 12m</span>
+        </div>
+      </div>
+    </div><div class="spec">
+      <h3>D3 · Fortnight</h3>
+      <p>Fourteen day rows for pattern-spotting &mdash; when you actually take breaks, which days
+         run long, where the mornings go. On iPad this scales to
+         <code>.systemExtraLarge</code> as a full month, which is the obvious win for that size.</p>
+      <p class="sz">Large &middot; iPad XL</p>
+    </div></div>
+
+  </div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════════════ -->
+<section id="habits">
+  <div class="sechead">
+    <h2>Habits</h2>
+    <p>Everything above is session data. Habits are the app's other half, and they have a visual
+       language of their own: <b>every habit carries its own colour and icon</b>
+       (<code>NamedColor</code> plus the custom icon set), and the app already draws them three
+       different ways &mdash; as columns with runs merging into vertical bars
+       (<code>HabitView</code>), as rows of day cells closed by a streak chip
+       (<code>PeriodCard</code>), and as one unbroken run bar with Current/Longest figures
+       (the year card). All three are worth a widget.</p>
+  </div>
+
+  <div class="note"><b>Habit ticking is the best interactive-widget case in the app.</b>
+    <code>setCompleted(_:habitId:on:)</code> is a single call into one store, with no session log
+    and no sync invariant in the way &mdash; unlike starting a session, which collides head-on with
+    &ldquo;only the device that changes a session records it to the log&rdquo;. If
+    <code>Button(intent:)</code> ships in stages, habits should go first: the whole point of a
+    habit widget is ticking the thing without opening the app.</div>
+
+  <h3 style="color:var(--text2);font-size:12px;letter-spacing:.06em;text-transform:uppercase;margin:44px 0 16px">Small</h3>
+  <div class="stage">
+
+    <div class="item"><div class="plate">
+      <div class="w small" id="h1">
+        <div class="row between" style="margin-bottom:10px">
+          <span class="hdr">Habits</span>
+          <span class="t2 mono" style="font-size:11px">2/5</span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:7px" id="h1rows"></div>
+      </div>
+    </div><div class="spec">
+      <h3>H1 &middot; Today&rsquo;s habits</h3>
+      <p><code>DayView</code>'s habit rows, miniaturised: the icon in the habit's colour, its name,
+         the tick box tinted to match, and the streak chip closing the row &mdash; filled in the
+         habit's colour while the streak is alive, <code>cellEmpty</code> at zero.</p>
+      <p>Each box is a <code>Toggle(isOn:intent:)</code>. This is the widget that earns its place
+         on a home screen.</p>
+      <p class="sz">Small &middot; interactive</p>
+    </div></div>
+
+    <div class="item"><div class="plate">
+      <div class="w small" id="h2">
+        <div class="hdr" style="margin-bottom:10px">Streaks</div>
+        <div class="row" style="gap:5px;flex:1;align-items:stretch" id="h2cols"></div>
+      </div>
+    </div><div class="spec">
+      <h3>H2 &middot; Streak tower</h3>
+      <p><code>HabitStreakRow</code> lifted straight out of the Habit page: one filled block per
+         habit carrying its streak in <code>Theme.onFill</code>, its icon beneath. A lapsed habit
+         goes <code>cellEmpty</code> with the figure in secondary grey, so a broken run reads as an
+         absence rather than a zero.</p>
+      <p class="sz">The app&rsquo;s own component, unchanged</p>
+    </div></div>
+
+    <div class="item"><div class="plate">
+      <div class="w small" id="h3">
+        <div class="hdr" style="margin-bottom:8px">Today</div>
+        <div style="flex:1;display:grid;place-items:center">
+          <div style="position:relative;width:84px;height:84px" id="h3ring"></div>
+        </div>
+        <div class="row" style="gap:7px;justify-content:center;margin-top:8px" id="h3icons"></div>
+      </div>
+    </div><div class="spec">
+      <h3>H3 &middot; Done today</h3>
+      <p><code>completedCount(on:)</code> over <code>enabledHabits.count</code> as a ring, the ring
+         itself segmented per habit and coloured accordingly &mdash; so it says <i>which</i> two,
+         not just two. Icons below at full strength for kept, dimmed for not.</p>
+      <p class="sz">Small &middot; daily</p>
+    </div></div>
+
+    <div class="item"><div class="plate">
+      <div class="w small" id="h4">
+        <div class="row between" style="margin-bottom:6px">
+          <span class="row" style="gap:6px">
+            <span style="color:#3DC24B;display:flex"><svg class="i" width="12" height="12"><use href="#i-smile"/></svg></span>
+            <span class="sb" style="font-size:12px">Brush teeth</span>
+          </span>
+        </div>
+        <div class="row" style="align-items:baseline;gap:5px">
+          <span class="b mono" style="font-size:36px;line-height:1;letter-spacing:-.03em;color:#3DC24B">128</span>
+          <span class="t2" style="font-size:12px">days</span>
+        </div>
+        <div style="flex:1"></div>
+        <div class="runbar" style="height:12px;margin-bottom:9px" id="h4bar"></div>
+        <div class="chip" style="text-align:center;font-size:11.5px;padding:7px;background:var(--cell-empty);box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.14)">Tick today</div>
+      </div>
+    </div><div class="spec">
+      <h3>H4 &middot; One habit</h3>
+      <p>A single habit picked by widget configuration: the streak at full size in its own colour,
+         the last fortnight as a run bar beneath, and one button. Don&rsquo;t break the chain.</p>
+      <p>Needs an <code>AppEntity</code> + <code>EntityQuery</code> over the snapshot, since habits
+         are user-created. That's the same machinery any per-type configuration would need.</p>
+      <p class="sz">Small &middot; configurable</p>
+    </div></div>
+
+  </div>
+
+  <h3 style="color:var(--text2);font-size:12px;letter-spacing:.06em;text-transform:uppercase;margin:52px 0 16px">Medium</h3>
+  <div class="stage">
+
+    <div class="item"><div class="plate">
+      <div class="w medium" id="h5">
+        <div class="row between" style="margin-bottom:9px">
+          <span class="hdr">Habits</span>
+          <span class="t3" style="font-size:10px">last 10 days</span>
+        </div>
+        <div style="display:flex;flex-direction:column;flex:1;min-height:0">
+          <div class="row" style="gap:8px">
+            <span style="width:22px;flex:none"></span>
+            <div class="row" style="gap:4px;align-items:stretch;height:18px;flex:1" id="h5streaks"></div>
+          </div>
+          <div class="row" style="gap:8px;align-items:stretch;margin-top:4px">
+            <div style="width:22px;flex:none;height:78px;display:flex;flex-direction:column;
+                        justify-content:space-between;align-items:flex-end" id="h5dates"></div>
+            <div class="hgrid" style="flex:1" id="h5grid"></div>
+          </div>
+          <div class="row" style="gap:8px;margin-top:5px">
+            <span style="width:22px;flex:none"></span>
+            <div class="row" style="gap:4px;flex:1" id="h5icons"></div>
+          </div>
+        </div>
+      </div>
+    </div><div class="spec">
+      <h3>H5 &middot; The habit grid</h3>
+      <p><code>HabitView</code>'s own layout at widget scale &mdash; habits across, days down,
+         and <b>consecutive kept days drawn as one continuous bar</b> rather than separate cells,
+         which is what makes a streak legible at a glance. Streak figures pinned above their
+         columns, the ten days bracketed down the left.</p>
+      <p><b>Worth seeing before committing to it:</b> over ten days a well-kept habit is one solid
+         block with no internal structure, so this design earns its keep on the <i>gaps</i> &mdash;
+         the Sleep column and the empty Meditate column are what it's actually for. Over the
+         fortnight in <a href="#habits" style="color:var(--accent)">H9</a> there's enough variation
+         for it to read properly.</p>
+      <p class="sz">The most distinctive habit visual the app has</p>
+    </div></div>
+
+    <div class="item"><div class="plate">
+      <div class="w medium" id="h6">
+        <div class="row between" style="margin-bottom:8px">
+          <span class="hdr">Sep 14-20</span>
+          <span class="t2 mono" style="font-size:11px">10/12</span>
+        </div>
+        <div class="row t3" style="font-size:9.5px;gap:0;margin-bottom:7px" id="h6head"></div>
+        <div style="display:flex;flex-direction:column;gap:6px" id="h6rows"></div>
+      </div>
+    </div><div class="spec">
+      <h3>H6 &middot; Week grid + streaks</h3>
+      <p><code>PeriodCard</code>'s habit section at full width: habit icon and name, the seven day
+         cells <b>in that habit&rsquo;s own colour</b>, the streak chip closing the row on the
+         right-hand edge. This is what <a href="#small-weekly" style="color:var(--accent)">B2</a>
+         should have been &mdash; B2 flattened every habit to the accent gold, which threw away
+         half the information the model carries.</p>
+      <p class="sz">Medium &middot; weekly</p>
+    </div></div>
+
+    <div class="item"><div class="plate">
+      <div class="w medium" id="h7">
+        <div style="display:flex;gap:14px;flex:1;min-height:0">
+          <div style="flex:1;min-width:0;display:flex;flex-direction:column">
+            <div class="row between" style="margin-bottom:9px">
+              <span class="hdr">Habits</span><span class="t2 mono" style="font-size:11px">2/5</span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:7px" id="h7habits"></div>
+          </div>
+          <div style="width:1px;background:var(--divider);flex:none"></div>
+          <div style="width:142px;flex:none;display:flex;flex-direction:column">
+            <div class="row between" style="margin-bottom:9px">
+              <span class="hdr">Today</span><span class="t2 mono" style="font-size:11px">3h 20m</span>
+            </div>
+            <div style="display:flex;flex-direction:column;gap:7px" id="h7goals"></div>
+            <div style="flex:1"></div>
+            <div class="ribbon" style="height:13px" id="h7rib"></div>
+            <div class="row" style="gap:6px;margin-top:8px">
+              <span class="tchip" style="background:var(--t-gold);width:15px;height:15px">
+                <svg class="i" width="9" height="9"><use href="#i-pointer"/></svg></span>
+              <span class="sb" style="font-size:11.5px">Focus</span>
+              <span class="mono sb" style="font-size:11.5px;margin-left:auto">24:31</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div><div class="spec">
+      <h3>H7 &middot; Habits + sessions</h3>
+      <p>The whole day on one card: the habits down the left with their tick boxes, the session
+         goals, day ribbon and running session down the right. If only one widget ever ships,
+         this is the one &mdash; it&rsquo;s the only design here that doesn&rsquo;t make you choose
+         which half of the app you care about today.</p>
+      <p class="sz">Strongest combined candidate</p>
+    </div></div>
+
+    <div class="item"><div class="plate">
+      <div class="w medium" id="h8">
+        <div class="row between" style="margin-bottom:10px">
+          <span class="hdr">Still to do</span>
+          <span class="t3" style="font-size:10px">2:11pm</span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:9px" id="h8rows"></div>
+        <div style="flex:1"></div>
+        <div class="rule" style="margin-bottom:8px"></div>
+        <div class="row" style="gap:7px" id="h8done"></div>
+      </div>
+    </div><div class="spec">
+      <h3>H8 &middot; At risk</h3>
+      <p>Habits with a live streak that today hasn&rsquo;t ticked yet, longest run first &mdash;
+         because a 128-day run is a different kind of urgent from a 3-day one. What's already kept
+         collapses to a quiet row of icons at the bottom.</p>
+      <p><b>This design is only honest because of the grace day.</b>
+         <code>streak(for:asOf:)</code> counts from <i>yesterday</i> when today isn't ticked, on
+         the grounds that today isn't over. At 2pm a night-time habit like &ldquo;Brush
+         teeth&rdquo; is necessarily unticked &mdash; a widget that rendered it as a broken
+         128-day streak would be both wrong and the most annoying possible bug in a habit widget.</p>
+      <p class="sz">Medium &middot; the one that changes behaviour</p>
+    </div></div>
+
+  </div>
+
+  <h3 style="color:var(--text2);font-size:12px;letter-spacing:.06em;text-transform:uppercase;margin:52px 0 16px">Large</h3>
+  <div class="stage">
+
+    <div class="item"><div class="plate">
+      <div class="w large" id="h9" style="padding:16px">
+        <div class="row between" style="margin-bottom:12px">
+          <span class="b" style="font-size:15px">Habits</span>
+          <span class="t3" style="font-size:10.5px">Sep 3-16</span>
+        </div>
+        <div style="display:flex;flex-direction:column;flex:1;min-height:0">
+          <div class="row" style="gap:10px;align-items:flex-end;height:26px">
+            <span style="width:26px;flex:none"></span>
+            <div class="row" style="gap:5px;flex:1" id="h9icons"></div>
+          </div>
+          <div class="row" style="gap:10px;align-items:stretch;height:24px;margin-top:6px">
+            <span class="t3" style="width:26px;flex:none;font-size:9.5px;display:flex;align-items:center">Streak</span>
+            <div class="row" style="gap:5px;align-items:stretch;flex:1" id="h9streaks"></div>
+          </div>
+          <div class="row" style="gap:10px;align-items:stretch;margin-top:8px">
+            <div style="width:26px;flex:none;height:250px;display:flex;flex-direction:column;
+                        justify-content:space-between;align-items:flex-end" id="h9dates"></div>
+            <div class="hgrid" style="flex:1;gap:5px" id="h9grid"></div>
+          </div>
+        </div>
+      </div>
+    </div><div class="spec">
+      <h3>H9 &middot; The Habit page</h3>
+      <p><code>HabitView</code> essentially whole: the pinned streak row, a fortnight of day rows,
+         and every run drawn as one unbroken bar in the habit's colour. At this size the merged
+         bars do what they do in the app &mdash; a long run reads as a single column of colour,
+         and a lapse reads as a gap you can count.</p>
+      <p class="sz">Large &middot; the headline habit widget</p>
+    </div></div>
+
+    <div class="item"><div class="plate">
+      <div class="w large" id="h10" style="padding:16px">
+        <div class="row between" style="margin-bottom:12px">
+          <span class="b" style="font-size:15px">2026</span>
+          <span class="t3" style="font-size:10.5px">Jan 1 &ndash; Sep 16</span>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:14px;flex:1" id="h10rows"></div>
+        <div class="rule" style="margin:12px 0 10px"></div>
+        <div class="row between">
+          <span class="t2" style="font-size:12px">Kept</span>
+          <span id="h10total"></span>
+        </div>
+      </div>
+    </div><div class="spec">
+      <h3>H10 &middot; Habit year</h3>
+      <p>The year card's <code>habitBar</code> treatment: each habit with its Current and Longest
+         streak, over one unbroken run bar of the days it was kept. The comment on
+         <code>runBar</code> puts it well &mdash; a year of cells would be a third of a point each,
+         and the bar says the same thing at a glance.</p>
+      <p><code>PeriodHabitStat.longest</code> and <code>.isSuper</code> are already computed and
+         only used by the year page. This widget is the second place they'd earn their keep.</p>
+      <p class="sz">Large &middot; yearly</p>
+    </div></div>
+
+  </div>
+
+  <div class="note"><b>One thing the model doesn't offer.</b> A completion is a
+    <code>Bool</code> per <code>(date, habit)</code> &mdash; there is no count and no target, so
+    nothing here can show &ldquo;6 of 8 glasses&rdquo; or &ldquo;30 of 45 minutes&rdquo;. Every
+    design above is built on kept / not kept, which is what the store actually stores. A quantified
+    habit would be a model change first and a widget second.</div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════════════ -->
+<section id="accessory">
+  <div class="sechead">
+    <h2>Lock Screen &amp; StandBy</h2>
+    <p>Accessory families render in a <b>monochrome vibrant</b> mode — the system strips the colour
+       and keeps the alpha. A grid whose meaning <i>is</i> colour becomes a grey smear, so these
+       need their own encoding.</p>
+  </div>
+  <div class="stage">
+    <div class="item"><div class="lockplate">
+      <div style="display:flex;gap:16px;align-items:center">
+        <div class="acc" style="position:relative;width:74px;height:74px">
+          <svg width="74" height="74" viewBox="0 0 74 74">
+            <circle cx="37" cy="37" r="32" fill="none" stroke="rgba(255,255,255,.28)" stroke-width="7"/>
+            <circle cx="37" cy="37" r="32" fill="none" stroke="#fff" stroke-width="7"
+              stroke-linecap="round" stroke-dasharray="201 201" stroke-dashoffset="96"
+              transform="rotate(-90 37 37)"/>
+          </svg>
+          <div style="position:absolute;inset:0;display:grid;place-items:center;text-align:center;line-height:1.05">
+            <div><div class="b mono" style="font-size:15px">24</div>
+                 <div style="font-size:8.5px;opacity:.75">min</div></div>
+          </div>
+        </div>
+        <div class="acc accr">
+          <div class="row" style="gap:5px">
+            <svg class="i" width="11" height="11"><use href="#i-pointer"/></svg>
+            <span class="sb" style="font-size:12px">Focus</span>
+            <span class="mono sb" style="font-size:12px;margin-left:auto">24:31</span>
+          </div>
+          <div class="mbar"><i style="width:52%"></i></div>
+          <div style="font-size:10px;opacity:.8">until 2:35 &middot; 3h 20m today</div>
+        </div>
+      </div>
+      <div class="acc" style="margin-top:16px;display:flex;align-items:center;gap:6px;font-size:13px;opacity:.95">
+        <svg class="i" width="13" height="13"><use href="#i-pointer"/></svg>
+        <span>Focus &middot; 24:31</span>
+      </div>
+    </div><div class="spec">
+      <h3>Accessory · circular, rectangular, inline</h3>
+      <p>Circular: a countdown ring, or the focus goal as a ring when nothing is running.
+         Rectangular: the active session with its progress bar. Inline: one line above the clock.
+         All three encode with fill and alpha only, so nothing is lost to the vibrant rendering.</p>
+      <p class="sz">iOS Lock Screen</p>
+    </div></div>
+
+    <div class="item"><div class="lockplate">
+      <div class="w medium" id="c4mono" style="background:rgba(255,255,255,.14);backdrop-filter:blur(30px)">
+        <div class="row between" style="margin-bottom:10px">
+          <span class="hdr" style="color:rgba(255,255,255,.75)">Sep 14-20</span>
+        </div>
+        <div class="row" style="font-size:9.5px;gap:3px;padding-left:79px;margin-bottom:6px;color:rgba(255,255,255,.6)" id="c4monohead"></div>
+        <div style="display:flex;flex-direction:column;gap:6px" id="c4monorows"></div>
+      </div>
+    </div><div class="spec">
+      <h3>C4 in monochrome</h3>
+      <p>The same heat table with the colour taken away. It still says everything it said before —
+         which is the argument for density-encoding at least one design. Compare the colour version
+         in <a href="#medium" style="color:var(--accent)">Medium</a>: identical structure, no
+         information lost.</p>
+      <p class="sz">The one design that survives</p>
+    </div></div>
+  </div>
+  <div class="note"><b>StandBy</b> shows medium widgets in a dimmed always-on mode overnight.
+    Keep that variant to the day ribbon plus the countdown — a full week card at arm's length on a
+    nightstand is unreadable, and the dimming crushes the type palette further.</div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════════════ -->
+<section id="live">
+  <div class="sechead">
+    <h2>Live Activity</h2>
+    <p>Lock Screen card and Dynamic Island. Every clock here is rendered from
+       <code>targetEndDate</code> via <code>Text(timerInterval:)</code> and
+       <code>ProgressView(timerInterval:)</code> — so it ticks on its own, and
+       <b>&ldquo;+5m&rdquo; is one update, not one per second</b>.</p>
+  </div>
+
+  <h3 style="color:var(--text2);font-size:12px;letter-spacing:.06em;text-transform:uppercase;margin:0 0 16px">Lock Screen</h3>
+  <div class="stage">
+    <div class="item"><div class="lockplate">
+      <div class="la">
+        <div class="row" style="gap:10px">
+          <span class="tchip" style="background:var(--t-gold);width:30px;height:30px">
+            <svg class="i" width="16" height="16"><use href="#i-pointer"/></svg></span>
+          <span class="b" style="font-size:18px">Focus</span>
+          <span class="mono sb t2" style="font-size:18px">24:31</span>
+          <span class="appmark" style="margin-left:auto">Cadence</span>
+        </div>
+        <div class="pbar" style="height:14px"><i style="width:52%;background:var(--t-gold)"></i></div>
+        <div class="row between">
+          <span class="t2" style="font-size:13px">until 2:35</span>
+          <span class="t3" style="font-size:12px">50m block &middot; sitting 26m</span>
+        </div>
+      </div>
+    </div><div class="spec">
+      <h3>Running</h3>
+      <p><code>ActiveSessionBar</code> compressed: the progress bar in the type's colour, the
+         countdown, and where the session lands. Same numbers, same words.</p>
+    </div></div>
+
+    <div class="item"><div class="lockplate">
+      <div class="la">
+        <div class="row" style="gap:10px">
+          <span class="tchip" style="background:var(--t-gold);width:30px;height:30px">
+            <svg class="i" width="16" height="16"><use href="#i-pointer"/></svg></span>
+          <span class="b" style="font-size:18px">Focus</span>
+          <span class="mono sb" style="font-size:18px;color:var(--warn)">+12:04</span>
+          <span class="appmark" style="margin-left:auto">Cadence</span>
+        </div>
+        <div class="pbar" style="height:14px"><i style="width:100%;background:var(--warn)"></i></div>
+        <div class="row between">
+          <span style="font-size:13px;color:var(--warn)">+12m over</span>
+          <span class="t3" style="font-size:12px">tap to end and log it</span>
+        </div>
+      </div>
+    </div><div class="spec">
+      <h3>Overtime</h3>
+      <p>Track full, everything amber (<code>Theme.statusWarn</code>), the clock counting up —
+         exactly what <code>isInOvertime</code> already drives in the bar.</p>
+      <p>Set <code>dismissalPolicy: .after(target + grace)</code> so an overrun session stays on
+         screen through the overtime, which is when you're most likely to act on it.</p>
+    </div></div>
+
+    <div class="item"><div class="lockplate">
+      <div class="la">
+        <div class="row" style="gap:10px">
+          <span class="tchip" style="background:var(--accent);width:30px;height:30px">
+            <svg class="i" width="16" height="16"><use href="#i-alert"/></svg></span>
+          <div style="min-width:0">
+            <div class="sb" style="font-size:15px">Time to stand up</div>
+            <div class="t2" style="font-size:12px">50 minutes sitting</div>
+          </div>
+          <span class="appmark" style="margin-left:auto">Cadence</span>
+        </div>
+        <div class="pbar" style="height:14px"><i style="width:52%;background:var(--t-gold)"></i></div>
+        <div class="row" style="gap:8px">
+          <span class="chip fill" style="background:var(--accent)">Stand up</span>
+          <span class="chip">Dismiss</span>
+          <span class="mono t2" style="font-size:13px;margin-left:auto">24:31</span>
+        </div>
+      </div>
+    </div><div class="spec">
+      <h3>Posture prompt</h3>
+      <p><b>The best single reason to build this.</b> The sit/stand switch is the one thing in
+         Cadence that genuinely needs to interrupt you, and a Live Activity with an alert
+         configuration is a better vehicle than the banner
+         <code>NotificationService.sendPostureSwitch</code> posts today &mdash; because the buttons
+         are right there.</p>
+    </div></div>
+  </div>
+
+  <h3 style="color:var(--text2);font-size:12px;letter-spacing:.06em;text-transform:uppercase;margin:44px 0 16px">Dynamic Island</h3>
+  <div class="stage">
+    <div class="item"><div class="plate" style="background:linear-gradient(150deg,#2a2e36,#16181c)">
+      <div class="phonetop" style="width:300px">
+        <div class="island compact">
+          <span style="color:var(--t-gold);display:flex"><svg class="i" width="15" height="15"><use href="#i-pointer"/></svg></span>
+          <span style="width:74px"></span>
+          <span class="mono sb" style="font-size:14px">24:31</span>
+        </div>
+      </div>
+    </div><div class="spec">
+      <h3>Compact</h3>
+      <p>Leading: the type icon in its own colour. Trailing: the countdown. That's the whole
+         contract — glanceable, and the only state most people ever see.</p>
+    </div></div>
+
+    <div class="item"><div class="plate" style="background:linear-gradient(150deg,#2a2e36,#16181c)">
+      <div class="phonetop" style="width:300px">
+        <div class="island minimal">
+          <svg width="37" height="37" viewBox="0 0 37 37" style="position:absolute">
+            <circle cx="18.5" cy="18.5" r="15" fill="none" stroke="rgba(255,255,255,.2)" stroke-width="2.5"/>
+            <circle cx="18.5" cy="18.5" r="15" fill="none" stroke="#D0982F" stroke-width="2.5"
+              stroke-linecap="round" stroke-dasharray="94 94" stroke-dashoffset="45"
+              transform="rotate(-90 18.5 18.5)"/>
+          </svg>
+          <span style="color:var(--t-gold);display:flex"><svg class="i" width="13" height="13"><use href="#i-pointer"/></svg></span>
+        </div>
+      </div>
+    </div><div class="spec">
+      <h3>Minimal</h3>
+      <p>When something else owns the island: the type icon inside a progress ring. The ring is the
+         only place the countdown survives at this size, and it's enough.</p>
+    </div></div>
+
+    <div class="item"><div class="plate" style="background:linear-gradient(150deg,#2a2e36,#16181c)">
+      <div class="phonetop" style="width:400px;padding-bottom:26px">
+        <div class="island expanded">
+          <div class="row" style="gap:10px">
+            <span class="tchip" style="background:var(--t-gold);width:30px;height:30px">
+              <svg class="i" width="16" height="16"><use href="#i-pointer"/></svg></span>
+            <div>
+              <div class="b" style="font-size:16px;line-height:1.15">Focus</div>
+              <div class="t2" style="font-size:12px">until 2:35</div>
+            </div>
+            <div style="margin-left:auto;text-align:right">
+              <div class="mono b" style="font-size:22px;line-height:1.05">24:31</div>
+              <div class="t3" style="font-size:11px">remaining</div>
+            </div>
+          </div>
+          <div class="pbar" style="height:10px"><i style="width:52%;background:var(--t-gold)"></i></div>
+          <div class="row" style="gap:7px">
+            <span class="chip">&minus;5m</span>
+            <span class="chip">+5m</span>
+            <span class="chip fill" style="background:var(--accent)">Stand up</span>
+            <span class="chip" style="margin-left:auto">End</span>
+          </div>
+        </div>
+      </div>
+    </div><div class="spec">
+      <h3>Expanded</h3>
+      <p>The controls are <code>sessionControlChips(state:config:)</code> — the same four the bar and
+         the expanded page already share, in the same order, with the same rule that
+         &ldquo;Stand up&rdquo; takes the third slot while the sit/stand clock is running.</p>
+      <p>Each one is an <code>AppIntent</code>. Which means the command-queue problem: an intent
+         fired here runs in the <i>extension's</i> process, and must not write the session log
+         itself &mdash; sync invariant #1 exists to stop exactly that double-entry.</p>
+    </div></div>
+  </div>
+
+  <div class="note"><b>Two honest limits.</b> iOS won't let a background app <i>start</i> a Live
+    Activity, and push-to-start needs an APNs server CloudKit can't stand in for — so a session
+    started on the Mac won't raise one on a locked phone until you next open the app. And updating
+    needs the app alive: set <code>staleDate = targetEndDate</code> and give the stale view
+    something true to say (&ldquo;Session ended · open Cadence to log it&rdquo;) rather than letting
+    a dead countdown sit at 00:00.</div>
+</section>
+
+<!-- ══════════════════════════════════════════════════════════════════════ -->
+<section id="menubar">
+  <div class="sechead">
+    <h2>Mac menu bar</h2>
+    <p><code>MenuBarExtra</code> is <code>.menu</code> style today, so clicking it gets you one line
+       of disabled text. Adding <code>.menuBarExtraStyle(.window)</code> turns it into a real
+       SwiftUI popover — and the app is already built to fill it.</p>
+  </div>
+
+  <div class="stage">
+    <div class="item"><div class="macdesk">
+      <div class="macbar">
+        <span class="mbitem t2" style="font-size:11px">&#9729;&#65039; 18&deg;</span>
+        <span class="mbitem">&#9679;&#9679;&#9679;</span>
+        <span class="mbitem">&#128267; 82%</span>
+        <span class="mbitem active" style="color:#fff">
+          <svg class="i" width="12" height="12" style="stroke:#D0982F"><use href="#i-pointer"/></svg>
+          <span class="mono sb">24:31</span>
+        </span>
+        <span class="mbitem">Wed 16 Sep&nbsp; 2:11 PM</span>
+      </div>
+      <div class="under">
+        <div class="popover">
+          <div class="pad">
+            <div class="row" style="gap:10px;margin-bottom:11px">
+              <span class="tchip" style="background:var(--t-gold);width:30px;height:30px">
+                <svg class="i" width="16" height="16"><use href="#i-pointer"/></svg></span>
+              <span class="b" style="font-size:17px">Focus</span>
+              <span class="mono sb t2" style="font-size:17px">24:31</span>
+            </div>
+            <div class="pbar" style="height:14px"><i style="width:52%;background:var(--t-gold)"></i></div>
+            <div class="row between" style="margin-top:9px">
+              <span class="t2" style="font-size:12.5px">until 2:35pm</span>
+              <span class="t3" style="font-size:11.5px">sitting 26m of 50m</span>
+            </div>
+            <div class="row" style="gap:6px;margin-top:12px;flex-wrap:wrap">
+              <span class="chip">&minus;5m</span>
+              <span class="chip">+5m</span>
+              <span class="chip fill" style="background:var(--accent)">Stand up</span>
+              <span class="chip">End</span>
+            </div>
+          </div>
+          <div class="rule"></div>
+          <div class="pad" style="padding-top:12px;padding-bottom:12px">
+            <div class="hdr" style="margin-bottom:10px">Today</div>
+            <div style="display:flex;flex-direction:column;gap:9px" id="mbgoals"></div>
+          </div>
+          <div class="rule"></div>
+          <div class="pad" style="padding-top:11px;padding-bottom:11px">
+            <div class="row" style="gap:8px">
+              <svg class="i" width="13" height="13" style="stroke:var(--text2)"><use href="#i-calendar"/></svg>
+              <span class="t2" style="font-size:12.5px">Design review</span>
+              <span class="t3 mono" style="font-size:12px;margin-left:auto">3:00pm</span>
+            </div>
+          </div>
+          <div class="rule"></div>
+          <div style="padding:6px 0">
+            <div class="mrow">Open Cadence <span class="sc">&#8984;O</span></div>
+            <div class="mrow">Quit Cadence <span class="sc">&#8984;Q</span></div>
+          </div>
+        </div>
+      </div>
+    </div><div class="spec">
+      <h3>Popover · session running</h3>
+      <p>Almost nothing new has to be written. <code>SessionProgressBar</code> is already a
+         standalone view shared by the bar and the expanded page. And
+         <code>sessionControlChips(state:config:)</code> is deliberately a <b>free function rather
+         than a view</b> — so its chips stay separate subviews and drop straight in here, unchanged.</p>
+      <p>Below the fold: the day's goals, and the next calendar event from
+         <code>calendarService.nextEvent</code>.</p>
+      <p class="sz">The cheapest of the three asks</p>
+    </div></div>
+
+    <div class="item"><div class="macdesk">
+      <div class="macbar">
+        <span class="mbitem t2" style="font-size:11px">&#9729;&#65039; 18&deg;</span>
+        <span class="mbitem">&#9679;&#9679;&#9679;</span>
+        <span class="mbitem">&#128267; 82%</span>
+        <span class="mbitem active" style="color:#fff">
+          <svg class="i" width="12" height="12" style="stroke:#8C8C8C"><use href="#i-clock"/></svg>
+        </span>
+        <span class="mbitem">Wed 16 Sep&nbsp; 2:44 PM</span>
+      </div>
+      <div class="under">
+        <div class="popover">
+          <div class="pad">
+            <div class="b" style="font-size:17px;margin-bottom:11px">No Session Active</div>
+            <div class="row" style="gap:10px;margin-bottom:9px">
+              <span class="t2" style="font-size:12.5px">Recommended</span>
+              <span class="chip fill" style="background:var(--t-red);display:inline-flex;align-items:center;gap:6px">
+                <svg class="i" width="12" height="12"><use href="#i-zap"/></svg>Move</span>
+              <span class="chip" style="margin-left:auto">New Session</span>
+            </div>
+            <div class="t3" style="font-size:11.5px">It&rsquo;s been 47 min since your last break</div>
+          </div>
+          <div class="rule"></div>
+          <div class="pad" style="padding-top:12px;padding-bottom:12px">
+            <div class="hdr" style="margin-bottom:10px">Today</div>
+            <div style="display:flex;flex-direction:column;gap:9px" id="mbgoals2"></div>
+          </div>
+          <div class="rule"></div>
+          <div class="pad" style="padding-top:11px;padding-bottom:11px">
+            <div class="row" style="gap:8px">
+              <svg class="i" width="13" height="13" style="stroke:var(--text2)"><use href="#i-calendar"/></svg>
+              <span class="t2" style="font-size:12.5px">Design review</span>
+              <span class="t3 mono" style="font-size:12px;margin-left:auto">in 16m</span>
+            </div>
+          </div>
+          <div class="rule"></div>
+          <div style="padding:6px 0">
+            <div class="mrow">Open Cadence <span class="sc">&#8984;O</span></div>
+            <div class="mrow">Quit Cadence <span class="sc">&#8984;Q</span></div>
+          </div>
+        </div>
+      </div>
+    </div><div class="spec">
+      <h3>Popover · idle</h3>
+      <p>This is <code>ActiveSessionBar.idleRow</code>'s content verbatim — &ldquo;No Session
+         Active&rdquo;, the suggestion as a chip in its own type colour, and New Session. The natural
+         refactor is to lift the bar's running and idle content into a shared
+         <code>SessionSummary</code> view used by <b>three</b> places: the in-app bar, this popover,
+         and (compiled into the extension) the widgets. Three consumers is where that extraction
+         pays for itself.</p>
+    </div></div>
+  </div>
+
+  <div class="note"><b>Tradeoffs of <code>.window</code>:</b> no automatic &#8984;Q/&#8984;O menu items
+    (keep them as explicit buttons, which the current code already does), and no right-click
+    secondary menu — that would mean hand-rolling <code>NSStatusItem</code>.
+    <br><br>
+    <b>And a real bug, visible in the bar above.</b> <code>updateMenuBarTitle</code> formats with
+    <code>TimeFormatting.mmss</code>, but the app's own <code>sessionClockText</code> rolls over to
+    <code>h:mm:ss</code> past an hour. A two-hour session therefore reads <code>120:00</code> in the
+    menu bar and <code>1:59:47</code> everywhere else — and 120 is a stock entry in
+    <code>Constants.Duration.sessionPresets</code>.</div>
+</section>
+
+<!-- ══ icon sprite — the app's own SVG set from Assets.xcassets ═══════════ -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<defs>
+<symbol id="i-pointer" viewBox="0 0 16 16"><path d="M8.66667 8.66667L12.6667 12.6667M2 2L6.71333 13.3133L8.38667 8.38667L13.3133 6.71333L2 2Z"/></symbol>
+<symbol id="i-video" viewBox="0 0 16 16"><path d="M15.3337 4.66683L10.667 8.00016L15.3337 11.3335V4.66683Z"/><path d="M9.33366 3.3335H2.00033C1.26395 3.3335 0.666992 3.93045 0.666992 4.66683V11.3335C0.666992 12.0699 1.26395 12.6668 2.00033 12.6668H9.33366C10.07 12.6668 10.667 12.0699 10.667 11.3335V4.66683C10.667 3.93045 10.07 3.3335 9.33366 3.3335Z"/></symbol>
+<symbol id="i-coffee" viewBox="0 0 16 16"><path d="M12 5.33366H12.6667C13.374 5.33366 14.0522 5.61461 14.5523 6.11471C15.0524 6.6148 15.3334 7.29308 15.3334 8.00033C15.3334 8.70757 15.0524 9.38585 14.5523 9.88594C14.0522 10.386 13.374 10.667 12.6667 10.667H12M12 5.33366H1.33337V11.3337C1.33337 12.0409 1.61433 12.7192 2.11442 13.2193C2.61452 13.7194 3.2928 14.0003 4.00004 14.0003H9.33337C10.0406 14.0003 10.7189 13.7194 11.219 13.2193C11.7191 12.7192 12 12.0409 12 11.3337V5.33366ZM4.00004 0.666992V2.66699M6.66671 0.666992V2.66699M9.33337 0.666992V2.66699"/></symbol>
+<symbol id="i-pause" viewBox="0 0 16 16"><path d="M6.16699 2.41602C6.58106 2.41619 6.91699 2.75289 6.91699 3.16699V12.834C6.91655 13.2477 6.58078 13.5838 6.16699 13.584H4.5C4.08606 13.584 3.75044 13.2478 3.75 12.834V3.16699C3.75 2.75278 4.08579 2.41602 4.5 2.41602H6.16699ZM11.5 2.41602C11.9142 2.41602 12.25 2.75278 12.25 3.16699V12.834C12.2496 13.2478 11.9139 13.584 11.5 13.584H9.83301C9.41922 13.5838 9.08345 13.2477 9.08301 12.834V3.16699C9.08301 2.75289 9.41894 2.41619 9.83301 2.41602H11.5Z" fill="currentColor" stroke="none"/></symbol>
+<symbol id="i-zap" viewBox="0 0 16 16"><path d="M8.66667 1.3335L2 9.3335H8L7.33333 14.6668L14 6.66683H8L8.66667 1.3335Z"/></symbol>
+<symbol id="i-smile" viewBox="0 0 16 16"><path d="M5.33301 9.3335C5.33301 9.3335 6.33301 10.6668 7.99967 10.6668C9.66634 10.6668 10.6663 9.3335 10.6663 9.3335M5.99967 6.00016H6.00634M9.99967 6.00016H10.0063M14.6663 8.00016C14.6663 11.6821 11.6816 14.6668 7.99967 14.6668C4.31778 14.6668 1.33301 11.6821 1.33301 8.00016C1.33301 4.31826 4.31778 1.3335 7.99967 1.3335C11.6816 1.3335 14.6663 4.31826 14.6663 8.00016Z"/></symbol>
+<symbol id="i-sun" viewBox="0 0 16 16"><path d="M8.00033 0.666504V1.99984M8.00033 13.9998V15.3332M2.81366 2.81317L3.76033 3.75984M12.2403 12.2398L13.187 13.1865M0.666992 7.99984H2.00033M14.0003 7.99984H15.3337M2.81366 13.1865L3.76033 12.2398M12.2403 3.75984L13.187 2.81317M11.3337 7.99984C11.3337 9.84079 9.84127 11.3332 8.00033 11.3332C6.15938 11.3332 4.66699 9.84079 4.66699 7.99984C4.66699 6.15889 6.15938 4.6665 8.00033 4.6665C9.84127 4.6665 11.3337 6.15889 11.3337 7.99984Z"/></symbol>
+<symbol id="i-clock" viewBox="0 0 16 16"><path d="M7.99967 4.00016V8.00016L10.6663 9.3335M14.6663 8.00016C14.6663 11.6821 11.6816 14.6668 7.99967 14.6668C4.31778 14.6668 1.33301 11.6821 1.33301 8.00016C1.33301 4.31826 4.31778 1.3335 7.99967 1.3335C11.6816 1.3335 14.6663 4.31826 14.6663 8.00016Z"/></symbol>
+<symbol id="i-calendar" viewBox="0 0 16 16"><path d="M10.6667 1.3335V4.00016M5.33333 1.3335V4.00016M2 6.66683H14M3.33333 2.66683H12.6667C13.403 2.66683 14 3.26378 14 4.00016V13.3335C14 14.0699 13.403 14.6668 12.6667 14.6668H3.33333C2.59695 14.6668 2 14.0699 2 13.3335V4.00016C2 3.26378 2.59695 2.66683 3.33333 2.66683Z"/></symbol>
+<symbol id="i-moon" viewBox="0 0 16 16"><path d="M14 8.52667C13.8951 9.66147 13.4692 10.7429 12.7721 11.6445C12.075 12.5461 11.1356 13.2305 10.0637 13.6177C8.99188 14.0049 7.83192 14.0787 6.7196 13.8307C5.60728 13.5827 4.5886 13.023 3.78275 12.2172C2.9769 11.4113 2.41723 10.3927 2.16921 9.28033C1.92118 8.16801 1.99508 7.00806 2.38224 5.9362C2.7694 4.86434 3.45382 3.92491 4.35541 3.22784C5.257 2.53076 6.33847 2.10487 7.47327 2C6.80888 2.89884 6.48917 4.0063 6.57229 5.12094C6.65541 6.23559 7.13584 7.28337 7.9262 8.07373C8.71656 8.86409 9.76435 9.34452 10.879 9.42765C11.9936 9.51077 13.1011 9.19106 14 8.52667Z"/></symbol>
+<symbol id="i-heart" viewBox="0 0 16 16"><path d="M13.8933 3.07357C13.5528 2.73291 13.1485 2.46267 12.7036 2.2783C12.2586 2.09392 11.7817 1.99902 11.3 1.99902C10.8183 1.99902 10.3414 2.09392 9.89643 2.2783C9.45146 2.46267 9.04717 2.73291 8.70667 3.07357L8 3.78024L7.29333 3.07357C6.60554 2.38578 5.67269 1.99938 4.7 1.99938C3.72731 1.99938 2.79446 2.38578 2.10666 3.07357C1.41887 3.76137 1.03247 4.69422 1.03247 5.66691C1.03247 6.6396 1.41887 7.57245 2.10666 8.26024L8 14.1536L13.8933 8.26024C14.234 7.91974 14.5042 7.51545 14.6886 7.07048C14.873 6.6255 14.9679 6.14857 14.9679 5.66691C14.9679 5.18525 14.873 4.70831 14.6886 4.26334C14.5042 3.81836 14.234 3.41408 13.8933 3.07357Z"/></symbol>
+<symbol id="i-droplet" viewBox="0 0 16 16"><path d="M7.99999 1.79346L11.7733 5.56679C12.5195 6.31253 13.0278 7.26283 13.2339 8.29749C13.44 9.33215 13.3346 10.4047 12.931 11.3794C12.5274 12.3542 11.8439 13.1873 10.9667 13.7735C10.0896 14.3597 9.0583 14.6726 8.00332 14.6726C6.94834 14.6726 5.91705 14.3597 5.03991 13.7735C4.16278 13.1873 3.47919 12.3542 3.07563 11.3794C2.67206 10.4047 2.56665 9.33215 2.77272 8.29749C2.97879 7.26283 3.48709 6.31253 4.23332 5.56679L7.99999 1.79346Z"/></symbol>
+<symbol id="i-alert" viewBox="0 0 16 16"><path d="M8.00001 5.99989V8.66656M8.00001 11.3332H8.00668M6.86001 2.57323L1.21335 11.9999C1.09693 12.2015 1.03533 12.4301 1.03467 12.6629C1.03402 12.8957 1.09434 13.1246 1.20963 13.3269C1.32492 13.5292 1.49116 13.6977 1.69182 13.8158C1.89247 13.9339 2.12055 13.9973 2.35335 13.9999H13.6467C13.8795 13.9973 14.1076 13.9339 14.3082 13.8158C14.5089 13.6977 14.6751 13.5292 14.7904 13.3269C14.9057 13.1246 14.966 12.8957 14.9654 12.6629C14.9647 12.4301 14.9031 12.2015 14.7867 11.9999L9.14001 2.57323C9.02117 2.3773 8.85383 2.21531 8.65414 2.10288C8.45446 1.99046 8.22917 1.9314 8.00001 1.9314C7.77086 1.9314 7.54557 1.99046 7.34588 2.10288C7.1462 2.21531 6.97886 2.3773 6.86001 2.57323Z"/></symbol>
+</defs>
+</svg>
+
+</div><!-- /wrap -->
+
+<script>
+/* ═══════════════════════════════════════════════════════════════════════════
+   One dataset, drawn every way. Minutes-from-midnight throughout, which is
+   how TimeFormatting already thinks about a clock.
+   ══════════════════════════════════════════════════════════════════════════ */
+const TYPES = {
+  focus:   {name:'Focus',   icon:'pointer', color:'#D0982F', mode:'focus', goal:300},
+  meeting: {name:'Meeting', icon:'video',   color:'#E8D620', mode:'focus', goal:0},
+  break:   {name:'Break',   icon:'coffee',  color:'#8E22AA', mode:'break', goal:15},
+  move:    {name:'Move',    icon:'zap',     color:'#DB4747', mode:'break', goal:30},
+  needs:   {name:'Needs',   icon:'smile',   color:'#3DC24B', mode:'break', goal:15},
+  media:   {name:'Media',   icon:'sun',     color:'#3D5BC4', mode:'break', goal:0},
+};
+const NOW = 14*60 + 11;          // 2:11pm
+const ACTIVE = {start:825, end:875, type:'focus'};   // 1:45pm → 2:35pm
+
+const MON = [[425,455,'needs'],[480,530,'focus'],[530,540,'break'],[540,600,'meeting'],
+  [605,655,'focus'],[655,670,'move'],[670,720,'focus'],[730,765,'needs'],[770,820,'focus'],
+  [820,835,'break'],[840,890,'focus'],[890,905,'move'],[905,955,'focus'],[960,1020,'meeting'],
+  [1020,1070,'focus'],[1170,1230,'media']];
+const TUE = [[435,465,'needs'],[510,560,'focus'],[560,575,'break'],[575,625,'focus'],
+  [630,690,'meeting'],[690,705,'move'],[705,755,'focus'],[760,795,'needs'],[800,850,'focus'],
+  [855,915,'meeting'],[920,970,'focus'],[970,985,'break'],[985,1035,'focus'],[1200,1275,'media']];
+const WED = [[430,460,'needs'],[480,530,'focus'],[530,540,'break'],[540,570,'meeting'],
+  [575,625,'focus'],[625,640,'move'],[640,690,'focus'],[690,720,'meeting'],[725,755,'needs'],
+  [760,810,'focus'],[810,825,'break']];
+const WEEKEND = [[520,560,'needs'],[600,660,'move'],[700,740,'needs'],[780,840,'media'],
+  [900,950,'focus'],[1140,1260,'media']];
+
+const WEEK = [
+  {L:'M', n:14, spans:MON, sleep:[410,1385]},
+  {L:'T', n:15, spans:TUE, sleep:[420,1410]},
+  {L:'W', n:16, spans:WED, sleep:[405,1440], isToday:true, active:[ACTIVE.start,NOW,ACTIVE.type]},
+  {L:'T', n:17, spans:[], isFuture:true},
+  {L:'F', n:18, spans:[], isFuture:true},
+  {L:'S', n:19, spans:[], isFuture:true},
+  {L:'S', n:20, spans:[], isFuture:true},
+];
+
+/* A deterministic wobble, so the fortnight isn't eleven identical days. */
+let _s = 20260916;
+const rnd = () => (_s = (_s*1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+function jitter(spans, dropRate){
+  const out = [];
+  for (const [a,b,t] of spans){
+    if (rnd() < dropRate) continue;
+    const shift = Math.round((rnd()-0.5)*40);
+    const stretch = Math.round((rnd()-0.5)*16);
+    out.push([a+shift, Math.max(a+shift+5, b+shift+stretch), t]);
+  }
+  return out.sort((x,y)=>x[0]-y[0]);
+}
+/* Sep 3 (Thu) → Sep 16 (Wed). */
+const FORTNIGHT = (() => {
+  const weekdayLetter = ['T','F','S','S','M','T','W','T','F','S','S','M','T','W'];
+  const days = [];
+  for (let i=0;i<14;i++){
+    const n = 3+i, L = weekdayLetter[i], isWeekend = (L==='S');
+    if (n===14) { days.push(WEEK[0]); continue; }
+    if (n===15) { days.push(WEEK[1]); continue; }
+    if (n===16) { days.push(WEEK[2]); continue; }
+    const base = isWeekend ? WEEKEND : (i%2 ? TUE : MON);
+    days.push({L, n, spans: jitter(base, isWeekend?0.15:0.22),
+               sleep:[390+Math.round(rnd()*60), 1350+Math.round(rnd()*80)]});
+  }
+  return days;
+})();
+
+/* ── queries over a day ──────────────────────────────────────────────────── */
+function typeAt(day, minute){
+  for (const s of day.spans) if (minute>=s[0] && minute<s[1]) return s[2];
+  if (day.active && minute>=day.active[0] && minute<day.active[1]) return day.active[2];
+  return null;
+}
+function asleepAt(day, minute){
+  if (!day.sleep) return false;
+  return minute < day.sleep[0] || minute >= day.sleep[1];
+}
+/* What one cell looks like: {c} a colour, {f} the day hasn't got here yet,
+   {o} an opacity for the running session's planned-but-unlived remainder. */
+function cellAt(day, minute){
+  const t = typeAt(day, minute);
+  if (t) return {c: TYPES[t].color};
+  if (day.isToday && minute>=NOW && minute<ACTIVE.end) return {c:TYPES[ACTIVE.type].color, o:.32};
+  if (asleepAt(day, minute)) return {c:'var(--night-dim)'};
+  if (day.isFuture || (day.isToday && minute>=NOW)) return {f:true};
+  return {};
+}
+function minutesByType(day){
+  const out = {};
+  for (const [a,b,t] of day.spans) out[t] = (out[t]||0) + (b-a);
+  return out;
+}
+const hm = m => { const h=Math.floor(m/60)%12||12, mm=m%60; return h+':'+String(mm).padStart(2,'0'); };
+const dur = m => m>=60 ? (m%60 ? Math.floor(m/60)+'h '+(m%60)+'m' : Math.floor(m/60)+'h') : m+'m';
+
+/* ── renderers ───────────────────────────────────────────────────────────── */
+function ribbon(day, {height=10, nowline=true}={}){
+  const el = document.createElement('div');
+  el.className = 'ribbon'; el.style.height = height+'px';
+  if (day.isFuture) el.style.background = 'var(--cell-future)';
+  const pct = m => (m/1440*100)+'%';
+  if (day.sleep){
+    for (const [a,b] of [[0,day.sleep[0]],[day.sleep[1],1440]]){
+      if (b<=a) continue;
+      const s=document.createElement('div'); s.className='seg';
+      s.style.cssText=`left:${pct(a)};width:${pct(b-a)};background:var(--night-dim)`;
+      el.appendChild(s);
+    }
+  }
+  if (day.isToday){
+    const f=document.createElement('div'); f.className='future';
+    f.style.left = pct(NOW); el.appendChild(f);
+    const p=document.createElement('div'); p.className='planned';
+    p.style.cssText=`left:${pct(NOW)};width:${pct(ACTIVE.end-NOW)};background:${TYPES[ACTIVE.type].color}`;
+    el.appendChild(p);
+  }
+  const all = day.spans.concat(day.active ? [day.active] : []);
+  for (const [a,b,t] of all){
+    const s=document.createElement('div'); s.className='seg';
+    s.style.cssText=`left:${pct(a)};width:${pct(b-a)};background:${TYPES[t].color}`;
+    el.appendChild(s);
+  }
+  if (day.isToday && nowline){
+    const n=document.createElement('div'); n.className='nowline'; n.style.left=pct(NOW);
+    el.appendChild(n);
+  }
+  return el;
+}
+
+/* The app's real grid: 96 fifteen-minute blocks, majority type per block. */
+function blockRow(day, count=96){
+  const el = document.createElement('div');
+  el.className='blocks';
+  const width = 1440/count;
+  for (let i=0;i<count;i++){
+    const c = cellAt(day, i*width + width/2);
+    const b = document.createElement('i');
+    if (c.c){ b.style.background=c.c; if (c.o) b.style.opacity=c.o; }
+    else if (c.f) b.className='f';
+    el.appendChild(b);
+  }
+  return el;
+}
+
+/* The Day page's vertical hour column. */
+function hourColumn(day, cellsPerHour=12){
+  const col = document.createElement('div'); col.className='hcol';
+  for (let h=0; h<24; h++){
+    const row = document.createElement('div'); row.className='hrow';
+    if (h === Math.floor(NOW/60) && day.isToday) row.classList.add('now');
+    const lab = document.createElement('div'); lab.className='hlab';
+    lab.textContent = (h%6===0) ? (h===0?'12a':h===12?'12p':(h%12)+(h<12?'a':'p')) : '';
+    const cells = document.createElement('div'); cells.className='hcells';
+    for (let k=0;k<cellsPerHour;k++){
+      const m = h*60 + (k+0.5)*(60/cellsPerHour);
+      const c = cellAt(day, m);
+      const i = document.createElement('i');
+      if (c.c){ i.style.background=c.c; if (c.o) i.style.opacity=c.o; }
+      else if (c.f) i.className='f';
+      cells.appendChild(i);
+    }
+    row.append(lab, cells); col.appendChild(row);
+  }
+  return col;
+}
+
+function goalBar(typeId, minutes, {compact=false}={}){
+  const t = TYPES[typeId], pct = Math.min(100, minutes/t.goal*100), met = minutes>=t.goal;
+  const el = document.createElement('div');
+  el.className = 'goal' + (met?' met':'');
+  el.innerHTML = `<span class="gname">${t.name}</span>
+    <span class="gtrack"${compact?' style="height:7px"':''}><i style="width:${pct}%;background:${t.color}"></i></span>
+    <span class="gval">${met ? dur(minutes) : minutes+'/'+t.goal+'m'}</span>`;
+  return el;
+}
+
+function icon(name, size){ return `<svg class="i" width="${size}" height="${size}"><use href="#i-${name}"/></svg>`; }
+
+/* ── fill everything ─────────────────────────────────────────────────────── */
+const today = WEEK[2];
+const todayMins = minutesByType(today);
+const GOALED = ['focus','break','move','needs'];
+
+/* palette */
+document.getElementById('palette').innerHTML = [
+  ['background','#141414'],['surface','#1A1A1A'],['chip','#2E2E2E'],['cellEmpty','#262626'],
+  ['accent','#D9A03C'],['statusGood','#3DC24B'],['statusWarn','#D0982F'],['nightDim','#3A4A80'],
+  ['typeGold · Focus','#D0982F'],['typeYellow · Meeting','#E8D620'],['typePurple · Break','#8E22AA'],
+  ['typeRed · Move','#DB4747'],['typeGreen · Needs','#3DC24B'],['typeBlue · Media','#3D5BC4'],
+].map(([n,c])=>`<div class="sw"><i style="background:${c};box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)"></i><b>${n}</b><span>${c}</span></div>`).join('');
+
+/* A1 / C2 / D2 hour columns */
+document.getElementById('a1col').replaceWith(Object.assign(hourColumn(today, 8), {id:'a1col'}));
+document.getElementById('c2col').replaceWith(Object.assign(hourColumn(today, 10), {id:'c2col'}));
+document.getElementById('d2col').replaceWith(Object.assign(hourColumn(today, 12), {id:'d2col'}));
+
+/* A4 ribbon */
+document.getElementById('a4rib').replaceWith(Object.assign(ribbon(today,{height:22}), {id:'a4rib'}));
+
+/* A2 / C3 / D2 / menu bar goal bars */
+for (const [id, opts] of [['a2goals',{compact:true}], ['c3goals',{}], ['d2goals',{}],
+                          ['mbgoals',{}], ['mbgoals2',{}]]){
+  const host = document.getElementById(id);
+  GOALED.forEach(t => host.appendChild(goalBar(t, todayMins[t]||0, opts)));
+}
+
+/* B1 — seven ribbons */
+{
+  const host = document.getElementById('b1rows');
+  WEEK.forEach(d => {
+    const r = document.createElement('div'); r.className='row'; r.style.cssText='gap:7px;line-height:1';
+    r.innerHTML = `<span class="t3" style="font-size:9px;width:7px;flex:none${d.isToday?';color:#fff;font-weight:700':''}">${d.L}</span>`;
+    const rb = ribbon(d,{height:11}); rb.style.flex='1'; r.appendChild(rb);
+    host.appendChild(r);
+  });
+  const total = WEEK.reduce((sum,d)=>sum+Object.values(minutesByType(d)).reduce((a,b)=>a+b,0),0);
+  document.getElementById('b1total').textContent = dur(Math.round(total/60)*60);
+}
+
+/* B2 — habit week */
+{
+  const HABITS = [
+    {name:'Read',    days:[1,1,1,0,0,0,0]},
+    {name:'Walk',    days:[1,0,1,0,0,0,0]},
+    {name:'Stretch', days:[1,1,0,0,0,0,0]},
+    {name:'Water',   days:[1,1,1,0,0,0,0]},
+  ];
+  document.getElementById('b2head').innerHTML =
+    WEEK.map(d=>`<span style="width:8px;text-align:center">${d.L}</span>`).join('');
+  const host = document.getElementById('b2rows');
+  HABITS.forEach(h => {
+    const el = document.createElement('div'); el.className='hab';
+    el.innerHTML = `<span class="hname">${h.name}</span>
+      <span class="hcells2">${h.days.map((v,i)=>
+        `<i style="background:${v?'var(--accent)':(WEEK[i].isFuture?'var(--cell-future)':'var(--cell-empty)')}"></i>`).join('')}</span>`;
+    host.appendChild(el);
+  });
+}
+
+/* C1 — week ribbons + type totals */
+{
+  const host = document.getElementById('c1rows');
+  WEEK.forEach(d => {
+    const r = document.createElement('div'); r.className='row'; r.style.cssText='gap:8px;flex:1;line-height:1';
+    r.innerHTML = `<span style="font-size:9.5px;width:20px;flex:none;color:${d.isToday?'#fff':'var(--text3)'};${d.isToday?'font-weight:700':''}">${d.L}${d.n}</span>`;
+    const rb = ribbon(d,{height:13}); rb.style.flex='1'; r.appendChild(rb);
+    host.appendChild(r);
+  });
+  const totals = {};
+  WEEK.forEach(d => { const m = minutesByType(d);
+    for (const k in m) totals[k] = (totals[k]||0) + m[k]; });
+  const ranked = Object.entries(totals).sort((a,b)=>b[1]-a[1]).slice(0,3);
+  const tHost = document.getElementById('c1totals');
+  tHost.innerHTML = '<div class="hdr" style="margin-bottom:-2px">Totals</div>';
+  ranked.forEach(([t,m]) => {
+    const el = document.createElement('div');
+    el.innerHTML = `<div class="row" style="gap:6px;margin-bottom:4px">
+        <span style="color:${TYPES[t].color};display:flex">${icon(TYPES[t].icon,11)}</span>
+        <span class="t2" style="font-size:11px">${TYPES[t].name}</span>
+        <span class="sb mono" style="font-size:11.5px;margin-left:auto">${dur(m)}</span></div>
+      <div class="pbar" style="height:5px"><i style="width:${m/ranked[0][1]*100}%;background:${TYPES[t].color}"></i></div>`;
+    tHost.appendChild(el);
+  });
+}
+
+/* C2 / D2 — the day's last entries, as the Day list draws them */
+function entryList(host, count, size){
+  const rows = today.spans.slice(-count);
+  rows.forEach(([a,b,t]) => {
+    const el = document.createElement('div'); el.className='row'; el.style.gap='8px';
+    el.innerHTML = `<span style="color:${TYPES[t].color};display:flex;flex:none">${icon(TYPES[t].icon, size+1)}</span>
+      <span class="sb" style="font-size:${size}px">${TYPES[t].name}</span>
+      <span class="t3 mono" style="font-size:${size-1.5}px;margin-left:auto">${hm(a)}-${hm(b)}</span>`;
+    host.appendChild(el);
+  });
+}
+entryList(document.getElementById('c2list'), 3, 12);
+entryList(document.getElementById('d2list'), 6, 12.5);
+
+/* C4 — week heat table, in colour and in monochrome */
+function heat(headId, rowsId, mono){
+  document.getElementById(headId).innerHTML =
+    WEEK.map(d=>`<span style="flex:1;text-align:center">${d.L}</span>`).join('');
+  const host = document.getElementById(rowsId);
+  const perDay = WEEK.map(minutesByType);
+  const order = ['focus','meeting','needs','break','move'];
+  const max = Math.max(...order.flatMap(t => perDay.map(d => d[t]||0)));
+  order.forEach(t => {
+    const total = perDay.reduce((s,d)=>s+(d[t]||0),0);
+    const el = document.createElement('div'); el.className='row'; el.style.gap='3px';
+    const nameColor = mono ? 'rgba(255,255,255,.92)' : 'var(--text2)';
+    const figColor  = mono ? 'rgba(255,255,255,.7)'  : 'var(--text3)';
+    el.innerHTML = `<span style="font-size:11px;width:52px;flex:none;color:${nameColor}">${TYPES[t].name}</span>
+      <span class="mono" style="font-size:10px;width:21px;text-align:right;flex:none;color:${figColor}">${Math.round(total/60)}h</span>`;
+    const cells = document.createElement('div');
+    cells.style.cssText='display:flex;gap:3px;flex:1;margin-left:3px';
+    perDay.forEach((d,i) => {
+      const m = d[t]||0, a = m ? 0.22 + 0.78*Math.sqrt(m/max) : 0;
+      const c = document.createElement('i');
+      c.style.cssText = `flex:1;height:15px;border-radius:2px;display:block;background:${
+        m ? (mono ? `rgba(255,255,255,${a})` : TYPES[t].color)
+          : (WEEK[i].isFuture ? (mono?'rgba(255,255,255,.06)':'var(--cell-future)') : (mono?'rgba(255,255,255,.1)':'var(--cell-empty)'))}`;
+      if (m && !mono) c.style.opacity = a;
+      cells.appendChild(c);
+    });
+    el.appendChild(cells); host.appendChild(el);
+  });
+}
+heat('c4head','c4rows', false);
+heat('c4monohead','c4monorows', true);
+
+/* D1 — the Week card */
+{
+  const totals = {};
+  WEEK.forEach(d => { const m = minutesByType(d); for (const k in m) totals[k]=(totals[k]||0)+m[k]; });
+  const elapsed = WEEK.filter(d=>!d.isFuture).length;
+  const ranked = Object.entries(totals).sort((a,b)=>b[1]-a[1]);
+  const host = document.getElementById('d1types');
+  ranked.slice(0,4).forEach(([t,m]) => {
+    const el = document.createElement('div'); el.className='row'; el.style.cssText='gap:8px;line-height:1';
+    el.innerHTML = `<span style="color:${TYPES[t].color};display:flex;flex:none">${icon(TYPES[t].icon,12)}</span>
+      <span class="t2" style="font-size:12px;width:56px;flex:none">${TYPES[t].name}</span>
+      <span class="pbar" style="height:9px;flex:1"><i style="width:${m/ranked[0][1]*100}%;background:${TYPES[t].color}"></i></span>
+      <span class="sb mono" style="font-size:11.5px;width:54px;text-align:right;flex:none">${dur(m)}</span>
+      <span class="t3 mono" style="font-size:11px;width:42px;text-align:right;flex:none">${dur(Math.round(m/elapsed))}</span>`;
+    host.appendChild(el);
+  });
+  const dHost = document.getElementById('d1days');
+  WEEK.forEach(d => {
+    const r = document.createElement('div'); r.className='row';
+    r.style.cssText='gap:8px;line-height:1;flex:1;align-items:stretch';
+    r.innerHTML = `<span style="font-size:9.5px;width:9px;display:flex;align-items:center;flex:none;color:${d.isToday?'#fff':'var(--text3)'};${d.isToday?'font-weight:700':''}">${d.L}</span>`;
+    const b = blockRow(d, 96); b.style.flex='1'; r.appendChild(b);
+    dHost.appendChild(r);
+  });
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Habits. A completion is a Bool per (date, habit) — no count, no target —
+   so everything below is built on kept / not kept, which is what HabitStore
+   actually stores. Index 13 is today; index 11 is Monday the 14th.
+   ══════════════════════════════════════════════════════════════════════════ */
+const HABITS = [
+  {id:'brush', name:'Brush teeth',    icon:'smile',   color:'#3DC24B', streak:128, longest:128,
+   days:[1,1,1,1,1,1,1,1,1,1,1,1,1,0]},
+  {id:'water', name:'Water',          icon:'droplet', color:'#3AA6D9', streak:41,  longest:41,
+   days:[1,1,1,1,1,1,1,1,1,1,1,1,1,1]},
+  {id:'move',  name:'Movement',       icon:'zap',     color:'#DB4747', streak:12,  longest:23,
+   days:[0,1,1,1,1,1,1,1,1,1,1,1,1,0]},
+  {id:'sleep', name:'Sleep 8 hours',  icon:'moon',    color:'#5F55D4', streak:3,   longest:9,
+   days:[1,0,1,1,0,1,0,0,1,1,0,1,1,1]},
+  {id:'med',   name:'Meditate',       icon:'heart',   color:'#D4479C', streak:0,   longest:14,
+   days:[1,1,1,0,0,1,0,0,0,0,0,0,0,0]},
+];
+const TODAY_IX = 13;
+const keptToday = h => h.days[TODAY_IX] === 1;
+const doneCount = HABITS.filter(keptToday).length;
+/* Monday-to-Sunday, with the days the week hasn't reached left as null. */
+const habitWeek = h => [h.days[11], h.days[12], h.days[13], null, null, null, null];
+
+/* PeriodCard.runs — the runs of days a habit was kept, as (start, length). */
+function runsIn(days){
+  const out = []; let i = 0;
+  while (i < days.length){
+    if (!days[i]) { i++; continue; }
+    let j = i; while (j < days.length && days[j]) j++;
+    out.push({start:i, length:j-i}); i = j;
+  }
+  return out;
+}
+
+/* One habit's column: days down, and consecutive kept days drawn as ONE bar
+   rather than separate cells — which is what makes a streak legible. */
+function habitColumn(h, days, {height, gap=3}){
+  const n = days.length, rowH = (height - (n-1)*gap)/n;
+  const el = document.createElement('div');
+  el.className = 'hcolumn'; el.style.height = height+'px';
+  days.forEach((v,i) => {
+    const c = document.createElement('div');
+    c.style.cssText = `top:${i*(rowH+gap)}px;height:${rowH}px;background:${
+      v === null ? 'var(--cell-future)' : 'var(--cell-empty)'}`;
+    el.appendChild(c);
+  });
+  runsIn(days.map(v => v === 1)).forEach(r => {
+    const b = document.createElement('div');
+    b.style.cssText = `top:${r.start*(rowH+gap)}px;` +
+      `height:${r.length*rowH + (r.length-1)*gap}px;background:${h.color}`;
+    el.appendChild(b);
+  });
+  return el;
+}
+
+/* The same idea laid on its side: the year card's run bar. */
+function runBar(h, days, height){
+  const el = document.createElement('div');
+  el.className = 'runbar'; el.style.height = height+'px';
+  const w = 100/days.length;
+  runsIn(days.map(v => v === 1)).forEach(r => {
+    const b = document.createElement('i');
+    b.style.cssText = `left:${r.start*w}%;width:${r.length*w}%;background:${h.color}`;
+    el.appendChild(b);
+  });
+  return el;
+}
+
+/* Every streak chip takes the widest figure's width, so a three-digit run
+   grows the whole column rather than one row of it and the tick boxes stay
+   in line — DayLayout.streakWidth does exactly this in the app. */
+const STREAK_W = Math.max(19, String(Math.max(...HABITS.map(h=>h.streak))).length * 6.5 + 10);
+
+/* DayView's habitRow: icon in the habit's colour, the tick box tinted to
+   match, and the streak chip — filled while alive, cellEmpty at zero. */
+function habitRow(h, {nameSize=11.5, tick=15}={}){
+  const el = document.createElement('div'); el.className = 'hrow2';
+  const on = keptToday(h);
+  el.innerHTML =
+    `<span style="color:${h.color};display:flex;flex:none">${icon(h.icon,12)}</span>` +
+    `<span class="hn" style="font-size:${nameSize}px">${h.name}</span>` +
+    `<span class="tick ${on?'':'off'}" style="width:${tick}px;height:${tick}px;${
+      on?`background:${h.color}`:''}">${on
+        ? `<svg width="${tick-5}" height="${tick-5}" viewBox="0 0 10 10" style="display:block">
+             <path d="M1.5 5.2 L4 7.6 L8.5 2.6" fill="none" stroke="rgba(0,0,0,.85)"
+                   stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+        : ''}</span>` +
+    `<span class="sk ${h.streak>0?'on':'off'}" style="width:${STREAK_W}px${
+       h.streak>0 ? `;background:${h.color}` : ''}">${h.streak}</span>`;
+  return el;
+}
+
+/* H1 — today's habits */
+HABITS.forEach(h => document.getElementById('h1rows').appendChild(habitRow(h)));
+
+/* H2 — HabitStreakRow: a filled block per habit carrying its streak */
+{
+  const host = document.getElementById('h2cols');
+  HABITS.forEach(h => {
+    const col = document.createElement('div');
+    col.style.cssText = 'flex:1;display:flex;flex-direction:column;gap:6px;min-width:0';
+    col.innerHTML =
+      `<div class="skcell" style="flex:1;background:${h.streak>0?h.color:'var(--cell-empty)'};
+         color:${h.streak>0?'var(--on-fill)':'var(--text2)'};font-size:13px">${h.streak}</div>
+       <div style="color:${h.streak>0?h.color:'var(--text3)'};display:flex;justify-content:center">
+         ${icon(h.icon,12)}</div>`;
+    host.appendChild(col);
+  });
+}
+
+/* H3 — done today, as a ring segmented per habit */
+{
+  const R = 34, C = 2*Math.PI*R, seg = C/HABITS.length, gap = 5;
+  let svg = `<svg width="84" height="84" viewBox="0 0 84 84" style="transform:rotate(-90deg)">`;
+  HABITS.forEach((h,i) => {
+    svg += `<circle cx="42" cy="42" r="${R}" fill="none" stroke="${
+      keptToday(h) ? h.color : '#262626'}" stroke-width="8"
+      stroke-dasharray="${seg-gap} ${C-seg+gap}" stroke-dashoffset="${-i*seg}"/>`;
+  });
+  svg += `</svg>`;
+  document.getElementById('h3ring').innerHTML = svg +
+    `<div style="position:absolute;inset:0;display:grid;place-items:center;line-height:1.05;text-align:center">
+       <div><div class="b mono" style="font-size:24px">${doneCount}<span class="t3">/${HABITS.length}</span></div>
+            <div class="t3" style="font-size:9px;margin-top:2px">kept</div></div></div>`;
+  document.getElementById('h3icons').innerHTML = HABITS.map(h =>
+    `<span style="color:${h.color};opacity:${keptToday(h)?1:.28};display:flex">${icon(h.icon,13)}</span>`
+  ).join('');
+}
+
+/* H4 — one habit, chosen by configuration */
+{
+  const h = HABITS[0];
+  document.getElementById('h4bar').replaceWith(
+    Object.assign(runBar(h, h.days, 12), {id:'h4bar'}));
+}
+
+/* H5 / H9 — HabitView's column grid at two sizes */
+function columnGrid({gridId, streakId, datesId, iconsId, dayCount, height, gap, skSize, dateSize}){
+  const slice = h => h.days.slice(14-dayCount);
+  const grid = document.getElementById(gridId);
+  HABITS.forEach(h => grid.appendChild(habitColumn(h, slice(h), {height, gap})));
+  if (streakId) document.getElementById(streakId).innerHTML = HABITS.map(h =>
+    `<div class="skcell" style="flex:1;background:${h.streak>0?h.color:'var(--cell-empty)'};
+       color:${h.streak>0?'var(--on-fill)':'var(--text2)'};font-size:${skSize}px">${h.streak}</div>`
+  ).join('');
+  if (iconsId) document.getElementById(iconsId).innerHTML = HABITS.map(h =>
+    `<div style="flex:1;color:${h.color};display:flex;justify-content:center">${icon(h.icon,13)}</div>`
+  ).join('');
+  if (datesId){
+    /* Every row where the labels fit; otherwise just the two ends, since
+       "the last N days ending today" only needs bracketing. */
+    const first = 16 - (dayCount-1);
+    const rows = height / dayCount >= 13
+      ? Array.from({length:dayCount}, (_,i) => first + i)
+      : [first, 16];
+    document.getElementById(datesId).innerHTML = rows.map(n =>
+      `<span style="font-size:${dateSize}px;line-height:1;color:${
+        n===16?'#fff':'var(--text3)'};${n===16?'font-weight:700':''}">${
+        n===16 && rows.length===2 ? 'now' : n}</span>`).join('');
+  }
+}
+columnGrid({gridId:'h5grid', streakId:'h5streaks', datesId:'h5dates', iconsId:'h5icons',
+            dayCount:10, height:78, gap:3, skSize:10, dateSize:9});
+columnGrid({gridId:'h9grid', streakId:'h9streaks', datesId:'h9dates', iconsId:'h9icons',
+            dayCount:14, height:250, gap:4, skSize:12, dateSize:10});
+
+/* H6 — PeriodCard's habit section, in each habit's own colour */
+{
+  document.getElementById('h6head').innerHTML =
+    '<span style="width:118px;flex:none"></span>' +
+    WEEK.map(d=>`<span style="flex:1;text-align:center;color:${
+      d.isToday?'#fff':'var(--text3)'}">${d.L}</span>`).join('') +
+    `<span style="width:${STREAK_W+8}px;flex:none"></span>`;
+  const host = document.getElementById('h6rows');
+  HABITS.forEach(h => {
+    const el = document.createElement('div'); el.className='row'; el.style.cssText='gap:0;line-height:1';
+    el.innerHTML =
+      `<span class="row" style="width:118px;flex:none;gap:7px">
+         <span style="color:${h.color};display:flex">${icon(h.icon,12)}</span>
+         <span class="t2" style="font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${h.name}</span>
+       </span>` +
+      habitWeek(h).map(v=>`<span style="flex:1;display:flex;justify-content:center">
+         <i style="width:15px;height:15px;border-radius:2px;display:block;background:${
+           v===1?h.color:(v===null?'var(--cell-future)':'var(--cell-empty)')}"></i></span>`).join('') +
+      `<span style="width:${STREAK_W+8}px;flex:none;display:flex;justify-content:flex-end">
+         <span class="sk ${h.streak>0?'on':'off'}" style="width:${STREAK_W}px${
+           h.streak>0 ? `;background:${h.color}` : ''}">${h.streak}</span></span>`;
+    host.appendChild(el);
+  });
+}
+
+/* H7 — habits and sessions on one card */
+{
+  HABITS.forEach(h => document.getElementById('h7habits').appendChild(habitRow(h, {nameSize:11})));
+  ['focus','move'].forEach(t =>
+    document.getElementById('h7goals').appendChild(goalBar(t, todayMins[t]||0, {compact:true})));
+  document.getElementById('h7rib').replaceWith(
+    Object.assign(ribbon(today,{height:13}), {id:'h7rib'}));
+}
+
+/* H8 — at risk: a live streak today hasn't ticked yet, longest run first.
+   Only honest because streak(for:asOf:) counts from yesterday when today
+   isn't ticked — at 2pm a night-time habit is necessarily still open. */
+{
+  const atRisk = HABITS.filter(h => h.streak > 0 && !keptToday(h))
+                       .sort((a,b) => b.streak - a.streak);
+  const host = document.getElementById('h8rows');
+  atRisk.forEach(h => {
+    const el = document.createElement('div'); el.className='row'; el.style.cssText='gap:9px;line-height:1';
+    el.innerHTML =
+      `<span class="tchip" style="background:${h.color};width:26px;height:26px">${icon(h.icon,14)}</span>
+       <span style="min-width:0">
+         <span class="sb" style="font-size:13px;display:block">${h.name}</span>
+         <span class="t3" style="font-size:10.5px;display:block;margin-top:3px">${h.streak}-day run &middot; still open</span>
+       </span>
+       <span class="chip" style="margin-left:auto">Tick</span>`;
+    host.appendChild(el);
+  });
+  document.getElementById('h8done').innerHTML =
+    `<span class="t3" style="font-size:10.5px">Kept today</span>` +
+    HABITS.filter(keptToday).map(h =>
+      `<span style="color:${h.color};display:flex">${icon(h.icon,13)}</span>`).join('') +
+    `<span class="t3" style="font-size:10.5px;margin-left:auto">Meditate &middot; lapsed</span>`;
+}
+
+/* H10 — the year card's habitBar */
+{
+  const host = document.getElementById('h10rows');
+  /* The year so far — Jan 1 to today, not the whole year, or every habit
+     would end in a three-month gap it hasn't lived through yet.
+     Generated to AGREE with the streak figures above it: the tail is exactly
+     the current run, and the longest run is planted earlier where it differs. */
+  const N = 259;
+  const year = h => {
+    const keep = h.days.filter(Boolean).length / h.days.length;
+    const a = Array.from({length:N}, () => rnd() < keep*0.8 ? 1 : 0);
+    // The tail is the same fortnight H9 and D3 draw, so the bar can't
+    // disagree with the grid two widgets up.
+    h.days.forEach((v,i) => a[N - 14 + i] = v);
+    // ...and the current run carries back beyond it to whatever the chip claims.
+    const end = keptToday(h) ? N - 1 : N - 2;
+    for (let i = 0; i < h.streak && end - i >= 0; i++) a[end - i] = 1;
+    if (end - h.streak >= 0) a[end - h.streak] = 0;   // the run has to start somewhere
+    if (h.longest > h.streak){
+      const start = Math.floor(N * 0.3);
+      for (let i = 0; i < h.longest; i++) a[start + i] = 1;
+      if (start > 0) a[start - 1] = 0;
+      if (start + h.longest < N) a[start + h.longest] = 0;
+    }
+    return a;
+  };
+  let kept = 0;
+  HABITS.forEach(h => {
+    const el = document.createElement('div');
+    el.innerHTML =
+      `<div class="row" style="gap:7px;margin-bottom:7px;line-height:1">
+         <span style="color:${h.color};display:flex">${icon(h.icon,13)}</span>
+         <span class="t2 sb" style="font-size:12.5px">${h.name}</span>
+         <span style="margin-left:auto;display:flex;align-items:center;gap:7px">
+           <span class="t2" style="font-size:11px">Current</span>
+           <span class="sk ${h.streak>0?'on':'off'}" ${h.streak>0
+             ? `style="background:${h.color}"`:''}>${h.streak}</span>
+           <span class="t2" style="font-size:11px;margin-left:8px">Longest</span>
+           <span class="sk on" style="background:${h.color}">${h.longest}</span>
+         </span>
+       </div>`;
+    const days = year(h);
+    kept += days.filter(Boolean).length;
+    el.appendChild(runBar(h, days, 16));
+    host.appendChild(el);
+  });
+  const possible = N * HABITS.length;
+  document.getElementById('h10total').innerHTML =
+    `<span class="sb mono" style="font-size:13px">${kept.toLocaleString()}/${possible.toLocaleString()}</span>` +
+    `<span class="t2" style="font-size:11px">&nbsp;Total</span>` +
+    `<span class="sb mono" style="font-size:13px">&nbsp;&nbsp;${
+      (kept/N).toFixed(1)}/${HABITS.length}</span>` +
+    `<span class="t2" style="font-size:11px">&nbsp;Avg</span>`;
+}
+
+/* B2 flattened every habit to the accent gold; the model gives each its own
+   colour and icon, so it should use them. */
+{
+  const host = document.getElementById('b2rows');
+  host.innerHTML = '';
+  HABITS.slice(0,4).forEach(h => {
+    const el = document.createElement('div'); el.className='hab';
+    el.innerHTML =
+      `<span style="color:${h.color};display:flex;flex:none">${icon(h.icon,11)}</span>
+       <span class="hname">${h.name}</span>
+       <span class="hcells2">${habitWeek(h).map(v=>
+         `<i style="background:${v===1?h.color:(v===null?'var(--cell-future)':'var(--cell-empty)')}"></i>`
+        ).join('')}</span>`;
+    host.appendChild(el);
+  });
+}
+
+/* D3 — fortnight */
+{
+  const host = document.getElementById('d3days');
+  FORTNIGHT.forEach(d => {
+    const r = document.createElement('div'); r.className='row'; r.style.cssText='gap:8px;flex:1;line-height:1';
+    r.innerHTML = `<span style="font-size:9.5px;width:22px;flex:none;color:${d.isToday?'#fff':'var(--text3)'};${d.isToday?'font-weight:700':''}">${d.L}${d.n}</span>`;
+    const rb = ribbon(d,{height:13}); rb.style.flex='1'; r.appendChild(rb);
+    host.appendChild(r);
+  });
+  const focusTotal = FORTNIGHT.reduce((s,d)=>s+(minutesByType(d).focus||0),0);
+  document.querySelector('#d3 .row.between .sb.mono').textContent =
+    dur(Math.round(focusTotal/FORTNIGHT.length));
+}
+</script>
+</body>
+</html>

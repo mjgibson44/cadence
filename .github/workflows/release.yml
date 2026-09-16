@@ -10,6 +10,7 @@ on:
       - 'Cadence/**'
       - 'CadenceiOS/**'
       - 'CadenceSafariExtension/**'
+      - 'CadenceWidgets/**'
       - '*.entitlements'
       - 'project.yml'
       - 'testflight.sh'

@@ -316,12 +316,10 @@ struct SessionProgressBar: View {
 /// in play. Past the target it counts the overtime up instead. Shared by the
 /// bar and the expanded page so both read the same number.
 func sessionClockText(state: AppState, session: Session) -> String {
-    let seconds = state.isInOvertime ? session.overtime : state.timerEngine.remaining
-    let total = max(0, Int(ceil(seconds)))
-    let body = total >= 3600
-        ? String(format: "%d:%02d:%02d", total / 3600, (total % 3600) / 60, total % 60)
-        : TimeFormatting.mmss(seconds)
-    return state.isInOvertime ? "+" + body : body
+    TimeFormatting.sessionClock(
+        state.isInOvertime ? session.overtime : state.timerEngine.remaining,
+        isOvertime: state.isInOvertime
+    )
 }
 
 /// The chips that act on the running session, in the order both the bar and

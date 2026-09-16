@@ -2,6 +2,14 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <!-- Where the widget extension reads the snapshot and writes its ticks.
+         macOS deliberately does not have this: the Mac ships the menu bar
+         popover, which runs in-process and shares nothing. Adding it there
+         would mean regenerating the Mac App Store profile for no gain. -->
+    <key>com.apple.security.application-groups</key>
+    <array>
+        <string>group.com.mjgibson44.cadence</string>
+    </array>
     <!-- Key-value storage: unique via the team prefix, no container needed. -->
     <key>com.apple.developer.ubiquity-kvstore-identifier</key>
     <string>$(TeamIdentifierPrefix)$(CFBundleIdentifier)</string>

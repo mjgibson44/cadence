@@ -40,25 +40,13 @@ struct CadenceApp: App {
         .windowStyle(.titleBar)
         .defaultSize(width: Constants.UI.defaultWindowWidth, height: Constants.UI.defaultWindowHeight)
 
+        // `.window` rather than the default `.menu`: a menu can only hold
+        // menu items, so the running session was one line of disabled text.
+        // The cost is that ⌘O and ⌘Q stop being free — hence the explicit
+        // buttons inside — and that there is no right-click menu, which would
+        // mean hand-rolling an NSStatusItem to get back.
         MenuBarExtra {
-            if let session = appState.activeSession,
-               let config = appState.sessionTypeStore.config(for: session.typeId) {
-                if appState.isInOvertime {
-                    Text("\(config.name): +\(TimeFormatting.mmss(session.overtime)) over")
-                } else {
-                    Text("\(config.name): \(TimeFormatting.mmss(appState.timerEngine.remaining))")
-                }
-                Divider()
-            }
-            Button("Open Cadence") {
-                appState.bringWindowToFront?()
-            }
-            .keyboardShortcut("o")
-            Divider()
-            Button("Quit Cadence") {
-                NSApp.terminate(nil)
-            }
-            .keyboardShortcut("q")
+            MenuBarPopover(state: appState)
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: appState.menuBarIcon)
@@ -68,6 +56,7 @@ struct CadenceApp: App {
                 }
             }
         }
+        .menuBarExtraStyle(.window)
     }
 
     #endif

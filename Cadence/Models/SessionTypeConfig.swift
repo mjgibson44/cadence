@@ -1,26 +1,5 @@
 import SwiftUI
 
-enum NamedColor: String, Codable, CaseIterable {
-    case blue, green, purple, orange, red, pink, cyan, teal, indigo, mint, brown, yellow
-
-    var color: Color {
-        switch self {
-        case .blue: Theme.typeBlue
-        case .green: Theme.typeGreen
-        case .purple: Theme.typePurple
-        case .orange: Theme.typeGold
-        case .red: Theme.typeRed
-        case .yellow: Theme.typeYellow
-        case .pink: Theme.typePink
-        case .cyan: Theme.typeCyan
-        case .teal: Theme.typeTeal
-        case .indigo: Theme.typeIndigo
-        case .mint: Theme.typeMint
-        case .brown: Theme.typeBrown
-        }
-    }
-}
-
 struct SessionTypeConfig: Codable, Identifiable, Equatable {
     var id: String
     var name: String

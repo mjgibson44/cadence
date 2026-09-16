@@ -269,6 +269,12 @@ final class AppState {
             self?.adoptRemotePosture(state)
         }
         setupCallbacks()
+        observeStoresForWidgets()
+        // Anything ticked in a widget since this process last ran, before the
+        // first publish — so the snapshot that goes out is already the truth
+        // and the overlay clears in the same beat.
+        drainWidgetCommands()
+        WidgetCommandQueue.observe { [weak self] in self?.drainWidgetCommands() }
         statsStore.pruneShortSessions(maxSeconds: 120, sessionTypeStore: sessionTypeStore)
         // Before the session: restoring one starts the clock, which then picks
         // up where this left it rather than at the top of a fresh phase.
@@ -278,12 +284,69 @@ final class AppState {
         idleNudger.start()
     }
 
+    // MARK: - Widgets
+
+    /// `SyncService.attach` claims every store's single `onChange` slot, so
+    /// rather than widen the hook into a list — four stores, one more
+    /// observer — the existing closure is wrapped. A local edit still
+    /// publishes itself to iCloud exactly as before, and now refreshes the
+    /// widgets on the way past.
+    private func observeStoresForWidgets() {
+        let chain = { [weak self] (existing: (() -> Void)?) -> () -> Void in
+            { existing?(); self?.publishWidgetSnapshot() }
+        }
+        statsStore.onChange = chain(statsStore.onChange)
+        habitStore.onChange = chain(habitStore.onChange)
+        sleepStore.onChange = chain(sleepStore.onChange)
+        sessionTypeStore.onChange = chain(sessionTypeStore.onChange)
+    }
+
+    /// Applies whatever was ticked in a widget while the app wasn't looking.
+    ///
+    /// `setCompleted` stamps the record with `Date()` rather than with when
+    /// the tap happened. That is a few minutes' drift at worst and it is the
+    /// safe direction: a tick absorbed late still outranks anything older on
+    /// another device, which is the only thing the stamp decides.
+    private func drainWidgetCommands() {
+        let commands = WidgetCommandQueue.drain()
+        guard !commands.isEmpty else { return }
+        for command in commands {
+            habitStore.setCompleted(command.completed, habitId: command.habitId,
+                                    on: command.dateKey)
+        }
+        // setCompleted already fires onChange, which publishes — but that is
+        // debounced, and a drain on launch should reach disk before anything
+        // else can go wrong.
+        publishWidgetSnapshot(immediately: true)
+    }
+
+    /// Rebuilds the widgets' read model from the stores as they stand.
+    /// Cheap enough to call on every edit — `WidgetBridge` coalesces the
+    /// writes — and correct by construction, since it derives rather than
+    /// accumulates.
+    func publishWidgetSnapshot(immediately: Bool = false) {
+        let snapshot = WidgetBridge.snapshot(
+            statsStore: statsStore, habitStore: habitStore, sleepStore: sleepStore,
+            sessionTypeStore: sessionTypeStore,
+            active: activeSession, suggestion: suggestedNextSession()
+        )
+        if immediately {
+            WidgetBridge.publishNow(snapshot)
+        } else {
+            WidgetBridge.publish(snapshot)
+        }
+    }
+
     // MARK: - Active-session persistence
 
     /// Saves just enough to rebuild the running session after a quit, crash or
     /// reboot: absolute start and target dates, so remaining time is recomputed
     /// rather than counted down from a stale number.
     private func persistActiveSession() {
+        // Every start, end, extend, switch and remote adoption comes through
+        // here, so this is the one place the widgets' copy of the running
+        // session has to be refreshed from.
+        defer { publishWidgetSnapshot() }
         defer { syncService.pushLiveSession(activeSession) }
         guard let activeSession, let data = try? JSONEncoder().encode(activeSession) else {
             UserDefaults.standard.removeObject(forKey: Self.activeSessionKey)
@@ -444,6 +507,10 @@ final class AppState {
         syncService.sync()
         calendarService.refreshNextEvent()
         calendarService.startPeriodicRefresh()
+        drainWidgetCommands()
+        // Not only on change: a widget added before the app has ever
+        // published has nothing to read, and its habit picker would be empty.
+        publishWidgetSnapshot(immediately: true)
 
         Task { @MainActor in
             await calendarService.requestAccess()
@@ -983,9 +1050,9 @@ final class AppState {
         }
         menuBarIcon = sessionTypeStore.config(for: session.typeId)?.icon ?? "clock.fill"
         if isInOvertime {
-            menuBarTimerText = "+" + TimeFormatting.mmss(session.overtime)
+            menuBarTimerText = TimeFormatting.sessionClock(session.overtime, isOvertime: true)
         } else if timerEngine.isRunning {
-            menuBarTimerText = TimeFormatting.mmss(timerEngine.remaining)
+            menuBarTimerText = TimeFormatting.sessionClock(timerEngine.remaining)
         } else {
             menuBarTimerText = nil
         }
