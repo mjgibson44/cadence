@@ -47,10 +47,10 @@ final class PreferencesStore {
     /// Read by the sit/stand clock, which carries them so the other device
     /// prompts on the same schedule.
     var sitMinutes: Int {
-        didSet { sitMinutes = Self.clamp(sitMinutes, Limits.phaseMinutes); save() }
+        didSet { if held(\.sitMinutes, to: Limits.phaseMinutes) { save() } }
     }
     var standMinutes: Int {
-        didSet { standMinutes = Self.clamp(standMinutes, Limits.phaseMinutes); save() }
+        didSet { if held(\.standMinutes, to: Limits.phaseMinutes) { save() } }
     }
 
     /// The pair as the clock wants them.
@@ -67,16 +67,16 @@ final class PreferencesStore {
     /// How long you can be at the computer with no session running before the
     /// reminder is allowed to fire.
     var idleAfterMinutes: Int {
-        didSet { idleAfterMinutes = Self.clamp(idleAfterMinutes, Limits.idleAfterMinutes); save() }
+        didSet { if held(\.idleAfterMinutes, to: Limits.idleAfterMinutes) { save() } }
     }
     /// The window the reminder is awake in, as minutes from midnight. A start
     /// past the end means the window wraps over midnight, which is what a
     /// night shift looks like.
     var workdayStartMinute: Int {
-        didSet { workdayStartMinute = Self.clamp(workdayStartMinute, Limits.minuteOfDay); save() }
+        didSet { if held(\.workdayStartMinute, to: Limits.minuteOfDay) { save() } }
     }
     var workdayEndMinute: Int {
-        didSet { workdayEndMinute = Self.clamp(workdayEndMinute, Limits.minuteOfDay); save() }
+        didSet { if held(\.workdayEndMinute, to: Limits.minuteOfDay) { save() } }
     }
     var workdayWeekdaysOnly: Bool {
         didSet { save() }
@@ -92,10 +92,10 @@ final class PreferencesStore {
     /// How long a recommended focus block and a recommended break run when
     /// no daily goal is steering the length.
     var focusBlockMinutes: Int {
-        didSet { focusBlockMinutes = Self.clamp(focusBlockMinutes, Limits.blockMinutes); save() }
+        didSet { if held(\.focusBlockMinutes, to: Limits.blockMinutes) { save() } }
     }
     var breakBlockMinutes: Int {
-        didSet { breakBlockMinutes = Self.clamp(breakBlockMinutes, Limits.blockMinutes); save() }
+        didSet { if held(\.breakBlockMinutes, to: Limits.blockMinutes) { save() } }
     }
     /// Whether a recommendation may be shortened to land before the next
     /// calendar event, and lengthened into a Meeting when one is starting.
@@ -259,5 +259,27 @@ final class PreferencesStore {
     /// it, so this is for values read back from disk.
     private static func clamp(_ value: Int, _ range: ClosedRange<Int>) -> Int {
         min(max(value, range.lowerBound), range.upperBound)
+    }
+
+    /// Clamps a setting back into range from inside its own `didSet`, and
+    /// reports whether the caller should go on to save.
+    ///
+    /// The obvious spelling — `value = clamp(value)` straight in the `didSet`
+    /// — is an infinite loop here. On a plain stored property, assigning
+    /// inside `didSet` doesn't re-trigger it; but `@Observable` rewrites
+    /// stored properties as computed ones over a backing field, so the
+    /// assignment goes through the setter again and `didSet` re-enters until
+    /// the stack runs out. It took every write to one of these settings with
+    /// it, which is every stepper in Settings and in onboarding.
+    ///
+    /// So: assign only when the clamp actually changes something, and let the
+    /// re-entrant pass be the one that saves.
+    private func held(_ keyPath: ReferenceWritableKeyPath<PreferencesStore, Int>,
+                      to range: ClosedRange<Int>) -> Bool {
+        let value = self[keyPath: keyPath]
+        let clamped = Self.clamp(value, range)
+        guard value != clamped else { return true }
+        self[keyPath: keyPath] = clamped
+        return false
     }
 }
