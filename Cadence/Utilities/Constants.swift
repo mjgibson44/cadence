@@ -14,6 +14,9 @@ enum Constants {
         static let tickInterval: TimeInterval = 0.25
     }
 
+    /// The shipped sit/stand ratio. Settings can change it — see
+    /// `PreferencesStore`, which starts from these — so nothing that runs the
+    /// clock should read them directly; `PostureState.limits` is the live one.
     enum SitStand {
         static let sitDuration: TimeInterval = 50 * 60  // 50 minutes
         static let standDuration: TimeInterval = 10 * 60 // 10 minutes
@@ -40,6 +43,8 @@ enum Constants {
         static let allDaysKey = "cadence.allDailyStats"
     }
 
+    /// The shipped lengths for a recommended block, also settable — the
+    /// suggestion engine reads `PreferencesStore`, not these.
     enum Suggestions {
         static let focusBlockMinutes: Int = 50    // matches sit duration
         static let breakMinutes: Int = 10

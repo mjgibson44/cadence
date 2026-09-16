@@ -90,9 +90,10 @@ enum Theme {
     static let morningDim = Color(hex: 0x6E551C)
     static let morningBright = Color(hex: 0xDCA232)
 
-    /// SF Symbol name → custom asset icon. Session type configs store SF
-    /// Symbol names (needed for the menu bar); the main UI swaps in the
-    /// custom SVG set wherever one exists.
+    /// SF Symbol name → asset icon, for the fourteen icons that were the
+    /// whole set before `IconCatalog` existed. Types and habits saved back
+    /// then stored an SF Symbol name; anything picked since stores the asset
+    /// name directly, so this map only has to carry the old choices forward.
     static let symbolAssets: [String: String] = [
         "cursorarrow": "IconPointer",
         "video.fill": "IconVideo",
@@ -110,13 +111,6 @@ enum Theme {
         "heart": "IconHeart",
     ]
 
-    /// Icons offered by StylePicker (habits and session types) — the custom set.
-    static let pickerIcons: [String] = [
-        "face.smiling", "sun.max", "moon", "cursorarrow", "pause.fill",
-        "cup.and.saucer.fill", "bolt.fill", "video.fill", "clock", "calendar",
-        "exclamationmark.triangle", "drop", "heart",
-    ]
-
     /// Colors offered by StylePicker — the whole block palette, in spectral
     /// order so the swatch rows read as a wheel.
     static let pickerColors: [NamedColor] = [
@@ -125,14 +119,24 @@ enum Theme {
     ]
 }
 
-/// Renders the custom SVG icon for an SF Symbol name when one exists,
-/// falling back to the symbol itself (e.g. user-added session types).
+/// Draws a stored icon choice, whichever of the three things it turns out to
+/// be: an asset name from `IconCatalog`, an SF Symbol name saved before the
+/// catalog existed (mapped onto the asset that replaced it), or an SF Symbol
+/// with no asset behind it at all.
 struct TypeIcon: View {
     let symbol: String
     var size: CGFloat = 14
 
+    /// The asset this choice draws, or nil when only SF Symbols can serve it.
+    /// Shared with the menu bar, which has to build an NSImage rather than a
+    /// view but must land on the same icon.
+    static func asset(for symbol: String) -> String? {
+        if let mapped = Theme.symbolAssets[symbol] { return mapped }
+        return IconCatalog.assetNames.contains(symbol) ? symbol : nil
+    }
+
     var body: some View {
-        if let asset = Theme.symbolAssets[symbol] {
+        if let asset = Self.asset(for: symbol) {
             Image(asset)
                 .renderingMode(.template)
                 .resizable()
@@ -178,8 +182,8 @@ struct IconButton: View {
 }
 
 /// The date chip the full-screen entry sheets share: shows the picked day and
-/// drops a graphical calendar to change it. Only past days can be picked —
-/// these sheets record what happened, not plans.
+/// drops a calendar to change it. Only past days can be picked — these sheets
+/// record what happened, not plans.
 struct DateChip: View {
     let date: Date
     let onPick: (Date) -> Void
@@ -203,12 +207,11 @@ struct DateChip: View {
             .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
         }
         .buttonStyle(.plain)
-        .popover(isPresented: $showPicker) {
-            DatePicker("", selection: Binding(get: { date }, set: onPick),
-                       in: ...Date(), displayedComponents: .date)
-                .datePickerStyle(.graphical)
-                .labelsHidden()
-                .padding(12)
+        .cadenceDropdown(isPresented: $showPicker, sheetHeight: CadenceDatePicker.panelHeight) {
+            CadenceDatePicker(selection: date) { picked in
+                showPicker = false
+                onPick(picked)
+            }
         }
     }
 }

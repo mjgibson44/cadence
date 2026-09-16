@@ -1,0 +1,263 @@
+import Foundation
+import Observation
+
+/// The settings that are choices rather than data: how long a posture phase
+/// runs, when the idle reminder is allowed to fire, how long a recommended
+/// block should be. Stored in UserDefaults under the `cadence.` prefix that
+/// `resetAllData` sweeps, so erasing everything erases these too.
+///
+/// Deliberately *not* synced. Everything here describes how you work at this
+/// machine — a Mac that watches for idle time and a phone that can't, a
+/// desk that raises and a sofa that doesn't — and the one setting that does
+/// have to agree across devices, the sit/stand ratio, travels inside the
+/// posture clock itself instead, where the devices already merge.
+@Observable
+final class PreferencesStore {
+
+    /// What a fresh install runs on — the values that were hard-coded before
+    /// any of this was settable, so upgrading changes nothing until asked.
+    enum Default {
+        static let sitMinutes = Int(Constants.SitStand.sitDuration / 60)
+        static let standMinutes = Int(Constants.SitStand.standDuration / 60)
+        static let idleNudgesEnabled = true
+        static let idleAfterMinutes = 5
+        /// 8am to 4pm, weekdays — the hours the reminder used to hard-code.
+        static let workdayStartMinute = 8 * 60
+        static let workdayEndMinute = 16 * 60
+        static let workdayWeekdaysOnly = true
+        static let suggestionsEnabled = true
+        static let focusBlockMinutes = Constants.Suggestions.focusBlockMinutes
+        static let breakBlockMinutes = Constants.Suggestions.breakMinutes
+        static let suggestionsFollowCalendar = true
+    }
+
+    /// What each setting will accept. The UI clamps to these too, but a value
+    /// arriving from an older build's defaults goes through here as well.
+    enum Limits {
+        static let phaseMinutes = 5...180
+        static let idleAfterMinutes = 1...120
+        static let blockMinutes = 5...240
+        /// Minute-of-day, so a range can be half past something.
+        static let minuteOfDay = 0...(24 * 60)
+    }
+
+    // MARK: - Sit / stand
+
+    /// How long each posture phase runs before Cadence asks you to switch.
+    /// Read by the sit/stand clock, which carries them so the other device
+    /// prompts on the same schedule.
+    var sitMinutes: Int {
+        didSet { sitMinutes = Self.clamp(sitMinutes, Limits.phaseMinutes); save() }
+    }
+    var standMinutes: Int {
+        didSet { standMinutes = Self.clamp(standMinutes, Limits.phaseMinutes); save() }
+    }
+
+    /// The pair as the clock wants them.
+    var postureLimits: PostureLimits {
+        PostureLimits(sit: TimeInterval(sitMinutes) * 60,
+                      stand: TimeInterval(standMinutes) * 60)
+    }
+
+    // MARK: - Idle reminder
+
+    var idleNudgesEnabled: Bool {
+        didSet { save() }
+    }
+    /// How long you can be at the computer with no session running before the
+    /// reminder is allowed to fire.
+    var idleAfterMinutes: Int {
+        didSet { idleAfterMinutes = Self.clamp(idleAfterMinutes, Limits.idleAfterMinutes); save() }
+    }
+    /// The window the reminder is awake in, as minutes from midnight. A start
+    /// past the end means the window wraps over midnight, which is what a
+    /// night shift looks like.
+    var workdayStartMinute: Int {
+        didSet { workdayStartMinute = Self.clamp(workdayStartMinute, Limits.minuteOfDay); save() }
+    }
+    var workdayEndMinute: Int {
+        didSet { workdayEndMinute = Self.clamp(workdayEndMinute, Limits.minuteOfDay); save() }
+    }
+    var workdayWeekdaysOnly: Bool {
+        didSet { save() }
+    }
+
+    // MARK: - Recommendations
+
+    /// Off hides the "up next" chip on the idle bar and stops the reminder
+    /// offering a type to start.
+    var suggestionsEnabled: Bool {
+        didSet { save() }
+    }
+    /// How long a recommended focus block and a recommended break run when
+    /// no daily goal is steering the length.
+    var focusBlockMinutes: Int {
+        didSet { focusBlockMinutes = Self.clamp(focusBlockMinutes, Limits.blockMinutes); save() }
+    }
+    var breakBlockMinutes: Int {
+        didSet { breakBlockMinutes = Self.clamp(breakBlockMinutes, Limits.blockMinutes); save() }
+    }
+    /// Whether a recommendation may be shortened to land before the next
+    /// calendar event, and lengthened into a Meeting when one is starting.
+    var suggestionsFollowCalendar: Bool {
+        didSet { save() }
+    }
+
+    // MARK: - Onboarding
+
+    /// Set once the first-run flow is finished *or* skipped — either way the
+    /// user has answered it, and it doesn't come back.
+    var hasCompletedOnboarding: Bool {
+        didSet { save() }
+    }
+
+    // MARK: - Lifecycle
+
+    /// Fired after any change, once the new value is stored. AppState uses it
+    /// to push the sit/stand ratio onto the running clock.
+    var onChange: (() -> Void)?
+
+    /// False in tests and in the onboarding preview, so neither writes over
+    /// the real settings.
+    private let persisted: Bool
+    private static let key = "cadence.preferences"
+
+    init(persisted: Bool = true) {
+        self.persisted = persisted
+        let stored = persisted ? Self.load() : Stored()
+        sitMinutes = Self.clamp(stored.sitMinutes, Limits.phaseMinutes)
+        standMinutes = Self.clamp(stored.standMinutes, Limits.phaseMinutes)
+        idleNudgesEnabled = stored.idleNudgesEnabled
+        idleAfterMinutes = Self.clamp(stored.idleAfterMinutes, Limits.idleAfterMinutes)
+        workdayStartMinute = Self.clamp(stored.workdayStartMinute, Limits.minuteOfDay)
+        workdayEndMinute = Self.clamp(stored.workdayEndMinute, Limits.minuteOfDay)
+        workdayWeekdaysOnly = stored.workdayWeekdaysOnly
+        suggestionsEnabled = stored.suggestionsEnabled
+        focusBlockMinutes = Self.clamp(stored.focusBlockMinutes, Limits.blockMinutes)
+        breakBlockMinutes = Self.clamp(stored.breakBlockMinutes, Limits.blockMinutes)
+        suggestionsFollowCalendar = stored.suggestionsFollowCalendar
+        hasCompletedOnboarding = stored.hasCompletedOnboarding
+    }
+
+    /// Back to the shipped defaults, onboarding included — so a reset really
+    /// does hand back a first run.
+    func resetToDefaults() {
+        let fresh = Stored()
+        sitMinutes = fresh.sitMinutes
+        standMinutes = fresh.standMinutes
+        idleNudgesEnabled = fresh.idleNudgesEnabled
+        idleAfterMinutes = fresh.idleAfterMinutes
+        workdayStartMinute = fresh.workdayStartMinute
+        workdayEndMinute = fresh.workdayEndMinute
+        workdayWeekdaysOnly = fresh.workdayWeekdaysOnly
+        suggestionsEnabled = fresh.suggestionsEnabled
+        focusBlockMinutes = fresh.focusBlockMinutes
+        breakBlockMinutes = fresh.breakBlockMinutes
+        suggestionsFollowCalendar = fresh.suggestionsFollowCalendar
+        hasCompletedOnboarding = fresh.hasCompletedOnboarding
+    }
+
+    // MARK: - Working hours
+
+    /// Whether `date` falls inside the configured working window. The one
+    /// question the idle reminder asks of this whole type.
+    func isWithinWorkday(_ date: Date, calendar: Calendar = .current) -> Bool {
+        if workdayWeekdaysOnly {
+            let weekday = calendar.component(.weekday, from: date) // 1 = Sun
+            guard (2...6).contains(weekday) else { return false }
+        }
+        // An empty window is off, not "all day": dragging the two ends
+        // together should quiet the reminder, not make it constant.
+        guard workdayStartMinute != workdayEndMinute else { return false }
+        let components = calendar.dateComponents([.hour, .minute], from: date)
+        let minute = (components.hour ?? 0) * 60 + (components.minute ?? 0)
+        if workdayStartMinute < workdayEndMinute {
+            return minute >= workdayStartMinute && minute < workdayEndMinute
+        }
+        // Wraps past midnight: inside means after the start or before the end.
+        return minute >= workdayStartMinute || minute < workdayEndMinute
+    }
+
+    // MARK: - Persistence
+
+    /// The on-disk shape. Every field has a default, so a build that adds one
+    /// reads an older file without losing the rest of it.
+    private struct Stored: Codable {
+        var sitMinutes = Default.sitMinutes
+        var standMinutes = Default.standMinutes
+        var idleNudgesEnabled = Default.idleNudgesEnabled
+        var idleAfterMinutes = Default.idleAfterMinutes
+        var workdayStartMinute = Default.workdayStartMinute
+        var workdayEndMinute = Default.workdayEndMinute
+        var workdayWeekdaysOnly = Default.workdayWeekdaysOnly
+        var suggestionsEnabled = Default.suggestionsEnabled
+        var focusBlockMinutes = Default.focusBlockMinutes
+        var breakBlockMinutes = Default.breakBlockMinutes
+        var suggestionsFollowCalendar = Default.suggestionsFollowCalendar
+        var hasCompletedOnboarding = false
+
+        init() {}
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            func value<T: Decodable>(_ key: CodingKeys, _ fallback: T) -> T {
+                (try? container.decodeIfPresent(T.self, forKey: key)) .flatMap { $0 } ?? fallback
+            }
+            sitMinutes = value(.sitMinutes, Default.sitMinutes)
+            standMinutes = value(.standMinutes, Default.standMinutes)
+            idleNudgesEnabled = value(.idleNudgesEnabled, Default.idleNudgesEnabled)
+            idleAfterMinutes = value(.idleAfterMinutes, Default.idleAfterMinutes)
+            workdayStartMinute = value(.workdayStartMinute, Default.workdayStartMinute)
+            workdayEndMinute = value(.workdayEndMinute, Default.workdayEndMinute)
+            workdayWeekdaysOnly = value(.workdayWeekdaysOnly, Default.workdayWeekdaysOnly)
+            suggestionsEnabled = value(.suggestionsEnabled, Default.suggestionsEnabled)
+            focusBlockMinutes = value(.focusBlockMinutes, Default.focusBlockMinutes)
+            breakBlockMinutes = value(.breakBlockMinutes, Default.breakBlockMinutes)
+            suggestionsFollowCalendar = value(.suggestionsFollowCalendar, Default.suggestionsFollowCalendar)
+            hasCompletedOnboarding = value(.hasCompletedOnboarding, false)
+        }
+    }
+
+    private func save() {
+        defer { onChange?() }
+        guard persisted else { return }
+        var stored = Stored()
+        stored.sitMinutes = sitMinutes
+        stored.standMinutes = standMinutes
+        stored.idleNudgesEnabled = idleNudgesEnabled
+        stored.idleAfterMinutes = idleAfterMinutes
+        stored.workdayStartMinute = workdayStartMinute
+        stored.workdayEndMinute = workdayEndMinute
+        stored.workdayWeekdaysOnly = workdayWeekdaysOnly
+        stored.suggestionsEnabled = suggestionsEnabled
+        stored.focusBlockMinutes = focusBlockMinutes
+        stored.breakBlockMinutes = breakBlockMinutes
+        stored.suggestionsFollowCalendar = suggestionsFollowCalendar
+        stored.hasCompletedOnboarding = hasCompletedOnboarding
+        guard let data = try? JSONEncoder().encode(stored) else { return }
+        UserDefaults.standard.set(data, forKey: Self.key)
+    }
+
+    private static func load() -> Stored {
+        guard let data = UserDefaults.standard.data(forKey: Self.key),
+              let stored = try? JSONDecoder().decode(Stored.self, from: data) else {
+            var stored = Stored()
+            // The idle switch predates this store; carry the old key's value
+            // forward rather than switching the reminder back on for anyone
+            // who had turned it off.
+            if let legacy = UserDefaults.standard.object(forKey: legacyIdleKey) as? Bool {
+                stored.idleNudgesEnabled = legacy
+            }
+            return stored
+        }
+        return stored
+    }
+
+    private static let legacyIdleKey = "cadence.idleNudges.enabled"
+
+    /// Keeps a value inside its range. The steppers can't produce one outside
+    /// it, so this is for values read back from disk.
+    private static func clamp(_ value: Int, _ range: ClosedRange<Int>) -> Int {
+        min(max(value, range.lowerBound), range.upperBound)
+    }
+}

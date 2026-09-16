@@ -40,15 +40,15 @@ struct ActiveSessionBar: View {
     /// it, and the way in — all on one line, the suggestion sitting with the
     /// button rather than on a row of its own. A narrow window says the same
     /// things in fewer words, and a little smaller, before anything wraps.
+    ///
+    /// There is no middle rung carrying a shortened version of the word: on a
+    /// phone the row is always narrow, so "Recommended" was effectively the
+    /// permanent label there, and a chip in the type's own colour beside the
+    /// New button already reads as the thing being suggested.
     private var idleRow: some View {
         ViewThatFits(in: .horizontal) {
             idleContent(IdleStyle(title: "No Session Active", recommend: "Recommend next",
                                   start: "New Session"))
-            idleContent(IdleStyle(title: "No Session", recommend: "Recommended", start: "New",
-                                  titleSize: 16, labelSize: 14, compact: true, spacing: 6,
-                                  labelGap: 10))
-            // Narrower still, or a long type name: the suggestion in its own
-            // colour reads as one without a word in front of it.
             idleContent(IdleStyle(title: "No Session", recommend: nil, start: "New",
                                   titleSize: 16, labelSize: 14, compact: true, spacing: 6,
                                   labelGap: 10))
@@ -93,17 +93,19 @@ struct ActiveSessionBar: View {
     /// What to do next, and one press to do it: the type in its own colour,
     /// wearing its icon, so the thing being suggested is also the button that
     /// starts it. The word in front of it drops away when the row is too
-    /// narrow to say it.
+    /// narrow to say it — and the whole thing does when recommendations are
+    /// switched off, rather than leaving a label introducing nothing.
+    @ViewBuilder
     private func recommendation(_ style: IdleStyle) -> some View {
-        HStack(spacing: style.labelGap) {
-            if let label = style.recommend {
-                Text(label)
-                    .font(.system(size: style.labelSize))
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
-                    .fixedSize()
-            }
-            if let suggestion = state.suggestedNextSession() {
+        if let suggestion = state.suggestedNextSession() {
+            HStack(spacing: style.labelGap) {
+                if let label = style.recommend {
+                    Text(label)
+                        .font(.system(size: style.labelSize))
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
                 suggestionButton(suggestion, compact: style.compact)
             }
         }

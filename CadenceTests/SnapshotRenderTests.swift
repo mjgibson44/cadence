@@ -99,7 +99,7 @@ final class SnapshotRenderTests: XCTestCase {
         }
         for (index, var habit) in habits.habits.enumerated() {
             habit.colorName = Theme.pickerColors[index % Theme.pickerColors.count]
-            habit.icon = Theme.pickerIcons[index % Theme.pickerIcons.count]
+            habit.icon = IconCatalog.all[(index * 7) % IconCatalog.all.count].asset
             habits.update(habit)
         }
         for (index, habit) in habits.habits.enumerated() {
@@ -123,8 +123,14 @@ final class SnapshotRenderTests: XCTestCase {
             ))
         }
 
+        // Onboarding is over as far as the snapshots are concerned — it is
+        // rendered on purpose by its own test, not on top of every other one.
+        let preferences = PreferencesStore(persisted: false)
+        preferences.hasCompletedOnboarding = true
+
         return AppState(statsStore: stats, habitStore: habits, sleepStore: sleep,
-                        sessionTypeStore: SessionTypeStore(persisted: false))
+                        sessionTypeStore: SessionTypeStore(persisted: false),
+                        preferences: preferences)
     }
 
     /// The idle reminder standing in for the Day view's idle row, at a width
@@ -224,6 +230,63 @@ final class SnapshotRenderTests: XCTestCase {
             ),
             name: "7f-food-form",
             canvas: CGSize(width: 480, height: 1500)
+        )
+    }
+
+    /// The first-run flow: the chrome at the top, then each step's body on
+    /// its own — the flow wraps them in a ScrollView, which ImageRenderer
+    /// draws blank.
+    func testRenderOnboarding() {
+        let state = seededState()
+        state.preferences.hasCompletedOnboarding = false
+
+        render(OnboardingView(state: state), name: "0-onboarding-welcome")
+        render(OnboardingView(state: state), name: "0a-onboarding-welcome-phone",
+               canvas: CGSize(width: 393, height: 852))
+
+        for (index, step) in OnboardingView.Step.allCases.enumerated() {
+            render(OnboardingStepBody(state: state, step: step).padding(24),
+                   name: "0b\(index)-onboarding-\(step.rawValue)",
+                   canvas: CGSize(width: 480, height: 1200))
+            render(OnboardingStepBody(state: state, step: step).padding(24),
+                   name: "0c\(index)-onboarding-\(step.rawValue)-phone",
+                   canvas: CGSize(width: 393, height: 1200))
+        }
+    }
+
+    /// The two panels that replaced system controls: the month grid that
+    /// stands in for DatePicker(.graphical), and the icon picker now that
+    /// there are a hundred icons to page rather than thirteen.
+    func testRenderPickers() {
+        render(CadenceDatePicker(selection: Date()) { _ in },
+               name: "9-date-picker",
+               canvas: CGSize(width: CadenceDatePicker.panelWidth,
+                              height: CadenceDatePicker.panelHeight))
+        render(IconColorPicker(icon: "IconDumbbell", colorName: .teal) { _, _ in },
+               name: "9a-icon-picker",
+               canvas: CGSize(width: IconColorPicker.panelWidth,
+                              height: IconColorPicker.panelHeight))
+    }
+
+    /// Every icon in the catalog at once, so a bad conversion shows up as a
+    /// blank or mangled cell rather than only in whichever picker uses it.
+    func testRenderIconSheet() {
+        let columns = 10
+        render(
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(34), spacing: 8), count: columns),
+                      spacing: 8) {
+                ForEach(IconCatalog.all, id: \.asset) { entry in
+                    TypeIcon(symbol: entry.asset, size: 20)
+                        .foregroundStyle(Theme.textPrimary)
+                        .frame(width: 34, height: 34)
+                        .background(Theme.chip)
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                }
+            }
+            .padding(20),
+            name: "9b-icon-sheet",
+            canvas: CGSize(width: CGFloat(columns) * 42 + 40,
+                           height: CGFloat((IconCatalog.all.count + columns - 1) / columns) * 42 + 40)
         )
     }
 
@@ -364,5 +427,9 @@ final class SnapshotRenderTests: XCTestCase {
         render(SleepEntryContent(state: state, date: Date(), availableWidth: size.width - 48).padding(24),
                name: "4b-sleep-entry-content", canvas: CGSize(width: 480, height: 420))
         render(SettingsContent(state: state), name: "6b-settings-content")
+        // The session-type table at a phone width: three switch columns and a
+        // name field have to share what's left of 393pt.
+        render(SettingsContent(state: state).padding(.horizontal, 24),
+               name: "6c-settings-content-phone", canvas: CGSize(width: 393, height: 2600))
     }
 }

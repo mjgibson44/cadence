@@ -302,3 +302,123 @@ final class SessionReflectionTests: XCTestCase {
         XCTAssertNil(state.pendingReflection)
     }
 }
+
+/// The per-type switch for the post-session prompt: that it defaults on, that
+/// it survives a decode from before it existed, and that switching it off
+/// silences the prompt without hiding the form or dropping the session.
+@MainActor
+final class ReflectionPromptOptOutTests: XCTestCase {
+
+    /// A session is restored from this key on launch, which is how these
+    /// tests get one that has already been running — `recordSession` drops
+    /// anything under two minutes, and a dropped session is never asked about
+    /// either way. Same approach as the session-restore tests.
+    private let activeSessionKey = "cadence.activeSession"
+
+    override func setUp() {
+        super.setUp()
+        UserDefaults.standard.removeObject(forKey: activeSessionKey)
+    }
+
+    override func tearDown() {
+        UserDefaults.standard.removeObject(forKey: activeSessionKey)
+        super.tearDown()
+    }
+
+    /// An AppState with a `typeId` session already ten minutes in.
+    private func stateRunning(_ typeId: String, silenced: Bool = false) -> AppState {
+        let running = Session(typeId: typeId, mode: typeId == "focus" ? .focus : .break,
+                              totalDuration: 45 * 60,
+                              startDate: Date().addingTimeInterval(-10 * 60),
+                              targetEndDate: Date().addingTimeInterval(35 * 60))
+        UserDefaults.standard.set(try! JSONEncoder().encode(running), forKey: activeSessionKey)
+
+        let types = SessionTypeStore(persisted: false)
+        if silenced, var config = types.config(for: typeId) {
+            config.reflectionEnabled = false
+            types.update(config)
+        }
+        return AppState(statsStore: StatsStore(persisted: false),
+                        habitStore: HabitStore(persisted: false),
+                        sleepStore: SleepStore(persisted: false),
+                        sessionTypeStore: types,
+                        preferences: PreferencesStore(persisted: false))
+    }
+
+    func testEveryShippedTypeAsksByDefault() {
+        for type in SessionTypeConfig.defaultTypes {
+            XCTAssertTrue(type.reflectionEnabled, "\(type.name) should ask by default")
+        }
+    }
+
+    /// A type saved before the switch existed was being asked about, so it has
+    /// to keep being asked about — upgrading must not silence anything.
+    func testATypeSavedBeforeTheSwitchExistedStillAsks() throws {
+        let json = """
+        {"id":"focus","name":"Focus","icon":"cursorarrow","colorName":"orange",
+         "mode":"focus","sitStandEnabled":true,"dailyGoalMinutes":300,"sortOrder":0}
+        """
+        let decoded = try JSONDecoder().decode(SessionTypeConfig.self, from: Data(json.utf8))
+        XCTAssertTrue(decoded.reflectionEnabled)
+    }
+
+    func testEndingASessionOfAnAskingTypePutsThePromptUp() throws {
+        let state = stateRunning("focus")
+        XCTAssertNotNil(state.activeSession, "the session should have restored")
+        state.endSession()
+        XCTAssertEqual(state.pendingReflection?.typeId, "focus")
+    }
+
+    func testEndingASessionOfASilencedTypeDoesNot() {
+        let state = stateRunning("focus", silenced: true)
+        state.endSession()
+        XCTAssertNil(state.pendingReflection)
+    }
+
+    /// The switch is about the prompt, not about whether the time counts.
+    func testASilencedTypeStillRecordsItsSession() {
+        let state = stateRunning("focus", silenced: true)
+        state.endSession()
+        XCTAssertEqual(state.statsStore.today.sessionLog.map(\.category), ["focus"])
+    }
+
+    /// And the form is still reachable by hand, which is what makes the switch
+    /// safe to flip: a Meeting you don't normally write up can still be
+    /// written up on the day one is worth a note.
+    func testTheFormStillOpensFromTheDayListForASilencedType() throws {
+        let state = stateRunning("focus", silenced: true)
+        state.endSession()
+        let entry = try XCTUnwrap(state.statsStore.today.sessionLog.first)
+        state.editReflection(for: entry)
+        XCTAssertEqual(state.pendingReflection?.entryId, entry.id)
+    }
+
+    /// Switching away ends the outgoing session as surely as End does, so it
+    /// has to respect the same switch.
+    func testSwitchingAwayFromASilencedTypeDoesNotPrompt() {
+        let state = stateRunning("focus", silenced: true)
+        state.selectedTypeId = "break"
+        state.selectPreset(10)
+        state.startSession()
+        XCTAssertNil(state.pendingReflection)
+        XCTAssertEqual(state.activeSession?.typeId, "break")
+    }
+
+    func testSwitchingAwayFromAnAskingTypeStillPrompts() {
+        let state = stateRunning("focus")
+        state.selectedTypeId = "break"
+        state.selectPreset(10)
+        state.startSession()
+        XCTAssertEqual(state.pendingReflection?.typeId, "focus")
+    }
+
+    func testTheSwitchSurvivesAnEncodeAndDecodeRound() throws {
+        var type = SessionTypeConfig.defaultTypes[0]
+        type.reflectionEnabled = false
+        let decoded = try JSONDecoder().decode(
+            SessionTypeConfig.self, from: JSONEncoder().encode(type)
+        )
+        XCTAssertFalse(decoded.reflectionEnabled)
+        XCTAssertEqual(decoded, type)
+    }
+}

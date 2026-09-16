@@ -1,0 +1,219 @@
+import SwiftUI
+
+/// The controls the settings sections and the first-run flow share, so a
+/// choice looks the same wherever you are asked to make it.
+
+/// A labelled number with a minus and a plus — for the lengths (a posture
+/// phase, a recommended block, how long you can go without a session) that
+/// want a range rather than a handful of presets.
+struct SettingStepper: View {
+    let label: String
+    /// The quiet line under the label, where the setting needs a sentence to
+    /// explain what it changes.
+    var detail: String? = nil
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+    var step: Int = 5
+    /// How the number reads. Minutes by default.
+    var format: (Int) -> String = { "\($0)m" }
+    /// Off when the whole section is switched off, so the row greys rather
+    /// than disappearing.
+    var isEnabled: Bool = true
+
+    private static let buttonBox: CGFloat = 28
+    /// Wide enough for "120m" without the buttons shuffling as the number
+    /// grows.
+    private static let valueWidth: CGFloat = 46
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(label)
+                    .font(.system(size: 18))
+                    .foregroundStyle(isEnabled ? Theme.textPrimary : Theme.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let detail {
+                    Text(detail)
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 8)
+            HStack(spacing: 6) {
+                stepButton("minus", up: false)
+                Text(format(value))
+                    .font(.system(size: 16, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(isEnabled ? Theme.textPrimary : Theme.textTertiary)
+                    .frame(width: Self.valueWidth)
+                stepButton("plus", up: true)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(format(value))
+    }
+
+    private func stepButton(_ symbol: String, up: Bool) -> some View {
+        let next = neighbour(up: up)
+        return Button {
+            value = next
+        } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(next == value || !isEnabled ? Theme.textTertiary : Theme.textPrimary)
+                .frame(width: Self.buttonBox, height: Self.buttonBox)
+                .background(Theme.chip)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+        }
+        .buttonStyle(.plain)
+        .disabled(next == value || !isEnabled)
+        .accessibilityLabel(up ? "Increase \(label)" : "Decrease \(label)")
+    }
+
+    /// The next value in that direction: the nearest multiple of `step` past
+    /// the current one, held inside the range.
+    ///
+    /// Computed from `value` rather than by adding `step` to it, so a value
+    /// that isn't already on the grid — a 7-minute idle delay read back from
+    /// an older build — steps to 10 and to 5 rather than to 12 and 2. The
+    /// bounds are allowed off the grid: a daily goal's 0 and an idle delay's
+    /// 1 minute are both reachable, and stepping off one returns to it.
+    /// Internal rather than private so the off-by-one has a test.
+    func neighbour(up: Bool) -> Int {
+        let target = up
+            ? ((value / step) + 1) * step
+            : ((value - 1) / step) * step
+        return min(max(target, range.lowerBound), range.upperBound)
+    }
+}
+
+/// A from–to pair of clock times, as two fields on one row. Minute-of-day in,
+/// minute-of-day out: the date behind each field is scratch, only its time of
+/// day means anything.
+struct SettingTimeRange: View {
+    let label: String
+    var detail: String? = nil
+    @Binding var startMinute: Int
+    @Binding var endMinute: Int
+    var isEnabled: Bool = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(label)
+                    .font(.system(size: 18))
+                    .foregroundStyle(isEnabled ? Theme.textPrimary : Theme.textTertiary)
+                if let detail {
+                    Text(detail)
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            HStack(spacing: 10) {
+                timeField("From", minute: $startMinute)
+                timeField("To", minute: $endMinute)
+                Spacer(minLength: 0)
+            }
+        }
+        .opacity(isEnabled ? 1 : 0.5)
+        .disabled(!isEnabled)
+    }
+
+    private func timeField(_ caption: String, minute: Binding<Int>) -> some View {
+        HStack(spacing: 8) {
+            Text(caption)
+                .font(.system(size: 15))
+                .foregroundStyle(Theme.textSecondary)
+            DatePicker("", selection: Binding(
+                get: { TimeOfDay.date(fromMinuteOfDay: minute.wrappedValue) },
+                set: { minute.wrappedValue = TimeOfDay.minuteOfDay(from: $0) }
+            ), displayedComponents: .hourAndMinute)
+                .labelsHidden()
+                #if os(macOS)
+                .datePickerStyle(.field)
+                #else
+                .datePickerStyle(.compact)
+                #endif
+                .frame(width: 74)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(Theme.chip)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+        .accessibilityLabel("\(label) \(caption.lowercased())")
+    }
+}
+
+/// Minute-of-day is how the working window is stored — a wall-clock time with
+/// no day attached, so it still means 8am the morning after it was set.
+enum TimeOfDay {
+    static func date(fromMinuteOfDay minute: Int, on day: Date = Date()) -> Date {
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: day)
+        return calendar.date(byAdding: .minute, value: minute, to: start) ?? start
+    }
+
+    static func minuteOfDay(from date: Date) -> Int {
+        let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+        return (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+    }
+
+    /// "8:00 AM" in whatever form this locale writes it.
+    static func label(minuteOfDay minute: Int) -> String {
+        date(fromMinuteOfDay: minute).formatted(.dateTime.hour().minute())
+    }
+}
+
+/// A checkbox row: the choice on the left, the box on the right. The shape
+/// every switchable setting takes.
+struct SettingToggle: View {
+    let label: String
+    var detail: String? = nil
+    @Binding var isOn: Bool
+    var tint: Color = Theme.accent
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(label)
+                    .font(.system(size: 18))
+                    .foregroundStyle(Theme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let detail {
+                    Text(detail)
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 8)
+            CheckBox(isOn: $isOn, tint: tint)
+        }
+    }
+}
+
+/// A section title on its own — the sections that have nothing to add on the
+/// right use this rather than an "Add…" header with no button.
+struct SettingsSectionTitle: View {
+    let title: String
+    var detail: String? = nil
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(Theme.textPrimary)
+                .scalableTitle()
+            if let detail {
+                Text(detail)
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.bottom, 16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}

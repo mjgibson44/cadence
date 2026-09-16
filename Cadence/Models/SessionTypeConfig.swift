@@ -28,18 +28,24 @@ struct SessionTypeConfig: Codable, Identifiable, Equatable {
     var colorName: NamedColor
     var mode: SessionMode
     var sitStandEnabled: Bool
+    /// Whether finishing a session of this type puts the post-session summary
+    /// up. Off only silences the prompt — the session is still logged, and the
+    /// form is still reachable from the day's list, so a type you normally
+    /// don't write up can still be written up when there's something to say.
+    var reflectionEnabled: Bool
     var dailyGoalMinutes: Int
     var sortOrder: Int
 
     var color: Color { colorName.color }
 
-    init(id: String, name: String, icon: String, colorName: NamedColor, mode: SessionMode, sitStandEnabled: Bool = false, dailyGoalMinutes: Int = 0, sortOrder: Int) {
+    init(id: String, name: String, icon: String, colorName: NamedColor, mode: SessionMode, sitStandEnabled: Bool = false, reflectionEnabled: Bool = true, dailyGoalMinutes: Int = 0, sortOrder: Int) {
         self.id = id
         self.name = name
         self.icon = icon
         self.colorName = colorName
         self.mode = mode
         self.sitStandEnabled = sitStandEnabled
+        self.reflectionEnabled = reflectionEnabled
         self.dailyGoalMinutes = dailyGoalMinutes
         self.sortOrder = sortOrder
     }
@@ -52,6 +58,9 @@ struct SessionTypeConfig: Codable, Identifiable, Equatable {
         colorName = try container.decode(NamedColor.self, forKey: .colorName)
         mode = try container.decode(SessionMode.self, forKey: .mode)
         sitStandEnabled = try container.decodeIfPresent(Bool.self, forKey: .sitStandEnabled) ?? (mode == .focus)
+        // Types saved before the prompt was optional were all being asked, so
+        // upgrading silences nothing.
+        reflectionEnabled = try container.decodeIfPresent(Bool.self, forKey: .reflectionEnabled) ?? true
         let defaultGoal: Int
         switch id {
         case "focus": defaultGoal = 300

@@ -4,8 +4,13 @@ import CoreGraphics
 import Foundation
 import Observation
 
-/// Nudges the user during typical working hours when they're actively using
-/// the computer but haven't started a session in a while.
+/// Nudges the user when they're actively using the computer but haven't
+/// started a session in a while.
+///
+/// Every threshold that isn't about this class's own pacing — whether to
+/// nudge at all, how long counts as "a while", and which hours and days the
+/// reminder is awake for — comes from `PreferencesStore` and is read on each
+/// tick, so changing a setting takes effect without restarting the timer.
 @Observable
 final class IdleNudger {
     private weak var appState: AppState?
@@ -15,10 +20,7 @@ final class IdleNudger {
 
     private static let tickInterval: TimeInterval = 60
     private static let nudgeCooldown: TimeInterval = 10 * 60
-    private static let sessionFreeThreshold: TimeInterval = 5 * 60
     private static let recentInputThreshold: Double = 60
-    private static let workStartHour = 8
-    private static let workEndHour = 16
 
     func attach(to state: AppState) {
         appState = state
@@ -45,14 +47,16 @@ final class IdleNudger {
 
     private func tick() {
         guard let appState else { return }
+        let preferences = appState.preferences
         // The timer keeps running while nudges are off so flipping the
         // setting back on needs no restart.
-        guard appState.idleNudgesEnabled else { return }
+        guard preferences.idleNudgesEnabled else { return }
         guard appState.activeSession == nil else { return }
 
         let now = Date()
-        guard Self.isWorkingHours(now: now) else { return }
-        guard now.timeIntervalSince(lastSessionActivityAt) > Self.sessionFreeThreshold else { return }
+        guard preferences.isWithinWorkday(now) else { return }
+        let sessionFreeThreshold = TimeInterval(preferences.idleAfterMinutes) * 60
+        guard now.timeIntervalSince(lastSessionActivityAt) > sessionFreeThreshold else { return }
         if let last = lastNudgeAt, now.timeIntervalSince(last) < Self.nudgeCooldown { return }
 
         let idle = secondsSinceLastInput()
@@ -63,14 +67,6 @@ final class IdleNudger {
             appState?.showIdleNudge()
             NotificationService.shared.sendIdleNudge()
         }
-    }
-
-    private static func isWorkingHours(now: Date) -> Bool {
-        let cal = Calendar.current
-        let weekday = cal.component(.weekday, from: now) // 1 = Sun, 7 = Sat
-        guard (2...6).contains(weekday) else { return false }
-        let hour = cal.component(.hour, from: now)
-        return hour >= workStartHour && hour < workEndHour
     }
 
     private func secondsSinceLastInput() -> Double {

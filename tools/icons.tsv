@@ -1,0 +1,133 @@
+# The app's icon set. One row per icon:
+#
+#   asset<TAB>source<TAB>group<TAB>label
+#
+# source is "figma" for the icons exported by hand from the Figma design
+# system (left untouched), or "<pack>:<name>" to pull from one of the packs
+# tools/icons.py knows. Feather is preferred wherever it has the icon: the
+# Figma set *is* Feather, so those come out pixel-identical to a hand export.
+# Lucide — Feather's maintained fork, same 24px grid, same 2px round-capped
+# stroke — supplies everything Feather never drew.
+#
+# label is what the icon picker searches on. group is the heading it sits
+# under there.
+#
+# Run `python3 tools/icons.py` after editing, then `xcodegen`.
+
+IconPointer	figma	Work	pointer cursor arrow focus
+IconVideo	figma	Work	video meeting call camera
+IconZap	figma	Work	zap bolt energy lightning
+IconClock	figma	Work	clock time hour
+IconCalendar	figma	Work	calendar date schedule
+IconMonitor	feather:monitor	Work	monitor desktop screen computer
+IconLaptop	lucide:laptop	Work	laptop computer notebook
+IconCode	feather:code	Work	code programming develop
+IconTerminal	feather:terminal	Work	terminal console shell command
+IconPen	feather:edit-3	Work	pen write writing edit note
+IconBook	feather:book-open	Work	book read reading study
+IconBriefcase	feather:briefcase	Work	briefcase work job business
+IconTarget	feather:target	Work	target goal aim focus
+IconTrendingUp	feather:trending-up	Work	trending up growth progress chart
+IconCheckSquare	feather:check-square	Work	check task todo done tick
+IconList	feather:list	Work	list tasks todo checklist
+IconMail	feather:mail	Work	mail email inbox message
+IconUsers	feather:users	Work	users people team group
+IconPhone	feather:phone	Work	phone call telephone
+IconMic	feather:mic	Work	mic microphone record podcast
+IconHeadphones	feather:headphones	Work	headphones audio listen
+IconChart	feather:bar-chart-2	Work	chart bar graph stats analytics
+IconFile	feather:file-text	Work	file document text paper
+IconSearch	feather:search	Work	search find magnify research
+IconTool	feather:tool	Work	tool wrench fix maintenance
+
+IconCoffee	figma	Rest	coffee break cup drink tea
+IconPause	figma	Rest	pause stop break rest
+IconSmile	figma	Rest	smile happy mood face
+IconSun	figma	Rest	sun day light outside
+IconMoon	figma	Rest	moon night sleep evening
+IconHeart	figma	Rest	heart love care wellbeing
+IconDroplet	figma	Rest	droplet water hydrate drink
+IconBed	lucide:bed	Rest	bed sleep nap rest
+IconSofa	lucide:sofa	Rest	sofa couch relax lounge
+IconTv	feather:tv	Rest	tv television watch show
+IconMusic	feather:music	Rest	music song listen audio
+IconFilm	feather:film	Rest	film movie cinema watch
+IconGamepad	lucide:gamepad-2	Rest	gamepad game gaming play console
+IconCamera	feather:camera	Rest	camera photo picture
+IconImage	feather:image	Rest	image picture art photo
+IconWind	feather:wind	Rest	wind breathe breathing air calm
+IconCloud	feather:cloud	Rest	cloud sky weather daydream
+IconUmbrella	feather:umbrella	Rest	umbrella rain weather shelter
+IconSunrise	feather:sunrise	Rest	sunrise morning wake dawn
+IconSunset	feather:sunset	Rest	sunset evening dusk wind down
+IconLeaf	lucide:leaf	Rest	leaf nature outside green calm
+IconSparkles	lucide:sparkles	Rest	sparkles clean tidy magic fresh
+IconBrain	lucide:brain	Rest	brain think mind meditate learn
+IconMeh	feather:meh	Rest	meh neutral mood face okay
+IconFrown	feather:frown	Rest	frown sad mood face low
+IconBath	lucide:bath	Rest	bath shower wash soak
+
+IconActivity	feather:activity	Move	activity pulse heartbeat exercise
+IconDumbbell	lucide:dumbbell	Move	dumbbell gym weights lift strength
+IconBike	lucide:bike	Move	bike cycling ride bicycle
+IconFootprints	lucide:footprints	Move	footprints walk walking steps
+IconFlame	lucide:flame	Move	flame burn streak fire cardio
+IconMountain	lucide:mountain	Move	mountain hike climb outdoors
+IconWaves	lucide:waves	Move	waves swim water sea
+IconHeartPulse	lucide:heart-pulse	Move	heart pulse cardio health rate
+IconWatch	feather:watch	Move	watch timer stopwatch wearable
+IconRepeat	feather:repeat	Move	repeat routine loop again
+IconRefresh	feather:refresh-cw	Move	refresh reset recharge cycle
+IconMove	feather:move	Move	move stretch mobility motion
+IconCompass	feather:compass	Move	compass explore direction wander
+IconMapPin	feather:map-pin	Move	map pin place location travel
+IconGlobe	feather:globe	Move	globe world travel language
+IconAward	feather:award	Move	award medal achievement win
+IconStar	feather:star	Move	star favourite highlight best
+IconFlag	feather:flag	Move	flag milestone finish mark
+IconNavigation	feather:navigation	Move	navigation run direction pace
+
+IconUtensils	lucide:utensils	Food	utensils meal eat food dinner
+IconCarrot	lucide:carrot	Food	carrot vegetable veg healthy
+IconSalad	lucide:salad	Food	salad greens lunch healthy
+IconEgg	lucide:egg	Food	egg breakfast protein
+IconSoup	lucide:soup	Food	soup bowl warm lunch
+IconGlassWater	lucide:glass-water	Food	glass water hydrate drink
+IconWine	lucide:wine	Food	wine alcohol drink glass
+IconPizza	lucide:pizza	Food	pizza takeaway treat dinner
+IconCookie	lucide:cookie	Food	cookie snack sweet treat
+IconCupSoda	lucide:cup-soda	Food	cup soda drink soft juice
+
+IconSettings	figma	Life	settings gear preferences admin
+IconAlert	figma	Life	alert warning triangle urgent
+IconHome	feather:home	Life	home house chores domestic
+IconCart	feather:shopping-cart	Life	cart shopping groceries errand
+IconBag	feather:shopping-bag	Life	bag shopping errand buy
+IconGift	feather:gift	Life	gift present birthday celebrate
+IconPackage	feather:package	Life	package parcel delivery box
+IconKey	feather:key	Life	key access unlock house
+IconLock	feather:lock	Life	lock secure private focus
+IconShield	feather:shield	Life	shield protect safety block
+IconBell	feather:bell	Life	bell reminder notification alarm
+IconTag	feather:tag	Life	tag label category
+IconBookmark	feather:bookmark	Life	bookmark save later reading
+IconTrash	feather:trash-2	Life	trash bin clean declutter
+IconFolder	feather:folder	Life	folder files organise admin
+IconPrinter	feather:printer	Life	printer print paperwork
+IconTruck	feather:truck	Life	truck delivery move logistics
+IconDollar	feather:dollar-sign	Life	dollar money finance budget
+IconCreditCard	feather:credit-card	Life	credit card money bills payment
+IconPieChart	feather:pie-chart	Life	pie chart budget split stats
+IconScissors	feather:scissors	Life	scissors cut craft trim
+IconPaperclip	feather:paperclip	Life	paperclip attach admin
+IconBaby	lucide:baby	Life	baby child kids parenting
+IconDog	lucide:dog	Life	dog pet walk animal
+IconCat	lucide:cat	Life	cat pet animal
+IconSprout	lucide:sprout	Life	sprout plant garden grow
+IconCar	lucide:car	Life	car drive commute travel
+IconPlane	lucide:plane	Life	plane flight travel holiday
+IconGraduation	lucide:graduation-cap	Life	graduation study course learning
+IconStethoscope	lucide:stethoscope	Life	stethoscope doctor health appointment
+IconPill	lucide:pill	Life	pill medication vitamins health
+IconGuitar	lucide:guitar	Life	guitar music practice instrument
+IconPalette	lucide:palette	Life	palette art paint creative hobby

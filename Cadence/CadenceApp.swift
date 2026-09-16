@@ -61,7 +61,18 @@ struct CadenceApp: App {
             .keyboardShortcut("q")
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: appState.menuBarIcon)
+                // The same resolution the rest of the app uses, so the type
+                // you picked in the icon catalog is the one in the menu bar —
+                // most of the catalog has no SF Symbol standing behind it.
+                if let asset = TypeIcon.asset(for: appState.menuBarIcon) {
+                    Image(asset)
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 16, height: 16)
+                } else {
+                    Image(systemName: appState.menuBarIcon)
+                }
                 if let timerText = appState.menuBarTimerText {
                     Text(timerText)
                         .monospacedDigit()

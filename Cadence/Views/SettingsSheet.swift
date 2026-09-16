@@ -2,7 +2,9 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// Full-window settings overlay: habits, session types (sit/stand + website
-/// blocking per type), blocked websites, and calendar selection.
+/// blocking per type), the sit/stand ratio, what Cadence recommends next, the
+/// idle reminder and the hours it keeps, blocked websites, sync, calendar
+/// selection, and the way back to the first-run flow.
 struct SettingsSheet: View {
     @Bindable var state: AppState
 
@@ -69,13 +71,20 @@ struct SettingsContent: View {
         }
     }
 
-    private let toggleColumnWidth: CGFloat = 84
+    /// Each of the session-type table's switch columns. Narrower than it was
+    /// with two of them: a third column has to come from somewhere, and a
+    /// 26pt checkbox in an 84pt column was mostly air.
+    private let toggleColumnWidth: CGFloat = 62
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             habitsSection
             sectionDivider
             sessionTypesSection
+            sectionDivider
+            postureSection
+            sectionDivider
+            recommendationsSection
             sectionDivider
             #if os(macOS)
             remindersSection
@@ -139,13 +148,95 @@ struct SettingsContent: View {
         .padding(.bottom, 16)
     }
 
-    private func optionRow(_ label: String, isOn: Binding<Bool>) -> some View {
-        HStack {
-            Text(label)
-                .font(.system(size: 18))
-                .foregroundStyle(Theme.textPrimary)
-            Spacer()
-            CheckBox(isOn: isOn)
+    // MARK: - Sit / stand
+
+    /// The ratio the posture clock runs to. It belongs to the whole day
+    /// rather than to a session, so it sits on its own rather than in the
+    /// per-type table above — which only says *whether* a type runs the clock.
+    private var postureSection: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            SettingsSectionTitle(
+                title: "Sit / Stand",
+                detail: "How long each posture lasts before Cadence asks you to switch. "
+                    + "Applies to the session types with Sit/Stand switched on above."
+            )
+
+            SettingStepper(label: "Sit for", value: Binding(
+                get: { state.preferences.sitMinutes },
+                set: { state.preferences.sitMinutes = $0 }
+            ), range: PreferencesStore.Limits.phaseMinutes)
+
+            SettingStepper(label: "Stand for", value: Binding(
+                get: { state.preferences.standMinutes },
+                set: { state.preferences.standMinutes = $0 }
+            ), range: PreferencesStore.Limits.phaseMinutes)
+
+            Text(postureRatioSummary)
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.textSecondary)
+        }
+    }
+
+    /// What the two numbers add up to, said back in the terms people actually
+    /// use for this — "50 on, 10 off, standing about 1h40m of an 8-hour day".
+    private var postureRatioSummary: String {
+        let sit = state.preferences.sitMinutes
+        let stand = state.preferences.standMinutes
+        let cycle = sit + stand
+        guard cycle > 0 else { return "" }
+        let standingPerDay = Int((Double(stand) / Double(cycle) * 8 * 60).rounded())
+        return "A \(cycle)-minute cycle — about \(TimeFormatting.shortDuration(TimeInterval(standingPerDay) * 60)) standing across an eight-hour day."
+    }
+
+    // MARK: - Recommendations
+
+    /// What the "up next" chip on the session bar offers, and how long it
+    /// offers it for.
+    private var recommendationsSection: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            SettingsSectionTitle(
+                title: "Recommendations",
+                detail: "Cadence alternates focus and breaks, and steers toward whichever "
+                    + "type is furthest from its daily goal."
+            )
+
+            SettingToggle(label: "Suggest what to do next", isOn: Binding(
+                get: { state.preferences.suggestionsEnabled },
+                set: { state.preferences.suggestionsEnabled = $0 }
+            ))
+
+            SettingStepper(
+                label: "Focus block",
+                detail: "The length suggested when no daily goal is setting one.",
+                value: Binding(
+                    get: { state.preferences.focusBlockMinutes },
+                    set: { state.preferences.focusBlockMinutes = $0 }
+                ),
+                range: PreferencesStore.Limits.blockMinutes,
+                isEnabled: state.preferences.suggestionsEnabled
+            )
+
+            SettingStepper(
+                label: "Break",
+                value: Binding(
+                    get: { state.preferences.breakBlockMinutes },
+                    set: { state.preferences.breakBlockMinutes = $0 }
+                ),
+                range: PreferencesStore.Limits.blockMinutes,
+                isEnabled: state.preferences.suggestionsEnabled
+            )
+
+            SettingToggle(
+                label: "Work around my calendar",
+                detail: "Shortens a suggestion so it lands before your next event, and "
+                    + "offers a Meeting when one is about to start.",
+                isOn: Binding(
+                    get: { state.preferences.suggestionsFollowCalendar },
+                    set: { state.preferences.suggestionsFollowCalendar = $0 }
+                )
+            )
+            .opacity(state.preferences.suggestionsEnabled ? 1 : 0.5)
+            .disabled(!state.preferences.suggestionsEnabled)
         }
     }
 
@@ -153,19 +244,51 @@ struct SettingsContent: View {
 
     #if os(macOS)
     /// Only macOS can tell whether you're at the computer, so the idle
-    /// reminder — and this switch — exist there alone.
+    /// reminder — and everything that shapes it — exists there alone.
     private var remindersSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Reminders")
-                .font(.system(size: 18, weight: .bold))
-                .foregroundStyle(Theme.textPrimary)
-                .scalableTitle()
-                .padding(.bottom, 16)
+        VStack(alignment: .leading, spacing: 18) {
+            SettingsSectionTitle(
+                title: "Reminders",
+                detail: "A nudge when you're at the computer working, but haven't "
+                    + "started a session."
+            )
 
-            optionRow("Remind me when I'm working without a session", isOn: Binding(
+            SettingToggle(label: "Remind me when I'm working without a session", isOn: Binding(
                 get: { state.idleNudgesEnabled },
                 set: { state.idleNudgesEnabled = $0 }
             ))
+
+            SettingStepper(
+                label: "After",
+                detail: "How long with no session running before the reminder appears.",
+                value: Binding(
+                    get: { state.preferences.idleAfterMinutes },
+                    set: { state.preferences.idleAfterMinutes = $0 }
+                ),
+                range: PreferencesStore.Limits.idleAfterMinutes,
+                isEnabled: state.idleNudgesEnabled
+            )
+
+            SettingTimeRange(
+                label: "Working hours",
+                detail: "The reminder stays quiet outside this window.",
+                startMinute: Binding(
+                    get: { state.preferences.workdayStartMinute },
+                    set: { state.preferences.workdayStartMinute = $0 }
+                ),
+                endMinute: Binding(
+                    get: { state.preferences.workdayEndMinute },
+                    set: { state.preferences.workdayEndMinute = $0 }
+                ),
+                isEnabled: state.idleNudgesEnabled
+            )
+
+            SettingToggle(label: "Weekdays only", isOn: Binding(
+                get: { state.preferences.workdayWeekdaysOnly },
+                set: { state.preferences.workdayWeekdaysOnly = $0 }
+            ))
+            .opacity(state.idleNudgesEnabled ? 1 : 0.5)
+            .disabled(!state.idleNudgesEnabled)
         }
     }
     #endif
@@ -179,6 +302,20 @@ struct SettingsContent: View {
                 .foregroundStyle(Theme.textPrimary)
                 .scalableTitle()
                 .padding(.bottom, 16)
+
+            HStack {
+                Text("Run the setup walkthrough again")
+                    .font(.system(size: 18))
+                    .foregroundStyle(Theme.textPrimary)
+                Spacer(minLength: 8)
+                ChipButton(label: "Set Up…") {
+                    // Closing Settings first: the flow covers the whole
+                    // window, and coming out of it onto a stale sheet
+                    // underneath reads as the app having gone backwards.
+                    state.activePanel = nil
+                    state.preferences.hasCompletedOnboarding = false
+                }
+            }
 
             HStack {
                 Text("Erase all sessions, habits and sleep")
@@ -350,19 +487,21 @@ struct SettingsContent: View {
                 state.sessionTypeStore.addType()
             }
 
+            Text("Summary asks how the session went when it ends. Turning it off "
+                 + "only stops the prompt — you can still write one up from the day's list.")
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, 2)
+
             HStack {
                 Text("Type")
-                    .font(.system(size: 16))
+                    .font(.system(size: 15))
                     .foregroundStyle(Theme.textSecondary)
                 Spacer()
-                Text("Sit/Stand")
-                    .font(.system(size: 16))
-                    .foregroundStyle(Theme.textSecondary)
-                    .frame(width: toggleColumnWidth)
-                Text("Websites")
-                    .font(.system(size: 16))
-                    .foregroundStyle(Theme.textSecondary)
-                    .frame(width: toggleColumnWidth)
+                columnHeader("Sit/Stand")
+                columnHeader("Websites")
+                columnHeader("Summary")
                 Color.clear.frame(width: 24, height: 1)
             }
 
@@ -370,6 +509,17 @@ struct SettingsContent: View {
                 sessionTypeRow(config)
             }
         }
+    }
+
+    /// One column's label. Scales rather than wraps: "Sit/Stand" is wider than
+    /// the column it names on a phone, and three headers on two lines each
+    /// would push the table's rows out of line with them.
+    private func columnHeader(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 15))
+            .foregroundStyle(Theme.textSecondary)
+            .scalableTitle(minScale: 0.7)
+            .frame(width: toggleColumnWidth)
     }
 
     private func sessionTypeRow(_ config: SessionTypeConfig) -> some View {
@@ -404,6 +554,15 @@ struct SettingsContent: View {
             CheckBox(isOn: Binding(
                 get: { state.websiteBlocker.shouldBlock(typeId: config.id) },
                 set: { state.websiteBlocker.setBlocking($0, for: config.id) }
+            ))
+            .frame(width: toggleColumnWidth)
+            CheckBox(isOn: Binding(
+                get: { config.reflectionEnabled },
+                set: { enabled in
+                    var updated = config
+                    updated.reflectionEnabled = enabled
+                    state.sessionTypeStore.update(updated)
+                }
             ))
             .frame(width: toggleColumnWidth)
             deleteButton { pendingDeletion = .sessionType(config) }
@@ -539,64 +698,5 @@ private struct HabitDropDelegate: DropDelegate {
     func performDrop(info: DropInfo) -> Bool {
         draggedId = nil
         return true
-    }
-}
-
-/// An icon chip colored to match its item; clicking opens the shared
-/// icon + color picker (used by both habit and session type rows).
-struct StylePicker: View {
-    let icon: String
-    let colorName: NamedColor
-    let onChange: (String, NamedColor) -> Void
-
-    @State private var isOpen = false
-
-    var body: some View {
-        Button {
-            isOpen.toggle()
-        } label: {
-            TypeIcon(symbol: icon, size: 17)
-                .foregroundStyle(colorName.color)
-                .frame(width: 26, height: 26)
-                .background(Theme.chip)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
-        }
-        .buttonStyle(.plain)
-        .popover(isPresented: $isOpen, arrowEdge: .bottom) {
-            VStack(alignment: .leading, spacing: 14) {
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(34), spacing: 8), count: 5), spacing: 8) {
-                    ForEach(Theme.pickerIcons, id: \.self) { choice in
-                        Button {
-                            onChange(choice, colorName)
-                        } label: {
-                            TypeIcon(symbol: choice, size: 17)
-                                .foregroundStyle(icon == choice ? Theme.onFill : Theme.textPrimary)
-                                .frame(width: 34, height: 34)
-                                .background(icon == choice ? colorName.color : Theme.chip)
-                                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                LazyVGrid(columns: Array(repeating: GridItem(.fixed(24), spacing: 8), count: 6), spacing: 8) {
-                    ForEach(Theme.pickerColors, id: \.self) { choice in
-                        Button {
-                            onChange(icon, choice)
-                        } label: {
-                            Circle()
-                                .fill(choice.color)
-                                .frame(width: 24, height: 24)
-                                .overlay {
-                                    if colorName == choice {
-                                        Circle().strokeBorder(Color.white, lineWidth: 2)
-                                    }
-                                }
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-            .padding(14)
-        }
     }
 }

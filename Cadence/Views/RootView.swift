@@ -60,7 +60,16 @@ struct RootView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        .overlay {
+            // Above everything, including the reflection prompt: on a first
+            // run there is nothing behind it worth reaching.
+            if state.isOnboarding {
+                OnboardingView(state: state)
+                    .transition(.opacity)
+            }
+        }
         .animation(.easeInOut(duration: 0.2), value: state.pendingReflection?.entryId)
+        .animation(.easeInOut(duration: 0.25), value: state.isOnboarding)
         .background(Theme.background)
         // Belt and braces: a child that insists on being too wide should be
         // clipped, not allowed to drag the whole layout off both edges.
