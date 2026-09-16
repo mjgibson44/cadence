@@ -79,7 +79,7 @@ struct DayPainter {
     /// day hasn't been lived, so "nothing logged" and "not yet" don't read the
     /// same.
     func emptyFill(at minute: Int) -> Color {
-        (isFuture || (isToday && minute >= nowMinute)) ? Theme.cellFuture : Theme.cellEmpty
+        (isFuture || (isToday && minute >= nowMinute)) ? Theme.widgetCellFuture : Theme.widgetCellEmpty
     }
 
     private func minute(of date: Date) -> Int {

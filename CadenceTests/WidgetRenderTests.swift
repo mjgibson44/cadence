@@ -29,7 +29,15 @@ final class WidgetRenderTests: XCTestCase {
             view
                 .padding(14)
                 .frame(width: size.width, height: size.height)
-                .background(Theme.background)
+                // Not our own background: iOS lays a material over
+                // `containerBackground`, and what a card actually sits on was
+                // measured off a device at #292929 down to #1A1A19. Rendering
+                // on that is the only way to tell here whether an empty cell
+                // will be visible there.
+                .background(
+                    LinearGradient(colors: [Color(hex: 0x292929), Color(hex: 0x1A1A19)],
+                                   startPoint: .top, endPoint: .bottom)
+                )
                 .environment(\.colorScheme, .dark)
         )
         renderer.scale = 3

@@ -62,10 +62,27 @@ enum Theme {
     /// Placeholder fill for an upcoming calendar event on the Day grid — a
     /// step lighter than an empty cell, well short of any session colour.
     static let cellCalendar = Color(hex: 0x3A3A3A)
-    /// A day, or a part of one, that hasn't happened yet: a step *darker*
-    /// than an empty cell, so "nothing logged" and "not yet lived" don't read
-    /// the same. Only the widgets draw days the app hasn't reached.
-    static let cellFuture = Color(hex: 0x1B1B1B)
+    /// What a widget sits on — as far as we get to say. iOS lays its own
+    /// material over `containerBackground`, so what actually renders on a
+    /// home screen is a gradient: measured at #292929 at the top of a card
+    /// down to #1A1A19 at the bottom, whatever colour is passed in.
+    static let widgetBackground = Color(hex: 0x0C0C0C)
+
+    /// The in-app cell colours are tuned against one flat ground (#141414)
+    /// and read perfectly there. On a widget they sit on that gradient
+    /// instead, and both land inside it: `cellEmpty` (#262626) is *darker*
+    /// than the top of the card and lighter than the bottom, so it flips
+    /// polarity on the way down and vanishes near the top, and the darker
+    /// "not yet lived" grey it used to pair with (#1B1B1B) was a single
+    /// level from the bottom of the gradient.
+    ///
+    /// So the widget's two empty states step outside the band entirely,
+    /// which also makes them mean something: a day that happened and holds
+    /// nothing sits proud of the card, and one that hasn't happened yet is a
+    /// hole in it. Both read at either end of the gradient.
+    static let widgetCellEmpty = Color(hex: 0x3A3A3A)
+    static let widgetCellFuture = Color(hex: 0x101010)
+
     static let divider = Color.white.opacity(0.10)
     static let cancelButton = Color(hex: 0x3A3A3A)
 

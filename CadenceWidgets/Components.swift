@@ -27,7 +27,7 @@ struct DayRibbon: View {
         GeometryReader { geo in
             let width = geo.size.width
             ZStack(alignment: .leading) {
-                Rectangle().fill(painter.isFuture ? Theme.cellFuture : Theme.cellEmpty)
+                Rectangle().fill(painter.isFuture ? Theme.widgetCellFuture : Theme.widgetCellEmpty)
 
                 ForEach(painter.day?.sleep ?? [], id: \.self) { span in
                     segment(span, Theme.nightDim, 1, width)
@@ -37,7 +37,7 @@ struct DayRibbon: View {
                 // so a logged session still paints over the top.
                 if painter.isToday {
                     Rectangle()
-                        .fill(Theme.cellFuture)
+                        .fill(Theme.widgetCellFuture)
                         .frame(width: max(0, width * (1 - Double(painter.nowMinute) / 1440)))
                         .offset(x: width * Double(painter.nowMinute) / 1440)
                 }
@@ -174,7 +174,7 @@ struct StreakChip: View {
             .minimumScaleFactor(0.7)
             .padding(.vertical, 3)
             .frame(width: width)
-            .background(streak > 0 ? color : Theme.cellEmpty)
+            .background(streak > 0 ? color : Theme.widgetCellEmpty)
             .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
     }
 }
@@ -228,7 +228,7 @@ struct HabitTick: View {
 
     var body: some View {
         RoundedRectangle(cornerRadius: Theme.radius)
-            .fill(isOn ? color : Theme.cellEmpty)
+            .fill(isOn ? color : Theme.widgetCellEmpty)
             .overlay {
                 if isOn {
                     Image(systemName: "checkmark")
@@ -258,7 +258,7 @@ struct HabitWeekCells: View {
             ForEach(Array(week.enumerated()), id: \.offset) { _, kept in
                 RoundedRectangle(cornerRadius: Theme.radius)
                     .fill(kept == true ? habit.color
-                          : (kept == nil ? Theme.cellFuture : Theme.cellEmpty))
+                          : (kept == nil ? Theme.widgetCellFuture : Theme.widgetCellEmpty))
                     // The square keeps its size either way; spreading centres
                     // it in its share of the row rather than stretching it,
                     // which is what ran the cells together into one bar.
@@ -405,7 +405,7 @@ extension View {
     /// adaptive, which keeps the twelve type colours exactly as they were
     /// tuned.
     func cadenceCard() -> some View {
-        containerBackground(Theme.background, for: .widget)
+        containerBackground(Theme.widgetBackground, for: .widget)
             .environment(\.colorScheme, .dark)
     }
 }
