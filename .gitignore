@@ -11,3 +11,6 @@ xcuserdata/
 
 # Python bytecode from tools/
 __pycache__/
+
+# Downloaded icon sources (tools/icons.py re-fetches on demand)
+tools/.icon-cache/

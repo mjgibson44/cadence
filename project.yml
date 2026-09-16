@@ -94,11 +94,71 @@ targets:
           PROVISIONING_PROFILE_SPECIFIER: "Cadence Safari Ext Mac App Store"
           CODE_SIGN_INJECT_BASE_ENTITLEMENTS: "NO"
 
+  # The home screen widgets. A widget runs in its own process and can see
+  # neither the app's UserDefaults nor its Application Support directory, so
+  # everything it draws comes from one derived file in the app group —
+  # Cadence/Shared/WidgetSnapshot.swift.
+  #
+  # The pure pieces it needs are compiled in rather than pulled from a
+  # framework: at this size duplicate compilation costs nothing and a shared
+  # framework would need embedding, signing and a second profile. What it must
+  # NOT list is Theme.swift, which reaches DaySummaryLayout and would drag most
+  # of the app in behind it — hence the palette living in Shared/.
+  CadenceWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: CadenceWidgets
+        excludes:
+          - Info.plist
+          - CadenceWidgets.entitlements
+      - path: Cadence/Shared
+      - path: Cadence/Utilities/TimeFormatting.swift
+      # TypeIcon resolves a stored choice through the catalog now, so the
+      # extension needs it too. Generated data, pure Foundation.
+      - path: Cadence/Utilities/IconCatalog.swift
+      - path: Cadence/Resources/Assets.xcassets
+    settings:
+      base:
+        INFOPLIST_FILE: CadenceWidgets/Info.plist
+        CODE_SIGN_ENTITLEMENTS: CadenceWidgets/CadenceWidgets.entitlements
+        DEVELOPMENT_TEAM: YP8F3MJ2Y3
+        CODE_SIGN_STYLE: Automatic
+        PRODUCT_BUNDLE_IDENTIFIER: com.mjgibson44.cadence.widgets
+        PRODUCT_NAME: CadenceWidgets
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        GENERATE_INFOPLIST_FILE: false
+        SKIP_INSTALL: "YES"
+        SWIFT_EMIT_LOC_STRINGS: "YES"
+        TARGETED_DEVICE_FAMILY: "1,2"
+      configs:
+        # Matches the app and the Safari extension: a grant keyed to one build
+        # is a grant lost on the next reinstall.
+        Release:
+          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: "NO"
+        Distribution:
+          CODE_SIGN_STYLE: Manual
+          CODE_SIGN_IDENTITY: "Apple Distribution"
+          PROVISIONING_PROFILE_SPECIFIER: "Cadence Widgets App Store"
+          CODE_SIGN_INJECT_BASE_ENTITLEMENTS: "NO"
+
   CadenceTests:
     type: bundle.unit-test
     platform: macOS
     sources:
       - path: CadenceTests
+      # The widget views compile for macOS too, so the render tests can put
+      # every family on disk as a PNG at its real point size. Without this the
+      # only way to look at a widget is to build it, install it, and add it to
+      # a home screen by hand.
+      - path: CadenceWidgets
+        excludes:
+          - Info.plist
+          - CadenceWidgets.entitlements
+          # @main belongs to the extension; a second one in a test bundle is
+          # an error, and there is nothing to look at in it anyway.
+          - CadenceWidgetsBundle.swift
     dependencies:
       - target: Cadence
     settings:
@@ -107,6 +167,9 @@ targets:
         GENERATE_INFOPLIST_FILE: true
         TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Cadence.app/Contents/MacOS/Cadence"
         BUNDLE_LOADER: "$(TEST_HOST)"
+        # Lets the widget views reach the app's types, which are same-module
+        # when they are compiled into the extension instead.
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) WIDGET_RENDER_TESTS"
 
   CadenceiOS:
     type: application
@@ -115,6 +178,10 @@ targets:
       - path: Cadence
         excludes:
           - Info.plist
+    dependencies:
+      - target: CadenceWidgets
+        embed: true
+        codeSign: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.mjgibson44.cadence

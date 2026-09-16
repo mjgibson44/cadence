@@ -40,34 +40,34 @@ struct CadenceApp: App {
         .windowStyle(.titleBar)
         .defaultSize(width: Constants.UI.defaultWindowWidth, height: Constants.UI.defaultWindowHeight)
 
+        // `.window` rather than the default `.menu`: a menu can only hold
+        // menu items, so the running session was one line of disabled text.
+        // The cost is that ⌘O and ⌘Q stop being free — hence the explicit
+        // buttons inside — and that there is no right-click menu, which would
+        // mean hand-rolling an NSStatusItem to get back.
         MenuBarExtra {
-            if let session = appState.activeSession,
-               let config = appState.sessionTypeStore.config(for: session.typeId) {
-                if appState.isInOvertime {
-                    Text("\(config.name): +\(TimeFormatting.mmss(session.overtime)) over")
-                } else {
-                    Text("\(config.name): \(TimeFormatting.mmss(appState.timerEngine.remaining))")
-                }
-                Divider()
-            }
-            Button("Open Cadence") {
-                appState.bringWindowToFront?()
-            }
-            .keyboardShortcut("o")
-            Divider()
-            Button("Quit Cadence") {
-                NSApp.terminate(nil)
-            }
-            .keyboardShortcut("q")
+            MenuBarPopover(state: appState)
         } label: {
             HStack(spacing: 4) {
-                Image(systemName: appState.menuBarIcon)
+                // The same resolution the rest of the app uses, so the type
+                // you picked in the icon catalog is the one in the menu bar —
+                // most of the catalog has no SF Symbol standing behind it.
+                if let asset = TypeIcon.asset(for: appState.menuBarIcon) {
+                    Image(asset)
+                        .renderingMode(.template)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 16, height: 16)
+                } else {
+                    Image(systemName: appState.menuBarIcon)
+                }
                 if let timerText = appState.menuBarTimerText {
                     Text(timerText)
                         .monospacedDigit()
                 }
             }
         }
+        .menuBarExtraStyle(.window)
     }
 
     #endif

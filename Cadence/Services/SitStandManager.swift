@@ -19,6 +19,12 @@ final class SitStandManager {
     /// The source of truth. The properties above are recomputed from it.
     private var state = PostureState.fresh()
 
+    /// This device's configured ratio, asserted onto the clock at launch and
+    /// whenever the setting changes. The clock carries a copy so a device
+    /// adopting a running session mid-phase reads the same boundary; between
+    /// sessions, each device's own setting wins.
+    private(set) var limits: PostureLimits = .standard
+
     /// The shareable snapshot of the clock.
     var snapshot: PostureState { state }
 
@@ -33,6 +39,22 @@ final class SitStandManager {
     /// called on an ordinary tick: a tick only re-reads the clock from anchors
     /// the other devices already have, so there is nothing new to send.
     var onChange: (() -> Void)?
+
+    /// Applies the configured sit/stand ratio. Safe to call mid-phase: the
+    /// elapsed time stays where it is and only the boundary moves, so
+    /// shortening a phase you have already sat through prompts at once
+    /// rather than silently skipping the prompt.
+    func setLimits(_ newLimits: PostureLimits) {
+        guard newLimits != limits || newLimits != state.limits else { return }
+        limits = newLimits
+        state.limits = newLimits
+        // Re-arm: a longer phase has room to prompt again, a shorter one may
+        // already be past its new boundary.
+        state.promptFired = state.phaseElapsed() >= state.phaseLimit && state.promptFired
+        shouldPromptSwitch = false
+        publish()
+        onChange?()
+    }
 
     func start() {
         ensureDay()
@@ -123,6 +145,7 @@ final class SitStandManager {
     func apply(_ incoming: PostureState) {
         guard Calendar.current.isDateInToday(incoming.day) else { return }
         state = incoming
+        limits = incoming.limits
         shouldPromptSwitch = false
         publish()
     }
@@ -143,7 +166,7 @@ final class SitStandManager {
     /// Resets the clock if the calendar day has changed
     private func ensureDay() {
         guard !Calendar.current.isDateInToday(state.day) else { return }
-        state = .fresh()
+        state = .fresh(limits: limits)
         publish()
     }
 

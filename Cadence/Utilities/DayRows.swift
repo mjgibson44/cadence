@@ -17,19 +17,11 @@ struct DayRow: Identifiable, Equatable {
 }
 
 enum DayRows {
-    static let keyFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter
-    }()
+    // The conversion itself lives in `Shared/DayKeys.swift`, which the widget
+    // extension compiles too; these stay so the call sites don't all move.
+    static func key(for date: Date) -> String { DayKey.key(for: date) }
 
-    static func key(for date: Date) -> String {
-        keyFormatter.string(from: date)
-    }
-
-    static func date(for key: String) -> Date? {
-        keyFormatter.date(from: key)
-    }
+    static func date(for key: String) -> Date? { DayKey.date(for: key) }
 
     private static let monthFormatter: DateFormatter = {
         let formatter = DateFormatter()

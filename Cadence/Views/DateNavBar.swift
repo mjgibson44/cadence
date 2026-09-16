@@ -121,16 +121,11 @@ private struct CalendarPickerButton: View {
             isOpen.toggle()
         }
         .help("Pick a date")
-        .popover(isPresented: $isOpen, arrowEdge: PopoverEdge.downward) {
-            DatePicker("", selection: Binding(get: { selection },
-                                              set: { isOpen = false; onPick($0) }),
-                       in: ...Date(), displayedComponents: .date)
-                .datePickerStyle(.graphical)
-                .labelsHidden()
-                .padding(12)
-                #if os(iOS)
-                .presentationCompactAdaptation(.popover)
-                #endif
+        .cadenceDropdown(isPresented: $isOpen, sheetHeight: CadenceDatePicker.panelHeight) {
+            CadenceDatePicker(selection: selection) { picked in
+                isOpen = false
+                onPick(picked)
+            }
         }
     }
 }
@@ -157,7 +152,7 @@ struct AddMenuButton: View {
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
         .help("Add an entry")
-        .popover(isPresented: $isOpen, arrowEdge: PopoverEdge.downward) {
+        .cadenceDropdown(isPresented: $isOpen, sheetHeight: Self.panelHeight) {
             VStack(alignment: .leading, spacing: 2) {
                 row(verb: "Add Entry", name: "Sleep", icon: "moon", color: Theme.nightBright) {
                     state.openSleepEntry()
@@ -176,11 +171,13 @@ struct AddMenuButton: View {
                 }
             }
             .padding(8)
-            #if os(iOS)
-            .presentationCompactAdaptation(.popover)
-            #endif
+            .background(Theme.background)
         }
     }
+
+    /// Five rows and the padding around them — what the phone's sheet needs
+    /// to show the menu without a scroll.
+    private static let panelHeight: CGFloat = 5 * 33 + 16
 
     private func row(verb: String, name: String, icon: String, color: Color,
                      action: @escaping () -> Void) -> some View {

@@ -201,16 +201,23 @@ final class AppState {
 
     // MARK: - Idle nudge (inline banner in the Day bottom bar)
     private(set) var isIdleNudgeVisible = false
-    /// macOS only — iOS has no system-wide idle signal to nudge from.
-    var idleNudgesEnabled: Bool = UserDefaults.standard.object(forKey: "cadence.idleNudges.enabled") as? Bool ?? true {
-        didSet {
-            UserDefaults.standard.set(idleNudgesEnabled, forKey: "cadence.idleNudges.enabled")
-            // Turning them off also clears a reminder that's already up.
-            if !idleNudgesEnabled { isIdleNudgeVisible = false }
+    /// macOS only — iOS has no system-wide idle signal to nudge from. Lives in
+    /// `preferences`; kept here as a pass-through so the switch can also clear
+    /// a reminder that is already on screen.
+    var idleNudgesEnabled: Bool {
+        get { preferences.idleNudgesEnabled }
+        set {
+            preferences.idleNudgesEnabled = newValue
+            if !newValue { isIdleNudgeVisible = false }
         }
     }
 
+    // MARK: - Onboarding
+    /// The first-run flow, up until it is finished or skipped.
+    var isOnboarding: Bool { !preferences.hasCompletedOnboarding }
+
     // MARK: - Services
+    let preferences: PreferencesStore
     let timerEngine = TimerEngine()
     let sitStandManager = SitStandManager()
     let calendarService = CalendarService()
@@ -253,8 +260,10 @@ final class AppState {
         habitStore: HabitStore = HabitStore(),
         sleepStore: SleepStore = SleepStore(),
         sessionTypeStore: SessionTypeStore = SessionTypeStore(),
+        preferences: PreferencesStore = PreferencesStore(),
         syncService: SyncService? = nil
     ) {
+        self.preferences = preferences
         self.statsStore = statsStore
         self.habitStore = habitStore
         self.sleepStore = sleepStore
@@ -269,6 +278,12 @@ final class AppState {
             self?.adoptRemotePosture(state)
         }
         setupCallbacks()
+        observeStoresForWidgets()
+        // Anything ticked in a widget since this process last ran, before the
+        // first publish — so the snapshot that goes out is already the truth
+        // and the overlay clears in the same beat.
+        drainWidgetCommands()
+        WidgetCommandQueue.observe { [weak self] in self?.drainWidgetCommands() }
         statsStore.pruneShortSessions(maxSeconds: 120, sessionTypeStore: sessionTypeStore)
         // Before the session: restoring one starts the clock, which then picks
         // up where this left it rather than at the top of a fresh phase.
@@ -276,6 +291,68 @@ final class AppState {
         restoreActiveSession()
         idleNudger.attach(to: self)
         idleNudger.start()
+        adoptOnboardingStateForExistingInstalls()
+        // After restorePosture: a clock adopted from another device brings its
+        // own ratio, and this device's setting is what should win between
+        // sessions. Re-applied on every later change through the callback.
+        sitStandManager.setLimits(preferences.postureLimits)
+        preferences.onChange = { [weak self] in
+            guard let self else { return }
+            self.sitStandManager.setLimits(self.preferences.postureLimits)
+        }
+    }
+
+    // MARK: - Widgets
+
+    /// `SyncService.attach` claims every store's single `onChange` slot, so
+    /// rather than widen the hook into a list — four stores, one more
+    /// observer — the existing closure is wrapped. A local edit still
+    /// publishes itself to iCloud exactly as before, and now refreshes the
+    /// widgets on the way past.
+    private func observeStoresForWidgets() {
+        let chain = { [weak self] (existing: (() -> Void)?) -> () -> Void in
+            { existing?(); self?.publishWidgetSnapshot() }
+        }
+        statsStore.onChange = chain(statsStore.onChange)
+        habitStore.onChange = chain(habitStore.onChange)
+        sleepStore.onChange = chain(sleepStore.onChange)
+        sessionTypeStore.onChange = chain(sessionTypeStore.onChange)
+    }
+
+    /// Applies whatever was ticked in a widget while the app wasn't looking.
+    ///
+    /// `setCompleted` stamps the record with `Date()` rather than with when
+    /// the tap happened. That is a few minutes' drift at worst and it is the
+    /// safe direction: a tick absorbed late still outranks anything older on
+    /// another device, which is the only thing the stamp decides.
+    private func drainWidgetCommands() {
+        let commands = WidgetCommandQueue.drain()
+        guard !commands.isEmpty else { return }
+        for command in commands {
+            habitStore.setCompleted(command.completed, habitId: command.habitId,
+                                    on: command.dateKey)
+        }
+        // setCompleted already fires onChange, which publishes — but that is
+        // debounced, and a drain on launch should reach disk before anything
+        // else can go wrong.
+        publishWidgetSnapshot(immediately: true)
+    }
+
+    /// Rebuilds the widgets' read model from the stores as they stand.
+    /// Cheap enough to call on every edit — `WidgetBridge` coalesces the
+    /// writes — and correct by construction, since it derives rather than
+    /// accumulates.
+    func publishWidgetSnapshot(immediately: Bool = false) {
+        let snapshot = WidgetBridge.snapshot(
+            statsStore: statsStore, habitStore: habitStore, sleepStore: sleepStore,
+            sessionTypeStore: sessionTypeStore,
+            active: activeSession, suggestion: suggestedNextSession()
+        )
+        if immediately {
+            WidgetBridge.publishNow(snapshot)
+        } else {
+            WidgetBridge.publish(snapshot)
+        }
     }
 
     // MARK: - Active-session persistence
@@ -284,6 +361,10 @@ final class AppState {
     /// reboot: absolute start and target dates, so remaining time is recomputed
     /// rather than counted down from a stale number.
     private func persistActiveSession() {
+        // Every start, end, extend, switch and remote adoption comes through
+        // here, so this is the one place the widgets' copy of the running
+        // session has to be refreshed from.
+        defer { publishWidgetSnapshot() }
         defer { syncService.pushLiveSession(activeSession) }
         guard let activeSession, let data = try? JSONEncoder().encode(activeSession) else {
             UserDefaults.standard.removeObject(forKey: Self.activeSessionKey)
@@ -419,6 +500,12 @@ final class AppState {
         sleepStore.clearAll()
         statsStore.clearAll()
         sessionTypeStore.clearAll()
+        preferences.resetToDefaults()
+        // Held back until the relaunch the alert asks for: the swept defaults
+        // below give a genuine first run next launch, and putting the flow up
+        // now — over the Settings sheet the Reset button lives on — would only
+        // be in the way of the "data erased" message.
+        preferences.hasCompletedOnboarding = true
 
         // Both domains: the legacy one is still migrated on first launch, so
         // leaving it would resurrect the old session types and blocked sites.
@@ -444,11 +531,50 @@ final class AppState {
         syncService.sync()
         calendarService.refreshNextEvent()
         calendarService.startPeriodicRefresh()
+        drainWidgetCommands()
+        // Not only on change: a widget added before the app has ever
+        // published has nothing to read, and its habit picker would be empty.
+        // Ahead of the onboarding guard below, so a first run still publishes
+        // — a widget placed before the app was ever opened is exactly the
+        // case that needs it.
+        publishWidgetSnapshot(immediately: true)
 
+        // On a first run these wait for the end of onboarding: two system
+        // permission sheets over a window the user hasn't seen yet explain
+        // nothing, and the last step says what they're for.
+        guard !isOnboarding else { return }
+        requestSystemPermissions()
+    }
+
+    /// Asks for the two grants Cadence needs to do its job: the calendar, so a
+    /// session can run until the next meeting, and notifications, so it can
+    /// say when one is over.
+    func requestSystemPermissions() {
         Task { @MainActor in
             await calendarService.requestAccess()
             await notificationService.requestPermission()
         }
+    }
+
+    /// An install with history behind it was in use before there was a
+    /// first-run flow, so it gets no first run. Judged on data rather than on
+    /// a marker key: a logged session, a sleep entry or a ticked habit are all
+    /// things only somebody already using Cadence can have.
+    private func adoptOnboardingStateForExistingInstalls() {
+        guard !preferences.hasCompletedOnboarding else { return }
+        let hasSessions = statsStore.allDays.contains { !$0.sessionLog.isEmpty }
+        let hasSleep = sleepStore.earliestDate != nil
+        let hasHabits = habitStore.earliestCompletionDate != nil
+        guard hasSessions || hasSleep || hasHabits else { return }
+        preferences.hasCompletedOnboarding = true
+    }
+
+    /// Ends the first-run flow, whether it was worked through or skipped —
+    /// either way the questions have been answered and don't come back.
+    func finishOnboarding() {
+        preferences.hasCompletedOnboarding = true
+        habitStore.pruneEmptyNames()
+        requestSystemPermissions()
     }
 
     // MARK: - Session Control
@@ -656,6 +782,7 @@ final class AppState {
     /// toward the type furthest from its daily goal — so every goal gets met
     /// without the user planning anything.
     func suggestedNextSession(at now: Date = Date()) -> SessionSuggestion? {
+        guard preferences.suggestionsEnabled else { return nil }
         statsStore.ensureToday()
         let stats = statsStore.today
         let types = sessionTypeStore.orderedTypes
@@ -663,9 +790,11 @@ final class AppState {
             max(0, config.dailyGoalMinutes - stats.minutes(for: config.id))
         }
 
-        // Keeps a suggested block from overrunning the next calendar event.
+        // Keeps a suggested block from overrunning the next calendar event —
+        // unless the user would rather the calendar stayed out of it.
         func fitBeforeNextEvent(_ minutes: Int) -> Int {
-            guard let seconds = calendarService.durationUntilNextEvent else { return minutes }
+            guard preferences.suggestionsFollowCalendar,
+                  let seconds = calendarService.durationUntilNextEvent else { return minutes }
             return max(1, min(minutes, Int(seconds / 60)))
         }
 
@@ -682,7 +811,8 @@ final class AppState {
         // the one just finishing instead of the next one.
         let coveredTolerance: TimeInterval = 2 * 60
         let imminentWindow: TimeInterval = 5 * 60
-        if let meeting = calendarService.timedEventsToday
+        if preferences.suggestionsFollowCalendar,
+           let meeting = calendarService.timedEventsToday
             .sorted(by: { $0.startDate < $1.startDate })
             .first(where: { $0.endDate > reference + coveredTolerance
                 && $0.startDate.timeIntervalSince(reference) < imminentWindow }),
@@ -711,9 +841,11 @@ final class AppState {
             let pick = breaks.filter { remaining($0) > 0 }.max { remaining($0) < remaining($1) }
                 ?? breaks.first
             if let pick {
+                // A break stretched to chip away at its goal, but no more
+                // than five minutes past the length you asked breaks to be.
                 let minutes = remaining(pick) > 0
-                    ? min(max(remaining(pick), 5), 15)
-                    : Constants.Suggestions.breakMinutes
+                    ? min(max(remaining(pick), 5), preferences.breakBlockMinutes + 5)
+                    : preferences.breakBlockMinutes
                 return SessionSuggestion(config: pick, minutes: fitBeforeNextEvent(minutes), reason: breakReason(at: now))
             }
         }
@@ -725,8 +857,8 @@ final class AppState {
             ?? focusTypes.first {
             let left = remaining(pick)
             let minutes = left > 0
-                ? min(max(left, 15), Constants.Suggestions.focusBlockMinutes)
-                : Constants.Suggestions.focusBlockMinutes
+                ? min(max(left, 15), preferences.focusBlockMinutes)
+                : preferences.focusBlockMinutes
             let reason: String?
             if pick.dailyGoalMinutes > 0 {
                 reason = left > 0
@@ -873,8 +1005,16 @@ final class AppState {
 
     // MARK: - Post-session reflection
 
-    /// Puts the reflection prompt up for a session that just finished.
+    /// Puts the reflection prompt up for a session that just finished — for
+    /// the types that asked to be asked.
+    ///
+    /// Switching the prompt off for a type silences it and nothing else: the
+    /// session is logged either way, and `editReflection` still opens the same
+    /// form from the day's list, so a Meeting you normally wouldn't write up
+    /// can still be written up on the day one is worth a note.
     private func promptForReflection(_ entry: SessionEntry) {
+        let wantsPrompt = sessionTypeStore.displayConfig(for: entry.category)?.reflectionEnabled ?? true
+        guard wantsPrompt else { return }
         pendingReflection = PendingReflection(
             entryId: entry.id,
             typeId: entry.category,
@@ -983,9 +1123,9 @@ final class AppState {
         }
         menuBarIcon = sessionTypeStore.config(for: session.typeId)?.icon ?? "clock.fill"
         if isInOvertime {
-            menuBarTimerText = "+" + TimeFormatting.mmss(session.overtime)
+            menuBarTimerText = TimeFormatting.sessionClock(session.overtime, isOvertime: true)
         } else if timerEngine.isRunning {
-            menuBarTimerText = TimeFormatting.mmss(timerEngine.remaining)
+            menuBarTimerText = TimeFormatting.sessionClock(timerEngine.remaining)
         } else {
             menuBarTimerText = nil
         }
