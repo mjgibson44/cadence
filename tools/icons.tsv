@@ -131,3 +131,164 @@ IconStethoscope	lucide:stethoscope	Life	stethoscope doctor health appointment
 IconPill	lucide:pill	Life	pill medication vitamins health
 IconGuitar	lucide:guitar	Life	guitar music practice instrument
 IconPalette	lucide:palette	Life	palette art paint creative hobby
+
+# Added for more choice in the picker.
+IconCalculator	lucide:calculator	Work	calculator math numbers accounts
+IconClipboard	lucide:clipboard-list	Work	clipboard list checklist tasks
+IconNotebook	lucide:notebook-pen	Work	notebook journal notes writing
+IconPresentation	lucide:presentation	Work	presentation slides talk
+IconKanban	lucide:kanban	Work	kanban board planning project
+IconLightbulb	lucide:lightbulb	Work	lightbulb idea think
+IconRocket	lucide:rocket	Work	rocket launch ship
+IconPuzzle	lucide:puzzle	Work	puzzle problem solve
+IconDatabase	feather:database	Work	database data
+IconServer	feather:server	Work	server infrastructure
+IconCpu	feather:cpu	Work	cpu chip hardware
+IconKeyboard	lucide:keyboard	Work	keyboard typing
+IconMessage	feather:message-square	Work	message chat slack
+IconMessageCircle	feather:message-circle	Work	message chat text
+IconInbox	feather:inbox	Work	inbox email triage
+IconSend	feather:send	Work	send share
+IconNewspaper	lucide:newspaper	Work	newspaper news reading
+IconLibrary	lucide:library	Work	library books study
+IconLanguages	lucide:languages	Work	languages translate language learning
+IconGitBranch	feather:git-branch	Work	git branch code
+IconBug	lucide:bug	Work	bug debug fix
+IconHammer	lucide:hammer	Work	hammer build diy
+IconWrench	lucide:wrench	Work	wrench fix repair
+IconTimer	lucide:timer	Work	timer stopwatch pomodoro
+IconHourglass	lucide:hourglass	Work	hourglass time wait
+IconAlarm	lucide:alarm-clock	Work	alarm clock wake
+IconCalendarCheck	lucide:calendar-check	Work	calendar check done schedule
+IconStickyNote	lucide:sticky-note	Work	sticky note reminder
+IconFolderPlus	feather:folder-plus	Work	folder new project
+IconLayers	feather:layers	Work	layers stack
+IconHandshake	lucide:handshake	Work	handshake deal meeting partner
+IconPenTool	feather:pen-tool	Work	pen tool design
+IconLayout	feather:layout	Work	layout design ui
+IconSchool	lucide:school	Work	school class learn
+IconBackpack	lucide:backpack	Work	backpack school bag
+IconFlower	lucide:flower-2	Rest	flower bloom garden
+IconTreePine	lucide:tree-pine	Rest	tree pine forest nature
+IconTrees	lucide:trees	Rest	trees forest park nature
+IconTent	lucide:tent	Rest	tent camping outdoors
+IconCloudSun	lucide:cloud-sun	Rest	weather cloud sun
+IconSnowflake	lucide:snowflake	Rest	snowflake snow winter cold
+IconMoonStar	lucide:moon-star	Rest	moon star night
+IconBedDouble	lucide:bed-double	Rest	bed double sleep nap
+IconLamp	lucide:lamp	Rest	lamp evening reading light
+IconArmchair	lucide:armchair	Rest	armchair chair relax sit
+IconRadio	lucide:radio	Rest	radio listen
+IconPodcast	lucide:podcast	Rest	podcast listen audio
+IconDisc	lucide:disc-3	Rest	disc record album music
+IconPiano	lucide:piano	Rest	piano keys music practice
+IconDrum	lucide:drum	Rest	drum music practice
+IconMicVocal	lucide:mic-vocal	Rest	sing vocal karaoke
+IconClapperboard	lucide:clapperboard	Rest	clapperboard movie film
+IconPopcorn	lucide:popcorn	Rest	popcorn movie cinema
+IconTicket	lucide:ticket	Rest	ticket event show concert
+IconDice	lucide:dice-5	Rest	dice board game play
+IconPaintbrush	lucide:paintbrush	Rest	paintbrush paint art
+IconBrush	lucide:brush	Rest	brush art craft
+IconFeather	feather:feather	Rest	feather write light
+IconShell	lucide:shell	Rest	shell beach sea
+IconLaugh	lucide:laugh	Rest	laugh joy happy fun
+IconGlasses	lucide:glasses	Rest	glasses read eyes
+IconEye	feather:eye	Rest	eye look screen break
+IconEyeOff	feather:eye-off	Rest	eye off screen free no screens
+IconSmartphone	feather:smartphone	Rest	phone smartphone screen time
+IconPhoneOff	feather:phone-off	Rest	phone off no phone disconnect
+IconBattery	lucide:battery-charging	Rest	battery charge recharge energy
+IconFlameKindling	lucide:flame-kindling	Rest	fire candle cozy
+IconLampDesk	lucide:lamp-desk	Rest	desk lamp study late
+IconPersonStanding	lucide:person-standing	Move	standing stand posture person
+IconTrophy	lucide:trophy	Move	trophy win goal
+IconMedal	lucide:medal	Move	medal race achievement
+IconVolleyball	lucide:volleyball	Move	volleyball ball sport team
+IconGoal	lucide:goal	Move	goal flag target
+IconSailboat	lucide:sailboat	Move	sailboat sail boat water
+IconShip	lucide:ship	Move	ship boat
+IconBus	lucide:bus	Move	bus commute transit
+IconTrain	lucide:train-front	Move	train commute transit
+IconMap	feather:map	Move	map explore travel
+IconRoute	lucide:route	Move	route run path distance
+IconSignpost	lucide:signpost	Move	signpost direction hike
+IconMountainSnow	lucide:mountain-snow	Move	mountain snow ski climb
+IconTreeDeciduous	lucide:tree-deciduous	Move	tree walk park
+IconHand	lucide:hand	Move	hand wave stretch
+IconTimerReset	lucide:timer-reset	Move	timer reset interval
+IconSwords	lucide:swords	Move	swords fencing martial arts spar
+IconAnchor	feather:anchor	Move	anchor sea sail
+IconFish	lucide:fish	Move	fish swim fishing
+IconBird	lucide:bird	Move	bird birdwatching walk
+IconPawPrint	lucide:paw-print	Move	paw pet walk dog
+IconRabbit	lucide:rabbit	Move	rabbit fast sprint
+IconTurtle	lucide:turtle	Move	turtle slow steady
+IconScale	lucide:scale	Move	scale balance weigh
+IconWeight	lucide:weight	Move	weight weigh in
+IconTrendingDown	feather:trending-down	Move	trending down lose less
+IconBarChart	feather:bar-chart	Move	bar chart progress
+IconApple	lucide:apple	Food	apple fruit snack
+IconBanana	lucide:banana	Food	banana fruit snack
+IconCherry	lucide:cherry	Food	cherry fruit
+IconGrape	lucide:grape	Food	grape fruit
+IconCitrus	lucide:citrus	Food	citrus orange lemon vitamin
+IconBeef	lucide:beef	Food	beef meat protein
+IconDrumstick	lucide:drumstick	Food	drumstick chicken protein
+IconSandwich	lucide:sandwich	Food	sandwich lunch
+IconCroissant	lucide:croissant	Food	croissant breakfast pastry
+IconCake	lucide:cake	Food	cake birthday dessert
+IconCakeSlice	lucide:cake-slice	Food	cake slice dessert sweet
+IconIceCream	lucide:ice-cream-cone	Food	ice cream dessert sweet
+IconCandy	lucide:candy	Food	candy sweets sugar
+IconLollipop	lucide:lollipop	Food	lollipop candy sugar
+IconMilk	lucide:milk	Food	milk dairy
+IconBeer	lucide:beer	Food	beer alcohol drink
+IconMartini	lucide:martini	Food	martini cocktail drink
+IconWheat	lucide:wheat	Food	wheat grain bread gluten
+IconNut	lucide:nut	Food	nut snack protein
+IconVegan	lucide:vegan	Food	vegan plant based vegetables
+IconChefHat	lucide:chef-hat	Food	chef cook cooking meal prep
+IconCookingPot	lucide:cooking-pot	Food	pot cook stew
+IconMicrowave	lucide:microwave	Food	microwave reheat
+IconRefrigerator	lucide:refrigerator	Food	fridge refrigerator groceries
+IconEggFried	lucide:egg-fried	Food	egg fried breakfast
+IconUtensilsCrossed	lucide:utensils-crossed	Food	fasting restaurant eat out
+IconWineOff	lucide:wine-off	Food	no alcohol sober dry
+IconBeerOff	lucide:beer-off	Food	no beer sober dry
+IconCigaretteOff	lucide:cigarette-off	Food	no smoking quit
+IconMilkOff	lucide:milk-off	Food	no dairy lactose
+IconSyringe	lucide:syringe	Life	syringe injection vaccine
+IconThermometer	feather:thermometer	Life	thermometer temperature sick
+IconBandage	lucide:bandage	Life	bandage first aid heal
+IconTablets	lucide:tablets	Life	tablets vitamins supplements
+IconHospital	lucide:hospital	Life	hospital doctor appointment
+IconShowerHead	lucide:shower-head	Life	shower wash
+IconWashingMachine	lucide:washing-machine	Life	laundry washing machine
+IconShirt	lucide:shirt	Life	shirt clothes laundry outfit
+IconSprayCan	lucide:spray-can	Life	spray clean cleaning
+IconWallet	lucide:wallet	Life	wallet money spend
+IconPiggyBank	lucide:piggy-bank	Life	piggy bank save savings
+IconReceipt	lucide:receipt	Life	receipt expense budget
+IconCoins	lucide:coins	Life	coins money budget
+IconBanknote	lucide:banknote	Life	banknote cash money
+IconLandmark	lucide:landmark	Life	bank landmark finance
+IconChurch	lucide:church	Life	church faith worship
+IconHandHeart	lucide:hand-heart	Life	kindness give charity volunteer
+IconHeartHandshake	lucide:heart-handshake	Life	support care help
+IconUser	feather:user	Life	person me self
+IconUserPlus	feather:user-plus	Life	friend meet social
+IconCarFront	lucide:car-front	Life	car drive commute
+IconFuel	lucide:fuel	Life	fuel gas petrol
+IconKeyRound	lucide:key-round	Life	key home
+IconPartyPopper	lucide:party-popper	Life	party celebrate
+IconCalendarHeart	lucide:calendar-heart	Life	date anniversary
+IconMailbox	lucide:mailbox	Life	mailbox post letters
+IconRecycle	lucide:recycle	Life	recycle environment waste
+IconPlug	lucide:plug	Life	plug charge unplug
+IconWifiOff	feather:wifi-off	Life	wifi offline disconnect
+IconHousePlus	lucide:house-plus	Life	house home chores
+IconBlossom	lucide:flower	Life	plant water plants
+IconSmilePlus	lucide:smile-plus	Life	smile gratitude kind
+IconSun2	lucide:sun-medium	Life	sun daylight outside
+IconSparkle	lucide:sparkle	Life	sparkle clean tidy

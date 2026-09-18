@@ -127,6 +127,12 @@ extension WidgetSnapshot {
             guard dayIndex < habit.kept.count, habit.kept[dayIndex] != command.completed
             else { continue }
             habit.kept[dayIndex] = command.completed
+            // Both end on today, so the same day sits the same distance from
+            // the end of each.
+            let trailIndex = habit.trail.count - (keys.count - dayIndex)
+            if habit.trail.indices.contains(trailIndex) {
+                habit.trail[trailIndex] = command.completed
+            }
             // Only today moves the streak a widget can show. With the grace
             // day, an unticked today reports the run ending yesterday — so
             // ticking it extends that run by one and unticking undoes it.

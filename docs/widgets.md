@@ -99,15 +99,16 @@ life. Tested as
 | `Today` | H7 — habits and the running session | medium |
 | `HabitsToday` | H1 — today's habits, tickable | small, medium |
 | `HabitWeek` | B2 / H6 — each habit's week | small, medium |
+| `HabitTrail` | H8 — each habit's last 14 / 28 days, rolling, with its streak | small, medium |
 | `Week` | B1 / C1 — seven day ribbons | small, medium |
 | `WeekCard` | D1 — the Week page | large |
 | `TodayColumn` | A1 — the Day page's hour column | small |
 | `DayRibbon` | A4 — the day on one track | small |
 
-Three of them carry `SelectHabitsIntent`, so the user can pick which habits
-show. Unconfigured, they take the first five from `enabledHabits`, which is
-already sorted by `sortOrder` — the order the user dragged them into on the
-Habit page.
+Four of them carry `SelectHabitsIntent`, so the user can pick which habits
+show. Unconfigured, they take the first five (six for `HabitTrail`) from
+`enabledHabits`, which is already sorted by `sortOrder` — the order the habits
+are listed in Settings.
 
 **Five is the cap, measured rather than guessed:** rows are 15pt on a 7pt
 rhythm and a small widget's header leaves 119. A sixth overflows by 3. The

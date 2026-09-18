@@ -164,6 +164,9 @@ struct StreakChip: View {
     let color: Color
     let width: CGFloat
     var fontSize: CGFloat = 10.5
+    /// Pinned by grids that line their cells up with it; its own padding
+    /// otherwise.
+    var height: CGFloat?
 
     var body: some View {
         Text("\(streak)")
@@ -172,8 +175,8 @@ struct StreakChip: View {
             .foregroundStyle(streak > 0 ? Theme.onFill : Theme.textSecondary)
             .lineLimit(1)
             .minimumScaleFactor(0.7)
-            .padding(.vertical, 3)
-            .frame(width: width)
+            .padding(.vertical, height == nil ? 3 : 0)
+            .frame(width: width, height: height)
             .background(streak > 0 ? color : Theme.widgetCellEmpty)
             .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
     }
