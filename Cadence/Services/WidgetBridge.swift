@@ -34,6 +34,9 @@ enum WidgetBridge {
             calendar.date(byAdding: .day, value: -$0, to: todayStart)
         }
         let dayKeys = dayDates.map(DayKey.key(for:))
+        let trailKeys: [String] = (0..<HabitBrief.trailLength).reversed().compactMap {
+            calendar.date(byAdding: .day, value: -$0, to: todayStart).map(DayKey.key(for:))
+        }
         let statsByDay = Dictionary(
             statsStore.allDays.map { ($0.date, $0) }, uniquingKeysWith: { _, last in last }
         )
@@ -72,6 +75,7 @@ enum WidgetBridge {
                     id: habit.id, name: habit.name, icon: habit.icon,
                     colorName: habit.colorName,
                     kept: dayKeys.map { habitStore.isCompleted(habit.id, on: $0) },
+                    trail: trailKeys.map { habitStore.isCompleted(habit.id, on: $0) },
                     // asOf, not endingOn: today's grace day is the difference
                     // between "still open" and "broken", and a widget that got
                     // that wrong would be wrong all morning, every morning.

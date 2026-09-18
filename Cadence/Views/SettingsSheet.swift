@@ -47,7 +47,6 @@ struct SettingsContent: View {
     @State private var newSiteText = ""
     @State private var isAddingSite = false
     @FocusState private var focusedHabitId: String?
-    @State private var draggedHabitId: String?
     @State private var pendingDeletion: PendingDeletion?
     @State private var isConfirmingReset = false
     @State private var didReset = false
@@ -401,24 +400,10 @@ struct SettingsContent: View {
                 habitRow(habit)
             }
         }
-        // Drops that land between rows still end the drag cleanly.
-        .onDrop(of: [.text], isTargeted: nil) { _ in
-            draggedHabitId = nil
-            return true
-        }
     }
 
     private func habitRow(_ habit: Habit) -> some View {
         HStack {
-            Image(systemName: "line.3.horizontal")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Theme.textSecondary)
-                .frame(width: 16, height: 26)
-                .contentShape(Rectangle())
-                .onDrag {
-                    draggedHabitId = habit.id
-                    return NSItemProvider(object: habit.id as NSString)
-                }
             StylePicker(icon: habit.icon, colorName: habit.colorName) { icon, colorName in
                 var updated = habit
                 updated.icon = icon
@@ -456,10 +441,6 @@ struct SettingsContent: View {
                 }
             }
         }
-        .opacity(draggedHabitId == habit.id ? 0.4 : 1)
-        .onDrop(of: [.text], delegate: HabitDropDelegate(
-            targetId: habit.id, draggedId: $draggedHabitId, store: state.habitStore
-        ))
     }
 
     private func addHabit(after targetId: String? = nil) {
@@ -675,28 +656,5 @@ struct SettingsContent: View {
                     .foregroundStyle(Theme.textSecondary)
             }
         }
-    }
-}
-
-/// Reorders the habit list live as the dragged row passes over its neighbors.
-private struct HabitDropDelegate: DropDelegate {
-    let targetId: String
-    @Binding var draggedId: String?
-    let store: HabitStore
-
-    func dropEntered(info: DropInfo) {
-        guard let draggedId, draggedId != targetId else { return }
-        withAnimation(.easeInOut(duration: 0.15)) {
-            store.move(id: draggedId, to: targetId)
-        }
-    }
-
-    func dropUpdated(info: DropInfo) -> DropProposal? {
-        DropProposal(operation: .move)
-    }
-
-    func performDrop(info: DropInfo) -> Bool {
-        draggedId = nil
-        return true
     }
 }

@@ -117,6 +117,7 @@ final class WidgetRenderTests: XCTestCase {
             ("Movement", "bolt.fill", .red, 13),
             ("Sleep 8 hours", "moon", .indigo, 3),
             ("Meditate", "heart", .pink, 0),
+            ("Read", "book", .yellow, 6),
         ]
         for (index, spec) in specs.enumerated() {
             let id = habits.add(name: spec.0)
@@ -163,11 +164,15 @@ final class WidgetRenderTests: XCTestCase {
                size: Family.small)
         render(HabitWeekView(entry: entry, familyOverride: .systemSmall), "B2-habit-week-small",
                size: Family.small)
+        render(HabitTrailView(entry: entry, familyOverride: .systemSmall), "H8-habit-trail-small",
+               size: Family.small)
         render(HabitsTodayView(entry: entry), "H1-habits-today", size: Family.small)
 
         render(WeekView(entry: entry, familyOverride: .systemMedium), "C1-week-medium",
                size: Family.medium)
         render(HabitWeekView(entry: entry, familyOverride: .systemMedium), "H6-habit-week-medium",
+               size: Family.medium)
+        render(HabitTrailView(entry: entry, familyOverride: .systemMedium), "H8-habit-trail-medium",
                size: Family.medium)
         render(TodayView(entry: entry), "H7-today", size: Family.medium)
 
@@ -183,8 +188,8 @@ final class WidgetRenderTests: XCTestCase {
     /// told apart from data that was wrong before it got drawn.
     func testTheSeededDayIsWhatTheRendersClaim() {
         let (snapshot, _) = seeded()
-        XCTAssertEqual(snapshot.habits.count, 5)
-        XCTAssertEqual(snapshot.habitsKeptToday, 2, "three of the five are still open at 2pm")
+        XCTAssertEqual(snapshot.habits.count, 6)
+        XCTAssertEqual(snapshot.habitsKeptToday, 3, "three of the six are still open at 2pm")
         XCTAssertNotNil(snapshot.active)
         XCTAssertEqual(snapshot.weekKeys.count, 7)
         XCTAssertFalse(snapshot.days.isEmpty)

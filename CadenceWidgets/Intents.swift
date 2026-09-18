@@ -86,9 +86,8 @@ struct HabitEntityQuery: EntityQuery {
 ///
 /// Leaving it empty is the common case and needs to work well:
 /// `HabitStore.enabledHabits` is already sorted by `sortOrder` — the order the
-/// user dragged them into on the Habit page — so an unconfigured widget shows
-/// the first few in that order. The habits someone put at the top are the ones
-/// they care about, which is right more often than any cleverer rule.
+/// habits are listed in Settings — so an unconfigured widget shows the first
+/// few in that order.
 struct SelectHabitsIntent: WidgetConfigurationIntent {
     static var title: LocalizedStringResource = "Choose Habits"
     static var description: IntentDescription {

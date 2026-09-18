@@ -189,6 +189,23 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(habit?.kept[(mondayIndex ?? 0) + 1], false)
     }
 
+    /// The trail runs further back than `days`, and still ends on today.
+    func testTheTrailReachesPastTheDaysAndEndsOnToday() {
+        let (stats, habits, sleep, types) = makeStores()
+        let id = habits.add(name: "Water")
+        habits.setCompleted(true, habitId: id, on: "2026-09-16")
+        habits.setCompleted(true, habitId: id, on: "2026-08-20")   // 27 days back
+
+        let snapshot = build(stats: stats, habits: habits, sleep: sleep, types: types,
+                             now: date("2026-09-16 14:11"))
+
+        let trail = snapshot.habits[0].trail
+        XCTAssertEqual(trail.count, HabitBrief.trailLength)
+        XCTAssertEqual(trail.last, true)
+        XCTAssertEqual(trail.first, true, "the oldest cell is four weeks back, less a day")
+        XCTAssertEqual(Array(trail.suffix(snapshot.days.count)), snapshot.habits[0].kept)
+    }
+
     func testTheWeekAHabitReportsLeavesDaysTheWeekHasNotReachedUndecided() {
         let (stats, habits, sleep, types) = makeStores()
         let id = habits.add(name: "Water")
@@ -224,6 +241,7 @@ final class WidgetSnapshotTests: XCTestCase {
         ])
 
         XCTAssertTrue(ticked.habits[0].keptToday)
+        XCTAssertEqual(ticked.habits[0].trail.last, true, "the trail's today is the same today")
         XCTAssertEqual(ticked.habits[0].streak, 4, "ticking today extends the run it was holding")
         XCTAssertEqual(ticked.habitsKeptToday, 1)
     }

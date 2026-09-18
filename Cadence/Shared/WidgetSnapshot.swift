@@ -20,7 +20,7 @@ struct WidgetSnapshot: Codable, Equatable {
     /// Bumped when a field the widgets rely on changes meaning. A snapshot
     /// from a newer app than the extension is ignored rather than
     /// mis-rendered; the next publish from the matching build replaces it.
-    static let currentVersion = 1
+    static let currentVersion = 2
 
     var version: Int = WidgetSnapshot.currentVersion
     var generatedAt: Date
@@ -172,10 +172,17 @@ struct HabitBrief: Codable, Equatable, Identifiable {
     var colorName: NamedColor
     /// Kept on each of the snapshot's 14 days, in the same order.
     var kept: [Bool]
+    /// Kept on each of the last `trailLength` days, oldest first, ending
+    /// today — longer than `kept` because a habit's own history is one bit a
+    /// day, where a `DayBrief` is every span in it. For the habit trail,
+    /// which has room for more days than the rest of the snapshot carries.
+    var trail: [Bool]
     /// What `HabitStore.streak(for:asOf:)` says — **with today's grace day**.
     /// At 2pm a night-time habit is necessarily still unticked, and a widget
     /// that read that as a broken run would be lying.
     var streak: Int
+
+    static let trailLength = 28
 
     var color: Color { colorName.color }
 

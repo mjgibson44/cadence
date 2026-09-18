@@ -188,8 +188,9 @@ final class HabitStore {
         }
     }
 
-    /// Moves the habit `id` to the list position of `targetId` (drag reorder),
-    /// renumbering every sortOrder to match.
+    /// Moves the habit `id` to the list position of `targetId`, renumbering
+    /// every sortOrder to match. Settings no longer offers reordering; this
+    /// stays for the sortOrder merge tests.
     func move(id: String, to targetId: String) {
         var ordered = habits.sorted { $0.sortOrder < $1.sortOrder }
         guard let from = ordered.firstIndex(where: { $0.id == id }),
