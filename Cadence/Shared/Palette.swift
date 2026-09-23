@@ -102,9 +102,8 @@ enum Theme {
     /// on it still reads.
     static let highlight = accent.opacity(0.4)
 
-    // Entry kinds without a session type behind them: meals and mood entries
-    // carry their own colors, matching their icons.
-    static let food = Color(hex: 0x67CC2D)
+    // Entries with no session type behind them carry their own color,
+    // matching their icon.
     static let mood = Color(hex: 0xB75D1D)
 
     // Summary status bands: on target / off target / well off target.

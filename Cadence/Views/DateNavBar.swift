@@ -1,18 +1,19 @@
 import SwiftUI
 
-/// The bar under the tabs on every period page: what's being shown on the
-/// left, and everything that acts on it on the right — a step back, a step
+/// The bar under the tabs on the Day page: which day is being shown on the
+/// left, and the ways to move between days on the right — a step back, a step
 /// forward (dead once the present is reached, since there is nothing recorded
-/// past it), a calendar to jump to a date, the add menu, and settings.
+/// past it), and a calendar to jump to a date.
 ///
-/// One bar for every page, so stepping through days, weeks, months and years
-/// is the same gesture in the same place. Its height matches the tab row's,
-/// and its title starts on the same gutter as the tab labels above it.
+/// Only the Day page has one. The summary pages are rolling windows ending
+/// today, so there is nothing to step through; everything that isn't about
+/// one page — search, the add menu, settings — sits on the tab row above.
+/// Its height matches that row's, and its title starts on the same gutter as
+/// the tab labels above it.
 struct DateNavBar: View {
-    let state: AppState
-    /// The lead half of the title: a day's date, a week's range, a year.
+    /// The lead half of the title: the day's date, or "Today".
     let title: String
-    /// The quiet half — a day's weekday. The longer periods have none.
+    /// The quiet half — the weekday. Today goes without one.
     var subtitle: String? = nil
     /// False on the present, where the arrow has nowhere to go.
     let canGoForward: Bool
@@ -20,14 +21,13 @@ struct DateNavBar: View {
     let selection: Date
     let onBack: () -> Void
     let onForward: () -> Void
-    /// The day picked from the calendar. The page decides what to make of it:
-    /// the Day page shows that day, the Week page the week holding it.
+    /// The day picked from the calendar.
     let onPick: (Date) -> Void
 
     static let height: CGFloat = 48
     /// The square each control draws under itself when hovered. They sit
-    /// flush against each other, so the row reads as one set of controls
-    /// rather than five scattered icons.
+    /// flush against each other, so a row reads as one set of controls rather
+    /// than a handful of scattered icons.
     static let buttonBox: CGFloat = 36
     static let iconSize: CGFloat = 20
     /// What the controls actually catch: the full height of the bar, so a
@@ -59,12 +59,6 @@ struct DateNavBar: View {
                     NavArrow(symbol: "chevron.right", isEnabled: canGoForward,
                              help: "Forward", action: onForward)
                     CalendarPickerButton(selection: selection, onPick: onPick)
-                    AddMenuButton(state: state)
-                    IconButton(symbol: "gearshape", size: Self.iconSize,
-                               box: Self.buttonBox, hit: Self.buttonHit) {
-                        state.activePanel = .settings
-                    }
-                    .help("Settings")
                 }
                 .padding(.trailing, -Self.edgeInset)
             }
@@ -163,11 +157,8 @@ struct AddMenuButton: View {
                 row(verb: "Start", name: "Session", icon: "cursorarrow", color: Theme.accent) {
                     state.beginSessionFromMenu()
                 }
-                row(verb: "Add Entry", name: "Mood", icon: "heart", color: Theme.mood) {
+                row(verb: "Add Entry", name: "Entry", icon: "heart", color: Theme.mood) {
                     state.beginNewEntry()
-                }
-                row(verb: "Add Entry", name: "Food", icon: "drop", color: Theme.food) {
-                    state.beginNewEntry(kind: .food)
                 }
             }
             .padding(8)
@@ -175,9 +166,9 @@ struct AddMenuButton: View {
         }
     }
 
-    /// Five rows and the padding around them — what the phone's sheet needs
+    /// Four rows and the padding around them — what the phone's sheet needs
     /// to show the menu without a scroll.
-    private static let panelHeight: CGFloat = 5 * 33 + 16
+    private static let panelHeight: CGFloat = 4 * 33 + 16
 
     private func row(verb: String, name: String, icon: String, color: Color,
                      action: @escaping () -> Void) -> some View {

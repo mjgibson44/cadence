@@ -127,7 +127,7 @@ struct SearchResultsList: View {
         }
         VStack(alignment: .leading, spacing: DayLayout.listRowGap) {
             if terms.isEmpty {
-                note("Search everything you’ve written: notes, feelings, symptoms, meals, session types.")
+                note("Search everything you’ve written: your entries, your nights, session types.")
             } else if results.hits.isEmpty {
                 note("No matches for “\(query.trimmingCharacters(in: .whitespacesAndNewlines))”.")
             } else {

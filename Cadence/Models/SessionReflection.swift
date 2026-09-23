@@ -1,84 +1,100 @@
 import Foundation
 
-/// The overall read on a session. One of three, so a finished session can
-/// carry a single mood chip in the summary lists.
-enum SessionMood: String, Codable, CaseIterable, Identifiable {
-    case great, meh, low
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .great: "Great"
-        case .meh: "Meh"
-        case .low: "Low"
-        }
-    }
-}
-
-/// What the user said about a session once it ended: an overall mood, any
-/// number of feelings, and free text.
+/// What the user wrote about a session, a meal or a moment: one piece of free
+/// text, and nothing else.
 ///
-/// Every answer is optional. Skipping the initial prompt stores nothing, and
-/// a reflection that's only a note — or only a mood — is perfectly valid. An
-/// empty reflection may also be retained as a dated sync marker after an edit
-/// clears older answers.
+/// It used to be a questionnaire — an overall mood, feeling chips, health
+/// chips, and a meal's ingredients and how it sat. Those are gone; everything
+/// is said in the one box now. Nothing written under the old form is lost:
+/// `init(from:)` folds every answer it finds into the text, so a reflection
+/// saved as chips reads back as a sentence.
+///
+/// The text is optional. Skipping the prompt stores nothing, and an empty
+/// reflection may still be retained as a dated sync marker after an edit
+/// cleared what was there.
 struct SessionReflection: Codable, Equatable {
-    var mood: SessionMood?
-    var feelings: [String]
-    var health: [String]
     var notes: String
-    /// Set when this entry is a meal: what was in it and how it sat. Nil on
-    /// everything else, which is how a meal is told apart from a session or a
-    /// plain written entry.
-    var food: FoodLog?
     /// When this was written, which is *later* than the session it describes.
     /// Sync stamps the session record with it so a reflection added on one
     /// device beats the other device's copy of the same, un-reflected session.
     var savedAt: Date
 
-    init(mood: SessionMood? = nil, feelings: [String] = [], health: [String] = [],
-         notes: String = "", food: FoodLog? = nil, savedAt: Date = Date()) {
-        self.mood = mood
-        self.feelings = feelings
-        self.health = health
+    init(notes: String = "", savedAt: Date = Date()) {
         self.notes = notes
-        self.food = food
         self.savedAt = savedAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case notes, savedAt
+    }
+
+    /// The questionnaire's keys, still on every record written before this
+    /// change — and still arriving from a device that hasn't updated.
+    private enum LegacyKeys: String, CodingKey {
+        case mood, feelings, health, food
+    }
+
+    private enum LegacyFoodKeys: String, CodingKey {
+        case meal, ingredients, before, after
     }
 
     /// Written by hand rather than synthesized: a missing key here should mean
     /// "not answered", not a decode failure that drops the whole session log.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        mood = try container.decodeIfPresent(SessionMood.self, forKey: .mood)
-        feelings = try container.decodeIfPresent([String].self, forKey: .feelings) ?? []
-        health = try container.decodeIfPresent([String].self, forKey: .health) ?? []
-        notes = try container.decodeIfPresent(String.self, forKey: .notes) ?? ""
-        food = try container.decodeIfPresent(FoodLog.self, forKey: .food)
         savedAt = try container.decodeIfPresent(Date.self, forKey: .savedAt) ?? Date()
+
+        let written = try container.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        let legacy = try decoder.container(keyedBy: LegacyKeys.self)
+        // In the order the old form asked them, so a merged reflection reads
+        // the way the entry used to be laid out: the meal, then the mood and
+        // feelings, then what was written underneath.
+        var answers: [String] = []
+        if let food = try? legacy.nestedContainer(keyedBy: LegacyFoodKeys.self, forKey: .food) {
+            if let meal = try food.decodeIfPresent(String.self, forKey: .meal) {
+                answers.append(meal)
+            }
+            for key in [LegacyFoodKeys.ingredients, .before, .after] {
+                answers += (try? food.decodeIfPresent([String].self, forKey: key)) ?? []
+            }
+        }
+        if let mood = try legacy.decodeIfPresent(String.self, forKey: .mood) {
+            answers.append(mood.capitalized)
+        }
+        for key in [LegacyKeys.feelings, .health] {
+            answers += try legacy.decodeIfPresent([String].self, forKey: key) ?? []
+        }
+        notes = Self.joined(answers + [written])
+    }
+
+    /// Only the text is written back, so a record migrates the first time it
+    /// is saved and the old keys never come round again.
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(notes, forKey: .notes)
+        try container.encode(savedAt, forKey: .savedAt)
     }
 
     var trimmedNotes: String {
         notes.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// Nothing is currently shown for this reflection. A meal with nothing
-    /// picked and nothing written counts as empty too — it would file as a
-    /// timestamp with no meal in it.
-    var isEmpty: Bool {
-        mood == nil && feelings.isEmpty && health.isEmpty && trimmedNotes.isEmpty
-            && (food?.isEmpty ?? true)
+    /// Nothing is currently shown for this reflection.
+    var isEmpty: Bool { trimmedNotes.isEmpty }
+
+    /// Several separate things said, run together as one piece of text: each
+    /// closed with a full stop unless it already ends in punctuation of its
+    /// own, blanks dropped.
+    static func joined(_ pieces: [String]) -> String {
+        var text = ""
+        for piece in pieces.map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) })
+        where !piece.isEmpty {
+            guard let last = text.last else {
+                text = piece
+                continue
+            }
+            text += (".!?".contains(last) ? " " : ". ") + piece
+        }
+        return text
     }
-
-    /// The feeling words the prompt offers, in the order they're shown —
-    /// the draining ones first, then the energizing ones.
-    static let feelingOptions = [
-        "Tired", "Frustrated", "Stuck", "Angry",
-        "Motivated", "Energized", "Frantic", "Buzzing",
-    ]
-
-    static let healthOptions = [
-        "Headache", "Nauseous", "Tired", "Hungry", "Lethargic",
-    ]
 }

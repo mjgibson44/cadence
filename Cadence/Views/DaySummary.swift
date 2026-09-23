@@ -46,8 +46,8 @@ enum DayListItem: Identifiable {
 }
 
 /// What a row is: its icon, the name it goes by, and the one colour it
-/// carries. A session says its type, a meal names itself (or just "Food"),
-/// and a written entry is a "Mood".
+/// carries. A session says its type; anything written on its own is an
+/// "Entry".
 struct EntryKind: Equatable {
     let icon: String
     let name: String
@@ -62,9 +62,7 @@ enum DaySummary {
     /// search results, so a hit looks like the row it came from.
     static func kind(of entry: SessionEntry, types: SessionTypeStore) -> EntryKind {
         guard !entry.isNote else {
-            return entry.isFood
-                ? EntryKind(icon: "drop", name: entry.reflection?.food?.meal ?? "Food", color: Theme.food)
-                : EntryKind(icon: "heart", name: "Mood", color: Theme.mood)
+            return EntryKind(icon: "heart", name: "Entry", color: Theme.mood)
         }
         let config = types.displayConfig(for: entry.category)
         return EntryKind(icon: config?.icon ?? "clock",
@@ -179,34 +177,6 @@ enum DaySummary {
             items.insert(.bedtime(bed), at: index)
         }
         return items
-    }
-
-    /// Everything the entry's questions answered, one line per question, each
-    /// named ("Before: Hungry" over "After: Tired"), so an answer always says
-    /// which question it answered. The free-text note is the only thing that
-    /// goes without a label, on its own line below.
-    static func answerLines(for entry: SessionEntry) -> [String] {
-        guard let reflection = entry.reflection else { return [] }
-        var lines: [String] = []
-        if let food = reflection.food {
-            if !food.ingredients.isEmpty {
-                lines.append("Food: " + food.ingredients.joined(separator: ", "))
-            }
-            if !food.before.isEmpty {
-                lines.append("Before: " + food.before.joined(separator: ", "))
-            }
-            if !food.after.isEmpty {
-                lines.append("After: " + food.after.joined(separator: ", "))
-            }
-        }
-        if let mood = reflection.mood { lines.append("Mood: " + mood.label) }
-        if !reflection.feelings.isEmpty {
-            lines.append("Feelings: " + reflection.feelings.joined(separator: ", "))
-        }
-        if !reflection.health.isEmpty {
-            lines.append("Health: " + reflection.health.joined(separator: ", "))
-        }
-        return lines
     }
 }
 

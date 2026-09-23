@@ -17,36 +17,18 @@ final class SessionReflectionTests: XCTestCase {
 
     // MARK: - Model
 
-    func testEmptyWhenNothingWasAnswered() {
+    func testEmptyWhenNothingWasWritten() {
         XCTAssertTrue(SessionReflection().isEmpty)
         XCTAssertTrue(SessionReflection(notes: "   \n ").isEmpty)
-        XCTAssertFalse(SessionReflection(mood: .meh).isEmpty)
-        XCTAssertFalse(SessionReflection(feelings: ["Tired"]).isEmpty)
-        XCTAssertFalse(SessionReflection(health: ["Headache"]).isEmpty)
         XCTAssertFalse(SessionReflection(notes: "went well").isEmpty)
     }
 
     func testRoundTrips() throws {
-        let original = SessionReflection(mood: .low, feelings: ["Tired", "Stuck"],
-                                         health: ["Headache", "Hungry"], notes: "rough one")
+        let original = SessionReflection(notes: "rough one")
         let decoded = try JSONDecoder().decode(
             SessionReflection.self, from: JSONEncoder().encode(original)
         )
-        XCTAssertEqual(decoded.mood, .low)
-        XCTAssertEqual(decoded.feelings, ["Tired", "Stuck"])
-        XCTAssertEqual(decoded.health, ["Headache", "Hungry"])
         XCTAssertEqual(decoded.notes, "rough one")
-    }
-
-    /// Partial JSON must decode to "not answered" rather than throwing — a
-    /// failure here would take the whole day's session log down with it.
-    func testDecodesFromPartialJSON() throws {
-        let json = Data(#"{"feelings":["Angry"]}"#.utf8)
-        let decoded = try JSONDecoder().decode(SessionReflection.self, from: json)
-        XCTAssertNil(decoded.mood)
-        XCTAssertEqual(decoded.feelings, ["Angry"])
-        XCTAssertEqual(decoded.health, [])
-        XCTAssertEqual(decoded.notes, "")
     }
 
     /// Every session logged before this feature existed has no reflection key.
@@ -76,14 +58,14 @@ final class SessionReflectionTests: XCTestCase {
                                              typeId: "focus", startDate: Date())
         let second = stats.recordFocusSession(durationSeconds: 900, standingSeconds: 0,
                                               typeId: "focus", startDate: Date())
-        XCTAssertTrue(stats.setReflection(SessionReflection(mood: .great), forEntry: second.id))
+        XCTAssertTrue(stats.setReflection(SessionReflection(notes: "good"), forEntry: second.id))
         XCTAssertNil(stats.sessionLog.first { $0.id == first.id }?.reflection)
-        XCTAssertEqual(stats.sessionLog.first { $0.id == second.id }?.reflection?.mood, .great)
+        XCTAssertEqual(stats.sessionLog.first { $0.id == second.id }?.reflection?.notes, "good")
     }
 
     func testSetReflectionReportsAMiss() {
         var stats = DailyStats.empty()
-        XCTAssertFalse(stats.setReflection(SessionReflection(mood: .meh), forEntry: UUID()))
+        XCTAssertFalse(stats.setReflection(SessionReflection(notes: "ok"), forEntry: UUID()))
     }
 
     /// A session that ended just before midnight is reflected on afterwards,
@@ -95,10 +77,9 @@ final class SessionReflectionTests: XCTestCase {
         yesterday.sessionLog = [old]
         store.seed(days: [yesterday])
 
-        store.setReflection(SessionReflection(mood: .low, notes: "late one"), forEntry: old.id)
+        store.setReflection(SessionReflection(notes: "late one"), forEntry: old.id)
 
         let stored = store.allDays.flatMap(\.sessionLog).first { $0.id == old.id }
-        XCTAssertEqual(stored?.reflection?.mood, .low)
         XCTAssertEqual(stored?.reflection?.notes, "late one")
     }
 
@@ -112,7 +93,7 @@ final class SessionReflectionTests: XCTestCase {
         let ended = Date().addingTimeInterval(-3600)
         var reflected = entry(endingAt: ended)
         let savedAt = ended.addingTimeInterval(60)
-        reflected.reflection = SessionReflection(mood: .great, savedAt: savedAt)
+        reflected.reflection = SessionReflection(notes: "great", savedAt: savedAt)
         var day = DailyStats(date: DailyStats.todayKey())
         day.sessionLog = [reflected]
         store.seed(days: [day])
@@ -127,7 +108,7 @@ final class SessionReflectionTests: XCTestCase {
 
         // The other device answered the prompt for this same session.
         var theirs = shared
-        theirs.reflection = SessionReflection(mood: .great, feelings: ["Energized"],
+        theirs.reflection = SessionReflection(notes: "Energized",
                                               savedAt: ended.addingTimeInterval(60))
         let remote = StatsStore(persisted: false)
         var remoteDay = DailyStats(date: DailyStats.todayKey())
@@ -143,8 +124,7 @@ final class SessionReflectionTests: XCTestCase {
         local.merge(remoteData: try XCTUnwrap(remote.syncPayload()))
 
         let merged = local.allDays.flatMap(\.sessionLog).first { $0.id == shared.id }
-        XCTAssertEqual(merged?.reflection?.mood, .great)
-        XCTAssertEqual(merged?.reflection?.feelings, ["Energized"])
+        XCTAssertEqual(merged?.reflection?.notes, "Energized")
     }
 
     /// The reverse direction must not undo it: an un-reflected copy is older
@@ -159,7 +139,7 @@ final class SessionReflectionTests: XCTestCase {
         bare.seed(days: [bareDay])
 
         var mine = shared
-        mine.reflection = SessionReflection(mood: .meh, savedAt: ended.addingTimeInterval(60))
+        mine.reflection = SessionReflection(notes: "mine", savedAt: ended.addingTimeInterval(60))
         let local = StatsStore(persisted: false)
         var localDay = DailyStats(date: DailyStats.todayKey())
         localDay.sessionLog = [mine]
@@ -168,7 +148,7 @@ final class SessionReflectionTests: XCTestCase {
         local.merge(remoteData: try XCTUnwrap(bare.syncPayload()))
 
         let merged = local.allDays.flatMap(\.sessionLog).first { $0.id == shared.id }
-        XCTAssertEqual(merged?.reflection?.mood, .meh)
+        XCTAssertEqual(merged?.reflection?.notes, "mine")
     }
 
     /// Clearing an edit is itself a newer edit. The empty reflection is kept
@@ -179,7 +159,6 @@ final class SessionReflectionTests: XCTestCase {
 
         var oldAnswer = shared
         oldAnswer.reflection = SessionReflection(
-            mood: .low,
             notes: "Old answer",
             savedAt: ended.addingTimeInterval(60)
         )
@@ -214,16 +193,6 @@ final class SessionReflectionTests: XCTestCase {
         let start = Calendar.current.date(bySettingHour: 11, minute: 30, second: 0, of: Date())!
         let end = Calendar.current.date(bySettingHour: 12, minute: 15, second: 0, of: Date())!
         XCTAssertEqual(SessionReflectionSheet.rangeLabel(from: start, to: end), "11:30am-12:15pm")
-    }
-
-    /// Anything typed into a search field that isn't a known option must
-    /// survive the save, after the known options in their canonical order.
-    func testOrderedAnswersKeepCustomEntries() {
-        let picked: Set<String> = ["Tired", "Motivated", "Overwhelmed"]
-        XCTAssertEqual(
-            SessionReflectionSheet.ordered(picked, canonical: SessionReflection.feelingOptions),
-            ["Tired", "Motivated", "Overwhelmed"]
-        )
     }
 
     func testSummaryEntriesAreEarliestFirst() {
@@ -266,12 +235,7 @@ final class SessionReflectionTests: XCTestCase {
             sessionTypeStore: SessionTypeStore(persisted: false)
         )
         var reflected = entry()
-        reflected.reflection = SessionReflection(
-            mood: .great,
-            feelings: ["Motivated", "Energized"],
-            health: ["Hungry"],
-            notes: "Good momentum"
-        )
+        reflected.reflection = SessionReflection(notes: "Good momentum")
 
         state.editReflection(for: reflected)
 
@@ -284,7 +248,7 @@ final class SessionReflectionTests: XCTestCase {
     func testSavingAnEmptyEditClearsTheExistingReflection() {
         let stats = StatsStore(persisted: false)
         var reflected = entry()
-        reflected.reflection = SessionReflection(mood: .meh, notes: "Remove me")
+        reflected.reflection = SessionReflection(notes: "Remove me")
         var today = DailyStats.empty()
         today.sessionLog = [reflected]
         stats.seed(days: [today])

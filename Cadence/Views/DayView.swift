@@ -89,7 +89,6 @@ struct DayView: View {
     var body: some View {
         VStack(spacing: 0) {
             DateNavBar(
-                state: state,
                 title: state.isSelectedDayToday
                     ? "Today"
                     : state.selectedDay.formatted(.dateTime.month(.abbreviated).day()),
@@ -396,33 +395,25 @@ struct DayEntryList: View {
 
     private func entryRow(_ entry: SessionEntry) -> some View {
         let kind = DaySummary.kind(of: entry, types: state.sessionTypeStore)
-        var details = DaySummary.answerLines(for: entry)
-        if let notes = entry.reflection?.trimmedNotes, !notes.isEmpty {
-            details.append(notes)
-        }
+        let notes = entry.reflection?.trimmedNotes ?? ""
         return listRow(icon: kind.icon, iconColor: kind.color,
                        time: entry.isNote
                            ? TimeFormatting.compactClock(of: entry.startDate)
                            : TimeFormatting.compactRange(from: entry.startDate, to: entry.endDate),
                        name: kind.name, nameColor: kind.color,
-                       details: details)
+                       details: notes.isEmpty ? [] : [notes])
             .opensEntry("Edit this entry") { state.editReflection(for: entry) }
     }
 
-    /// The morning's wakeup, synthesized from the day's sleep entry, with the
-    /// night's symptoms and thoughts beneath it. Opening it opens that entry.
+    /// The morning's wakeup, synthesized from the day's sleep entry, with what
+    /// was written about the night beneath it. Opening it opens that entry.
     private func wakeupRow(_ wake: Date) -> some View {
-        let entry = state.sleepStore.entry(for: dayKey)
-        var details: [String] = []
-        if let symptoms = entry?.symptoms, !symptoms.isEmpty {
-            details.append("Symptoms: " + symptoms.joined(separator: ", "))
-        }
-        let notes = entry?.notes.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if !notes.isEmpty { details.append(notes) }
+        let notes = state.sleepStore.entry(for: dayKey)?
+            .notes.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return listRow(icon: "sun.max", iconColor: Theme.nightBright,
                        time: TimeFormatting.compactClock(of: wake),
                        name: "Wakeup", nameColor: Theme.nightBright,
-                       details: details)
+                       details: notes.isEmpty ? [] : [notes])
             .opensEntry("Edit this day's sleep") { state.openSleepEntry(for: day) }
     }
 

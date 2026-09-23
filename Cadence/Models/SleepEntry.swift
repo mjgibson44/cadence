@@ -7,44 +7,57 @@ struct SleepEntry: Codable, Equatable {
     var dateKey: String // yyyy-MM-dd of the morning you woke up
     var bedMinutes: Int?
     var wakeMinutes: Int?
-    /// How the night went, beyond its hours: symptoms picked or typed on the
-    /// entry sheet, and free text.
-    var symptoms: [String]
+    /// How the night went, beyond its hours — free text, the way every entry
+    /// in the app now says what it has to say.
     var notes: String
 
-    init(dateKey: String, bedMinutes: Int?, wakeMinutes: Int?,
-         symptoms: [String] = [], notes: String = "") {
+    init(dateKey: String, bedMinutes: Int?, wakeMinutes: Int?, notes: String = "") {
         self.dateKey = dateKey
         self.bedMinutes = bedMinutes
         self.wakeMinutes = wakeMinutes
-        self.symptoms = symptoms
         self.notes = notes
     }
 
-    /// Hand-written so every night saved before symptoms existed still
-    /// decodes — a missing key is simply "nothing noted".
+    private enum CodingKeys: String, CodingKey {
+        case dateKey, bedMinutes, wakeMinutes, notes
+    }
+
+    /// The symptom chips the sheet used to offer, still on every night saved
+    /// before they were dropped.
+    private enum LegacyKeys: String, CodingKey {
+        case symptoms
+    }
+
+    /// Hand-written so a night saved under any earlier shape still decodes —
+    /// a missing key is simply "nothing noted", and the symptoms that used to
+    /// be picked from a list are folded into the text rather than discarded.
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         dateKey = try container.decode(String.self, forKey: .dateKey)
         bedMinutes = try container.decodeIfPresent(Int.self, forKey: .bedMinutes)
         wakeMinutes = try container.decodeIfPresent(Int.self, forKey: .wakeMinutes)
-        symptoms = try container.decodeIfPresent([String].self, forKey: .symptoms) ?? []
-        notes = try container.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        let written = try container.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        let legacy = try decoder.container(keyedBy: LegacyKeys.self)
+        let symptoms = try legacy.decodeIfPresent([String].self, forKey: .symptoms) ?? []
+        notes = SessionReflection.joined(symptoms + [written])
+    }
+
+    /// Only the text is written back, so a night migrates the first time it
+    /// is saved and the old key never comes round again.
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(dateKey, forKey: .dateKey)
+        try container.encodeIfPresent(bedMinutes, forKey: .bedMinutes)
+        try container.encodeIfPresent(wakeMinutes, forKey: .wakeMinutes)
+        try container.encode(notes, forKey: .notes)
     }
 
     /// Nothing recorded at all — the store treats saving one of these as a
     /// delete.
     var isEmpty: Bool {
-        bedMinutes == nil && wakeMinutes == nil && symptoms.isEmpty
+        bedMinutes == nil && wakeMinutes == nil
             && notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
-
-    /// The symptom words the sleep entry offers; the search field also learns
-    /// whatever else gets typed.
-    static let symptomOptions = [
-        "Trouble Falling Asleep", "Woke During Night", "Woke Up Early",
-        "Restless", "Nightmares", "Groggy Morning", "Snoring",
-    ]
 
     /// The entry grid's night window: 8:00pm the evening before → 3:00am.
     static let nightWindow = (-240, 180)

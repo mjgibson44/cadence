@@ -1,16 +1,27 @@
 import SwiftUI
 
-/// The top-level views: the day being lived, then the same days summed a
-/// week, a month and a year at a time. The habit grid is still here but no
-/// longer offered a tab — everything it showed is on the period pages now.
+/// The top-level views: the day being lived, then the same days summed over
+/// the last ten, the last thirty, and everything on record. The summaries are
+/// rolling windows ending today rather than calendar weeks and months — which
+/// is why only the Day page has a date bar to step through. The habit grid is
+/// still here but no longer offered a tab.
 enum AppMode: String, CaseIterable, Identifiable {
-    case day, week, month, year, habit
+    case day, tenDay, thirtyDay, allTime, habit
 
     /// The modes the header offers, in order.
-    static let tabs: [AppMode] = [.day, .week, .month, .year]
+    static let tabs: [AppMode] = [.day, .tenDay, .thirtyDay, .allTime]
 
     var id: String { rawValue }
-    var label: String { rawValue.capitalized }
+
+    var label: String {
+        switch self {
+        case .day: "Day"
+        case .tenDay: "10d"
+        case .thirtyDay: "30d"
+        case .allTime: "All"
+        case .habit: "Habit"
+        }
+    }
 }
 
 /// The full-screen panel currently open, if any.
@@ -37,14 +48,6 @@ struct PendingReflection: Identifiable {
         case newEntry
     }
 
-    /// Which form to put up. A meal asks about ingredients and how it sat; a
-    /// regular entry asks the session questions. What was written is stored
-    /// the same way either way — as a reflection on an entry.
-    enum Kind {
-        case regular
-        case food
-    }
-
     let entryId: UUID
     let typeId: String
     let startDate: Date
@@ -54,11 +57,9 @@ struct PendingReflection: Identifiable {
     /// True when there is no session behind this, either because it's being
     /// written now or because it was written that way earlier.
     let isNote: Bool
-    let kind: Kind
 
     init(entryId: UUID, typeId: String, startDate: Date, endDate: Date,
-         initialReflection: SessionReflection?, source: Source, isNote: Bool = false,
-         kind: Kind = .regular) {
+         initialReflection: SessionReflection?, source: Source, isNote: Bool = false) {
         self.entryId = entryId
         self.typeId = typeId
         self.startDate = startDate
@@ -66,7 +67,6 @@ struct PendingReflection: Identifiable {
         self.initialReflection = initialReflection
         self.source = source
         self.isNote = isNote
-        self.kind = kind
     }
 
     var id: UUID { entryId }
@@ -88,31 +88,15 @@ final class AppState {
     var mode: AppMode = .day
     var activePanel: ActivePanel?
 
-    /// The day the Day page is showing, the Monday of the week the Week page
-    /// is showing, and the first of the month the Month page is showing. Each
-    /// page shows one at a time and steps through them from its header bar.
-    /// None can be set past the present: the pages show what happened, and
-    /// today is the end of it. Not persisted — where you had paged to is a
+    /// The day the Day page is showing. It is the only page that navigates:
+    /// the summaries are windows ending today and have nowhere to step to.
+    /// It cannot be set past the present — the pages show what happened, and
+    /// today is the end of it. Not persisted: where you had paged to is a
     /// property of this sitting with the app, not of the data.
     private(set) var selectedDay: Date = Calendar.current.startOfDay(for: Date())
-    private(set) var selectedWeekStart: Date = WeekRows.start(ofWeekContaining: Date())
-    private(set) var selectedMonthStart: Date = MonthRows.start(ofMonthContaining: Date())
-    private(set) var selectedYearStart: Date = YearRows.start(ofYearContaining: Date())
 
     var isSelectedDayToday: Bool {
         selectedDay == Calendar.current.startOfDay(for: Date())
-    }
-
-    var isSelectedWeekCurrent: Bool {
-        selectedWeekStart == WeekRows.start(ofWeekContaining: Date())
-    }
-
-    var isSelectedMonthCurrent: Bool {
-        selectedMonthStart == MonthRows.start(ofMonthContaining: Date())
-    }
-
-    var isSelectedYearCurrent: Bool {
-        selectedYearStart == YearRows.start(ofYearContaining: Date())
     }
 
     func selectDay(_ date: Date) {
@@ -126,37 +110,14 @@ final class AppState {
         selectDay(stepped)
     }
 
-    func selectWeek(containing date: Date) {
-        selectedWeekStart = min(WeekRows.start(ofWeekContaining: date),
-                                WeekRows.start(ofWeekContaining: Date()))
-    }
-
-    func stepWeek(by weeks: Int) {
-        guard let stepped = Calendar.current.date(byAdding: .day, value: 7 * weeks,
-                                                  to: selectedWeekStart) else { return }
-        selectWeek(containing: stepped)
-    }
-
-    func selectMonth(containing date: Date) {
-        selectedMonthStart = min(MonthRows.start(ofMonthContaining: date),
-                                 MonthRows.start(ofMonthContaining: Date()))
-    }
-
-    func stepMonth(by months: Int) {
-        guard let stepped = Calendar.current.date(byAdding: .month, value: months,
-                                                  to: selectedMonthStart) else { return }
-        selectMonth(containing: stepped)
-    }
-
-    func selectYear(containing date: Date) {
-        selectedYearStart = min(YearRows.start(ofYearContaining: date),
-                                YearRows.start(ofYearContaining: Date()))
-    }
-
-    func stepYear(by years: Int) {
-        guard let stepped = Calendar.current.date(byAdding: .year, value: years,
-                                                  to: selectedYearStart) else { return }
-        selectYear(containing: stepped)
+    /// The earliest day anything was recorded on — where the All page starts.
+    /// Read across every store, since a day may hold nothing but a habit tick
+    /// or a night's sleep. Nil until something has been logged, which the All
+    /// page reads as "today".
+    var firstRecordedDay: Date? {
+        [statsStore.allDays.map(\.date).min().flatMap(DayRows.date(for:)),
+         sleepStore.earliestDate,
+         habitStore.earliestCompletionDate].compactMap { $0 }.min()
     }
 
     /// Jumps to one day on the Day page from wherever the app was — a search
@@ -1026,9 +987,9 @@ final class AppState {
         bringWindowToFront?()
     }
 
-    /// Opens an empty form with nothing behind it — a thought worth recording
-    /// that no session prompted, or a meal.
-    func beginNewEntry(kind: PendingReflection.Kind = .regular) {
+    /// Opens an empty form with nothing behind it — anything worth writing
+    /// down that no session prompted.
+    func beginNewEntry() {
         let now = Date()
         activePanel = nil
         pendingReflection = PendingReflection(
@@ -1038,8 +999,7 @@ final class AppState {
             endDate: now,
             initialReflection: nil,
             source: .newEntry,
-            isNote: true,
-            kind: kind
+            isNote: true
         )
         bringWindowToFront?()
     }
@@ -1055,10 +1015,7 @@ final class AppState {
             endDate: entry.endDate,
             initialReflection: entry.reflection,
             source: .summaryEdit,
-            isNote: entry.isNote,
-            // A meal reopens in the form it was written with; the questions
-            // it answered aren't on the regular one.
-            kind: entry.isFood ? .food : .regular
+            isNote: entry.isNote
         )
         bringWindowToFront?()
     }
@@ -1066,8 +1023,8 @@ final class AppState {
     /// Save on the prompt. An untouched just-completed form saves nothing, so
     /// it reads the same as Skip. In edit mode, an empty reflection acts as a
     /// dated clearing marker so another device cannot resurrect old answers.
-    /// `date` overrides when a standalone entry is filed — a meal written up
-    /// after the fact still lands at the time it was eaten.
+    /// `date` overrides when a standalone entry is filed — something written
+    /// up after the fact still lands at the time it happened.
     func saveReflection(_ reflection: SessionReflection, at date: Date? = nil) {
         guard let pending = pendingReflection else { return }
         switch pending.source {

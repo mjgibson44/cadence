@@ -19,12 +19,12 @@ this automatically when a source file is newer than the project).
 3. Type a word you know is in a note (e.g. part of a sentence you wrote). Results
    appear as you type, newest first, with a match count above them.
 4. Each result reads like a Day-page row: icon, `Aug 28` in grey, the time in white,
-   the type name at the right in its colour; the answer lines and note beneath. The
-   typed word is highlighted with a gold background wherever it appears — in the
-   name, the answer lines, or the note.
-5. Type a chip word instead (a feeling like `tired`, a health word, a food, a sleep
-   symptom). Those entries appear with the chip word highlighted inside its line
-   (`Feelings: Tired`).
+   the type name at the right in its colour; what was written beneath. The typed
+   word is highlighted with a gold background wherever it appears — in the name
+   or in the text.
+5. Type a word that used to be a chip (`tired`, a food, a sleep symptom). Entries
+   written before the forms collapsed to one text box carry those words inside
+   their text now, so they still turn up with the word highlighted.
 6. Type a session type name (`focus`). Every focus session appears, `Focus` highlighted
    at the right. With a long history the list caps at 200 and says how many more.
 7. Type two words (`sync headache`). Only entries containing both appear; both are
@@ -33,8 +33,8 @@ this automatically when a source file is newer than the project).
 9. Click the small ⓧ in the bar. The field clears and the hint returns.
 10. Click a result. The search closes, the Day tab is selected, and the page shows
     that day with the entry in its list. The result's date matches the day title.
-11. Click a Wakeup result (search a sleep symptom). The Day page opens on the morning
-    that entry was logged for.
+11. Click a Wakeup result (search something you wrote about a night). The Day page
+    opens on the morning that entry was logged for.
 12. Reopen search: the field is empty again. Press X to close.
 13. Resize the window narrow: the header title shrinks rather than wrapping, the
     results stay in one column, long notes wrap.

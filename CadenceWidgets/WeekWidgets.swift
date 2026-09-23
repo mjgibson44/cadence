@@ -106,7 +106,7 @@ struct WeekView: View {
 
 // MARK: - D1 · The Week card
 
-/// `PeriodCard(kind: .week)` trimmed to fit: Overall, the session table with
+/// The app's summary card trimmed to fit: Overall, the session table with
 /// its Total and Daily-avg columns, and the seven days as the app's real
 /// fifteen-minute blocks. The only size with room for the grid it is made of.
 struct WeekCardWidget: Widget {

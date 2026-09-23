@@ -109,7 +109,7 @@ final class DailyStatsTests: XCTestCase {
     /// of them on the next launch.
     func testNotesSurviveTheShortSessionPrune() {
         var stats = DailyStats(date: DailyStats.todayKey())
-        stats.recordNote(SessionReflection(mood: .great, notes: "a thought"))
+        stats.recordNote(SessionReflection(notes: "a thought"))
         stats.recordFocusSession(durationSeconds: 30, standingSeconds: 0,
                                  typeId: "focus", startDate: Date())
 
@@ -135,16 +135,12 @@ final class DailyStatsTests: XCTestCase {
     func testNoteKeepsWhatWasWrittenAndWhen() {
         var stats = DailyStats(date: DailyStats.todayKey())
         let at = Date().addingTimeInterval(-600)
-        let entry = stats.recordNote(
-            SessionReflection(mood: .low, feelings: ["Tired"], notes: "flagging"),
-            at: at
-        )
+        let entry = stats.recordNote(SessionReflection(notes: "Tired. flagging"), at: at)
 
         XCTAssertEqual(entry.startDate, at)
         XCTAssertEqual(entry.endDate, at, "a note is an instant, not a span")
         XCTAssertEqual(entry.durationSeconds, 0)
-        XCTAssertEqual(entry.reflection?.notes, "flagging")
-        XCTAssertEqual(entry.reflection?.mood, .low)
+        XCTAssertEqual(entry.reflection?.notes, "Tired. flagging")
     }
 
     /// It rides in the session log, so it has to survive the trip a session

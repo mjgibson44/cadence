@@ -29,7 +29,7 @@ final class SummaryResizeTests: XCTestCase {
                 entry("break", dayOffset: offset, startHour: 13, minutes: 30),
             ]
             dayStats.sessionLog[0].reflection = SessionReflection(
-                mood: .meh, feelings: ["Tired"], notes: "A note that wraps at narrow widths, "
+                notes: "Meh. Tired. A note that wraps at narrow widths, "
                     + "so section heights change as the window resizes."
             )
             days.append(dayStats)
@@ -61,12 +61,12 @@ final class SummaryResizeTests: XCTestCase {
         return nil
     }
 
-    /// The Year page sums a whole year's sessions, habits and sleep on one
+    /// The All page sums every session, habit and night on record onto one
     /// card. Hosts it for real and scrolls it: work that heavy hangs or
     /// crashes here rather than in the user's hands.
-    func testYearPageHostsAndScrolls() {
+    func testAllTimePageHostsAndScrolls() {
         let state = seededState()
-        state.mode = .year
+        state.mode = .allTime
 
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 700, height: 900),
@@ -78,7 +78,7 @@ final class SummaryResizeTests: XCTestCase {
         pump(0.4)
 
         let scrollView = findScrollView(in: window.contentView!)
-        XCTAssertNotNil(scrollView, "The Year page should host a scroll view")
+        XCTAssertNotNil(scrollView, "The All page should host a scroll view")
         for fraction in [0.0, 0.25, 0.5, 0.85, 1.0] {
             guard let scrollView, let doc = scrollView.documentView else { break }
             let maxY = max(0, doc.frame.height - scrollView.contentSize.height)
