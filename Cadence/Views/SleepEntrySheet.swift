@@ -105,7 +105,6 @@ struct SleepEntryContent: View {
                 keyPath: \.wakeMinutes,
                 fallback: 420
             )
-            symptomsQuestion
             notesQuestion
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -116,30 +115,7 @@ struct SleepEntryContent: View {
         }
     }
 
-    // MARK: - Symptoms and thoughts
-
-    private var symptomsQuestion: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Any symptoms?")
-                .font(.system(size: 17))
-                .foregroundStyle(Theme.textSecondary)
-            MultiSelectSearchField(
-                placeholder: "Add a symptom…",
-                options: SleepEntry.symptomOptions,
-                vocabularyKey: "sleepSymptoms",
-                tint: Theme.nightBright,
-                selection: Binding(
-                    get: { Set(state.sleepStore.entry(for: dateKey)?.symptoms ?? []) },
-                    set: { picked in
-                        var entry = currentEntry
-                        entry.symptoms = SessionReflectionSheet.ordered(
-                            picked, canonical: SleepEntry.symptomOptions)
-                        state.sleepStore.setEntry(entry)
-                    }
-                )
-            )
-        }
-    }
+    // MARK: - Thoughts
 
     private var notesQuestion: some View {
         VStack(alignment: .leading, spacing: 12) {

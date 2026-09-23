@@ -501,43 +501,21 @@ final class SleepEntryTests: XCTestCase {
         XCTAssertEqual(SleepEntry.slots(in: SleepEntry.morningWindow), 36)
     }
 
-    /// A night saved before symptoms and notes existed still decodes — a
-    /// missing key is "nothing noted", not a lost night.
+    /// A night saved before notes existed still decodes — a missing key is
+    /// "nothing noted", not a lost night.
     func testSleepEntryDecodesWithoutNewFields() throws {
         let json = #"{"dateKey":"2026-08-21","bedMinutes":-150,"wakeMinutes":420}"#.data(using: .utf8)!
         let decoded = try JSONDecoder().decode(SleepEntry.self, from: json)
-        XCTAssertTrue(decoded.symptoms.isEmpty)
         XCTAssertEqual(decoded.notes, "")
         XCTAssertEqual(decoded.bedMinutes, -150)
     }
 
-    /// A night with only symptoms or thoughts is still a night worth keeping;
-    /// only a fully blank one reads as a delete.
+    /// A night with only thoughts on it is still a night worth keeping; only a
+    /// fully blank one reads as a delete.
     func testSleepEntryEmptinessCoversAllFields() {
         XCTAssertTrue(SleepEntry(dateKey: "2026-08-21", bedMinutes: nil, wakeMinutes: nil).isEmpty)
         XCTAssertFalse(SleepEntry(dateKey: "2026-08-21", bedMinutes: nil, wakeMinutes: nil,
-                                  symptoms: ["Restless"]).isEmpty)
-        XCTAssertFalse(SleepEntry(dateKey: "2026-08-21", bedMinutes: nil, wakeMinutes: nil,
                                   notes: "rough night").isEmpty)
-    }
-
-    /// Typing a known option in any case files that option; anything new is
-    /// Capitalized to match the built-ins.
-    func testSearchFieldNormalizesTypedEntries() {
-        XCTAssertEqual(MultiSelectSearchField.normalized("tired", options: ["Tired"]), "Tired")
-        XCTAssertEqual(MultiSelectSearchField.normalized("stomach ache", options: ["Tired"]),
-                       "Stomach Ache")
-    }
-
-    /// A word taught to one field suggests itself there forever after — and
-    /// never twice.
-    func testCustomOptionsPersistAndDeduplicate() {
-        let field = "test.\(UUID().uuidString)"
-        defer { UserDefaults.standard.removeObject(forKey: "cadence.customOptions.\(field)") }
-        CustomOptions.add("Oatmeal", for: field)
-        CustomOptions.add("Oatmeal", for: field)
-        CustomOptions.add("Banana Bread", for: field)
-        XCTAssertEqual(CustomOptions.options(for: field), ["Banana Bread", "Oatmeal"])
     }
 
     func testClockLabel() {
@@ -750,27 +728,6 @@ final class DaySummaryCellTests: XCTestCase {
         // Midnight is asleep at either grain.
         XCTAssertEqual(coarse[0], Theme.typeBlue)
         XCTAssertEqual(fine[0], Theme.typeBlue)
-    }
-
-    /// Each question answers on its own line, labeled — no dot-joined runs.
-    func testAnswerLinesSplitPerQuestion() {
-        var entry = SessionEntry.note(
-            reflection: SessionReflection(
-                mood: .low, feelings: ["Tired", "Stuck"],
-                food: FoodLog(meal: "Lunch", ingredients: ["Rice"],
-                              before: ["Hungry"], after: ["Tired"])
-            ),
-            at: Date()
-        )
-        XCTAssertEqual(DaySummary.answerLines(for: entry), [
-            "Food: Rice",
-            "Before: Hungry",
-            "After: Tired",
-            "Mood: Low",
-            "Feelings: Tired, Stuck",
-        ])
-        entry.reflection = nil
-        XCTAssertTrue(DaySummary.answerLines(for: entry).isEmpty)
     }
 
     func testCompactClockDropsSuffixButAlwaysWritesMinutes() {

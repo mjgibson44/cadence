@@ -46,18 +46,17 @@ final class EntrySearchTests: XCTestCase {
         XCTAssertEqual(results.hits.map(\.id), [noted.id.uuidString])
     }
 
-    /// The chips picked on a form are text too.
-    func testMatchesTheTags() {
-        let feeling = entry(on: "2026-08-20", reflection: SessionReflection(feelings: ["Tired"]))
-        let health = entry(on: "2026-08-20", hour: 11, reflection: SessionReflection(health: ["Headache"]))
+    /// What was written under the old chips is text on the entry now, so it
+    /// stays findable by the words that were picked.
+    func testMatchesWhatOldChipsBecame() {
+        let session = entry(on: "2026-08-20", reflection: SessionReflection(notes: "Tired. Stuck"))
         let meal = SessionEntry.note(
-            reflection: SessionReflection(food: FoodLog(meal: "Lunch", ingredients: ["Chickpeas"])),
+            reflection: SessionReflection(notes: "Lunch. Chickpeas"),
             at: day("2026-08-20").addingTimeInterval(12.5 * 3600)
         )
-        let days = [stats("2026-08-20", [feeling, health, meal])]
+        let days = [stats("2026-08-20", [session, meal])]
 
-        XCTAssertEqual(search("tired", days: days).hits.map(\.id), [feeling.id.uuidString])
-        XCTAssertEqual(search("headache", days: days).hits.map(\.id), [health.id.uuidString])
+        XCTAssertEqual(search("tired", days: days).hits.map(\.id), [session.id.uuidString])
         XCTAssertEqual(search("chickpea", days: days).hits.map(\.id), [meal.id.uuidString])
         XCTAssertEqual(search("lunch", days: days).hits.map(\.id), [meal.id.uuidString])
     }
@@ -73,7 +72,7 @@ final class EntrySearchTests: XCTestCase {
 
     func testEveryWordHasToMatch() {
         let both = entry(on: "2026-08-20",
-                         reflection: SessionReflection(health: ["Headache"], notes: "sync bug again"))
+                         reflection: SessionReflection(notes: "Headache. sync bug again"))
         let one = entry(on: "2026-08-20", hour: 11, reflection: SessionReflection(notes: "sync bug"))
         let results = search("sync headache", days: [stats("2026-08-20", [both, one])])
         XCTAssertEqual(results.hits.map(\.id), [both.id.uuidString])
@@ -84,9 +83,9 @@ final class EntrySearchTests: XCTestCase {
         XCTAssertEqual(search("cafe", days: [stats("2026-08-20", [noted])]).hits.count, 1)
     }
 
-    func testMatchesANightsSymptomsAndNotes() {
+    func testMatchesANightsNotes() {
         let night = SleepEntry(dateKey: "2026-08-20", bedMinutes: -90, wakeMinutes: 420,
-                               symptoms: ["Restless"], notes: "Woke at 3 and lay there.")
+                               notes: "Restless. Woke at 3 and lay there.")
         let sleep = ["2026-08-20": night]
         XCTAssertEqual(search("restless", days: [], sleep: sleep).hits.map(\.id), ["sleep|2026-08-20"])
         XCTAssertEqual(search("lay there", days: [], sleep: sleep).hits.count, 1)
@@ -96,12 +95,11 @@ final class EntrySearchTests: XCTestCase {
     // MARK: - What a hit says
 
     func testAHitReadsLikeTheDayRow() {
-        let noted = entry(on: "2026-08-20", hour: 9, minutes: 90, reflection: SessionReflection(
-            mood: .meh, feelings: ["Tired"], notes: "Long one."
-        ))
+        let noted = entry(on: "2026-08-20", hour: 9, minutes: 90,
+                          reflection: SessionReflection(notes: "Tired. Long one."))
         let hit = search("tired", days: [stats("2026-08-20", [noted])]).hits[0]
         XCTAssertEqual(hit.time, "9:00-10:30")
-        XCTAssertEqual(hit.details, ["Mood: Meh", "Feelings: Tired", "Long one."])
+        XCTAssertEqual(hit.details, ["Tired. Long one."])
         XCTAssertEqual(hit.day, day("2026-08-20"))
         XCTAssertEqual(hit.dayKey, "2026-08-20")
     }
@@ -110,13 +108,14 @@ final class EntrySearchTests: XCTestCase {
     /// is the night itself, at its bedtime.
     func testANightHitIsTheMorningWhenItHasOne() {
         let morning = EntrySearch.hit(
-            for: SleepEntry(dateKey: "2026-08-20", bedMinutes: -90, wakeMinutes: 420, symptoms: ["Snoring"]),
+            for: SleepEntry(dateKey: "2026-08-20", bedMinutes: -90, wakeMinutes: 420,
+                            notes: "Snoring"),
             day: day("2026-08-20")
         )
         XCTAssertEqual(morning.name, "Wakeup")
         XCTAssertEqual(morning.icon, "sun.max")
         XCTAssertEqual(morning.time, "7:00")
-        XCTAssertEqual(morning.details, ["Symptoms: Snoring"])
+        XCTAssertEqual(morning.details, ["Snoring"])
 
         let night = EntrySearch.hit(
             for: SleepEntry(dateKey: "2026-08-20", bedMinutes: -90, wakeMinutes: nil, notes: "Late."),
@@ -192,7 +191,7 @@ final class EntrySearchTests: XCTestCase {
             sleepStore: SleepStore(persisted: false),
             sessionTypeStore: SessionTypeStore(persisted: false)
         )
-        state.mode = .month
+        state.mode = .thirtyDay
         state.activePanel = .search
         let target = Calendar.current.date(byAdding: .day, value: -10, to: Date())!
 
@@ -203,10 +202,11 @@ final class EntrySearchTests: XCTestCase {
         XCTAssertEqual(state.selectedDay, Calendar.current.startOfDay(for: target))
     }
 
-    /// The present is the end of what's recorded, so the nav bar's forward
-    /// arrow is dead there — and stepping forward anyway stays put.
+    /// The present is the end of what's recorded, so the Day bar's forward
+    /// arrow is dead there — and stepping forward anyway stays put. It is the
+    /// only page that steps: the summaries are windows ending today.
     @MainActor
-    func testThePresentIsAsFarForwardAsThePagesGo() {
+    func testThePresentIsAsFarForwardAsTheDayPageGoes() {
         let state = AppState(
             statsStore: StatsStore(persisted: false),
             habitStore: HabitStore(persisted: false),
@@ -217,17 +217,5 @@ final class EntrySearchTests: XCTestCase {
         XCTAssertTrue(state.isSelectedDayToday)
         state.stepDay(by: 1)
         XCTAssertTrue(state.isSelectedDayToday)
-
-        XCTAssertTrue(state.isSelectedWeekCurrent)
-        state.stepWeek(by: 1)
-        XCTAssertTrue(state.isSelectedWeekCurrent)
-
-        XCTAssertTrue(state.isSelectedMonthCurrent)
-        state.stepMonth(by: 1)
-        XCTAssertTrue(state.isSelectedMonthCurrent)
-
-        XCTAssertTrue(state.isSelectedYearCurrent)
-        state.stepYear(by: 1)
-        XCTAssertTrue(state.isSelectedYearCurrent)
     }
 }

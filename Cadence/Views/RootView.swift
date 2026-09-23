@@ -13,9 +13,9 @@ struct RootView: View {
             Group {
                 switch state.mode {
                 case .day: DayView(state: state)
-                case .week: WeekView(state: state)
-                case .month: MonthView(state: state)
-                case .year: YearView(state: state)
+                case .tenDay: SummaryView(state: state, kind: .tenDay, trailingDays: 10)
+                case .thirtyDay: SummaryView(state: state, kind: .thirtyDay, trailingDays: 30)
+                case .allTime: SummaryView(state: state, kind: .allTime, trailingDays: nil)
                 case .habit: HabitView(state: state)
                 }
             }
@@ -104,12 +104,14 @@ struct RootView: View {
         }
     }
 
-    /// The tab row: the periods, and at the far end the search, which is
-    /// about every period at once rather than the one below. The same height
-    /// as the bar under it, and its labels start on the same gutter as the
-    /// date under them — the tabs carry a chip the rest of the header
-    /// doesn't, so their boxes are pulled back out to put the text, not the
-    /// chip, on the gutter.
+    /// The tab row: the periods, then everything that isn't about the page
+    /// below — the search over every day at once, the add menu, and settings.
+    /// They live here rather than on a second row because only the Day page
+    /// has a second row left to put them on.
+    ///
+    /// Its labels start on the same gutter as the content under them — the
+    /// tabs carry a chip the rest of the header doesn't, so their boxes are
+    /// pulled back out to put the text, not the chip, on the gutter.
     private var header: some View {
         HStack(spacing: ModeTab.gap) {
             ForEach(AppMode.tabs) { mode in
@@ -118,15 +120,23 @@ struct RootView: View {
                 }
             }
             Spacer(minLength: 8)
-            IconButton(symbol: "magnifyingglass", size: DateNavBar.iconSize,
-                       box: DateNavBar.buttonBox, hit: DateNavBar.buttonHit) {
-                state.activePanel = .search
+            HStack(spacing: 0) {
+                IconButton(symbol: "magnifyingglass", size: DateNavBar.iconSize,
+                           box: DateNavBar.buttonBox, hit: DateNavBar.buttonHit) {
+                    state.activePanel = .search
+                }
+                .keyboardShortcut("f", modifiers: .command)
+                .help("Search")
+                AddMenuButton(state: state)
+                IconButton(symbol: "gearshape", size: DateNavBar.iconSize,
+                           box: DateNavBar.buttonBox, hit: DateNavBar.buttonHit) {
+                    state.activePanel = .settings
+                }
+                .help("Settings")
             }
-            .keyboardShortcut("f", modifiers: .command)
-            .help("Search")
             // The row is inset for the tabs' chips, not for a button: push
-            // the box back out so its icon, like the gear under it, sits on
-            // the gutter.
+            // the last box back out so its icon sits on the gutter the
+            // content below keeps.
             .padding(.trailing, ModeTab.horizontalPadding - DateNavBar.edgeInset)
         }
         .padding(.horizontal, 20 - ModeTab.horizontalPadding)

@@ -1,24 +1,16 @@
 import SwiftUI
 
-/// The full-screen prompt that follows a finished session: what it was and
-/// how long it ran, an overall mood, any number of feelings, and room for a
-/// note. Skip leaves the session logged with nothing attached.
+/// The full-screen prompt that follows a finished session, and the same form
+/// opened by hand for an entry with no session behind it: what it was and how
+/// long it ran, and one box to say whatever there is to say about it. Skip
+/// leaves the session logged with nothing attached.
 struct SessionReflectionSheet: View {
     let state: AppState
     let pending: PendingReflection
 
-    @State private var mood: SessionMood?
-    @State private var feelings: Set<String> = []
-    @State private var health: Set<String> = []
     @State private var notes = ""
-    // The meal answers. Unused by the regular form, and vice versa — the two
-    // forms share this sheet's chrome and save path, not their questions.
-    @State private var meal: String?
-    @State private var ingredients: Set<String> = []
-    @State private var before: Set<String> = []
-    @State private var after: Set<String> = []
-    /// When a fresh meal happened — now by default, editable so a meal from
-    /// earlier in the day still files at the time it was eaten.
+    /// When a fresh entry happened — now by default, editable so something
+    /// from earlier in the day still files at the time it happened.
     @State private var entryTime: Date
     /// The Delete Entry press, waiting on its confirmation.
     @State private var isConfirmingDelete = false
@@ -26,19 +18,13 @@ struct SessionReflectionSheet: View {
     init(state: AppState, pending: PendingReflection) {
         self.state = state
         self.pending = pending
-        _mood = State(initialValue: pending.initialReflection?.mood)
-        _feelings = State(initialValue: Set(pending.initialReflection?.feelings ?? []))
-        _health = State(initialValue: Set(pending.initialReflection?.health ?? []))
         _notes = State(initialValue: pending.initialReflection?.notes ?? "")
-        let food = pending.initialReflection?.food
-        _meal = State(initialValue: food?.meal)
-        _ingredients = State(initialValue: Set(food?.ingredients ?? []))
-        _before = State(initialValue: Set(food?.before ?? []))
-        _after = State(initialValue: Set(food?.after ?? []))
         _entryTime = State(initialValue: pending.startDate)
     }
 
-    private var isFood: Bool { pending.kind == .food }
+    /// A standalone entry being written now is the only thing that gets to
+    /// say when it happened; everything else has a time on the record.
+    private var showsTime: Bool { pending.source == .newEntry }
 
     private var config: SessionTypeConfig? {
         state.sessionTypeStore.displayConfig(for: pending.typeId)
@@ -61,28 +47,9 @@ struct SessionReflectionSheet: View {
             GeometryReader { geo in
                 ScrollView {
                     VStack(spacing: 0) {
-                        Group {
-                            if isFood {
-                                FoodEntryForm(
-                                    tint: tint,
-                                    showsTime: pending.source == .newEntry,
-                                    time: $entryTime,
-                                    meal: $meal,
-                                    ingredients: $ingredients,
-                                    before: $before,
-                                    after: $after,
-                                    notes: $notes
-                                )
-                            } else {
-                                SessionReflectionForm(
-                                    tint: tint,
-                                    mood: $mood,
-                                    feelings: $feelings,
-                                    health: $health,
-                                    notes: $notes
-                                )
-                            }
-                        }
+                        SessionReflectionForm(showsTime: showsTime,
+                                              time: $entryTime,
+                                              notes: $notes)
                         // Only an entry that already exists can be deleted —
                         // the post-session prompt and a fresh form have
                         // nothing logged behind them to remove.
@@ -114,45 +81,14 @@ struct SessionReflectionSheet: View {
                 cancelLabel: pending.source == .completedSession ? "Skip" : "Cancel",
                 tint: tint,
                 onCancel: { state.dismissReflection() },
-                // A fresh meal files at whatever time its form says; every
-                // other entry keeps the moment it was opened for.
+                // A fresh entry files at whatever time its form says; every
+                // other one keeps the moment it was opened for.
                 onPrimary: {
-                    state.saveReflection(
-                        answers,
-                        at: isFood && pending.source == .newEntry ? entryTime : nil
-                    )
+                    state.saveReflection(SessionReflection(notes: notes),
+                                         at: showsTime ? entryTime : nil)
                 }
             )
         }
-    }
-
-    /// What the open form is holding. Answers are written back in the order
-    /// the options are defined, so a meal or a session reads the same way
-    /// every time it's shown, whatever order the user picked them in.
-    private var answers: SessionReflection {
-        guard isFood else {
-            return SessionReflection(
-                mood: mood,
-                feelings: Self.ordered(feelings, canonical: SessionReflection.feelingOptions),
-                health: Self.ordered(health, canonical: SessionReflection.healthOptions),
-                notes: notes
-            )
-        }
-        return SessionReflection(
-            notes: notes,
-            food: FoodLog(
-                meal: meal,
-                ingredients: Self.ordered(ingredients, canonical: FoodLog.ingredientOptions),
-                before: Self.ordered(before, canonical: FoodLog.beforeOptions),
-                after: Self.ordered(after, canonical: FoodLog.afterOptions)
-            )
-        )
-    }
-
-    /// Known options in their canonical order, then anything the search
-    /// fields let the user type in, alphabetically — never dropped.
-    static func ordered(_ selection: Set<String>, canonical: [String]) -> [String] {
-        canonical.filter { selection.contains($0) } + selection.subtracting(canonical).sorted()
     }
 
     /// The red door out: deletes the logged entry this form is editing,
@@ -197,7 +133,7 @@ struct SessionReflectionSheet: View {
     @ViewBuilder
     private var headline: some View {
         if pending.isNote {
-            Text(isFood ? "Food Entry" : "Mood Entry")
+            Text("Entry")
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)
@@ -254,21 +190,26 @@ struct SessionReflectionSheet: View {
     }
 }
 
-/// The prompt's questions — extracted from the sheet so snapshots can render
-/// it directly; ScrollView contents don't draw under ImageRenderer.
+/// The prompt's one question — extracted from the sheet so snapshots can
+/// render it directly; ScrollView contents don't draw under ImageRenderer.
+///
+/// It used to ask a page of them: an overall mood, feeling chips, health
+/// chips, and for a meal what went into it and how it sat. Everything is said
+/// in the one box now.
 struct SessionReflectionForm: View {
-    let tint: Color
-    @Binding var mood: SessionMood?
-    @Binding var feelings: Set<String>
-    @Binding var health: Set<String>
+    /// Shown while an entry is being written now — one from earlier in the
+    /// day files at whatever time this is set to. Hidden for a session, and
+    /// when reopening an entry whose time is already on the record.
+    var showsTime: Bool = false
+    @Binding var time: Date
     @Binding var notes: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
             Spacer(minLength: 0)
-            moodQuestion
-            feelingsQuestion
-            healthQuestion
+            if showsTime {
+                timeQuestion
+            }
             notesQuestion
             Spacer(minLength: 0)
         }
@@ -277,34 +218,25 @@ struct SessionReflectionForm: View {
         .padding(.vertical, 24)
     }
 
-    private var moodQuestion: some View {
+    /// When it happened: now by default, earlier if it's being backfilled.
+    private var timeQuestion: some View {
         VStack(alignment: .leading, spacing: 12) {
-            questionLabel("How are you feeling?")
-            FlowLayout(spacing: 10) {
-                ForEach(SessionMood.allCases) { option in
-                    // One mood at a time, and tapping the chosen one clears
-                    // it — there's no "no answer" chip to go back to.
-                    chip(isOn: mood == option) {
-                        mood = mood == option ? nil : option
-                    } content: {
-                        Text(option.label)
-                            .font(.system(size: 16, weight: .semibold))
-                    }
-                }
+            questionLabel("When?")
+            HStack(spacing: 8) {
+                TypeIcon(symbol: "clock", size: 14)
+                    .foregroundStyle(Theme.textPrimary)
+                DatePicker("", selection: $time, displayedComponents: .hourAndMinute)
+                    .labelsHidden()
+                    #if os(macOS)
+                    .datePickerStyle(.field)
+                    #else
+                    .datePickerStyle(.compact)
+                    #endif
             }
-        }
-    }
-
-    private var feelingsQuestion: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            questionLabel("What are you feeling?")
-            MultiSelectSearchField(
-                placeholder: "Add a feeling…",
-                options: SessionReflection.feelingOptions,
-                vocabularyKey: "feelings",
-                tint: tint,
-                selection: $feelings
-            )
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Theme.chip)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
         }
     }
 
@@ -316,7 +248,7 @@ struct SessionReflectionForm: View {
                     .font(.system(size: 16))
                     .foregroundStyle(Theme.textPrimary)
                     .scrollContentBackground(.hidden)
-                    .frame(height: 110)
+                    .frame(height: 220)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 6)
                 if notes.isEmpty {
@@ -334,38 +266,9 @@ struct SessionReflectionForm: View {
         }
     }
 
-    private var healthQuestion: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            questionLabel("Health")
-            MultiSelectSearchField(
-                placeholder: "Add a symptom…",
-                options: SessionReflection.healthOptions,
-                vocabularyKey: "health",
-                tint: tint,
-                selection: $health
-            )
-        }
-    }
-
     private func questionLabel(_ text: String) -> some View {
         Text(text)
             .font(.system(size: 17))
             .foregroundStyle(Theme.textSecondary)
-    }
-
-    private func chip<Content: View>(
-        isOn: Bool,
-        action: @escaping () -> Void,
-        @ViewBuilder content: () -> Content
-    ) -> some View {
-        Button(action: action) {
-            content()
-                .foregroundStyle(isOn ? Theme.onFill : Theme.textPrimary)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .background(isOn ? tint : Theme.chip)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
-        }
-        .buttonStyle(.plain)
     }
 }

@@ -59,32 +59,24 @@ final class SnapshotRenderTests: XCTestCase {
                 entry("media", dayOffset: offset, startHour: 20, minutes: 45),
             ]
             // A couple of reflected sessions per day, so the summary lists
-            // have moods, feelings and a note to lay out.
+            // have something written to lay out.
             dayStats.sessionLog[0].reflection = SessionReflection(
-                mood: .meh, feelings: ["Tired", "Frustrated", "Angry"],
-                health: ["Headache", "Hungry"],
-                notes: "Adding some thoughts about this session. Here are my thoughts"
+                notes: "Meh. Tired. Frustrated. Angry. Headache. Hungry. "
+                    + "Adding some thoughts about this session. Here are my thoughts"
             )
             dayStats.sessionLog[2].reflection = SessionReflection(
-                mood: .great, feelings: ["Motivated", "Energized"]
+                notes: "Great. Motivated. Energized"
             )
-            // A meal, so the lists show one alongside the sessions.
+            // Two standalone entries, so the lists show them filed among the
+            // sessions.
             dayStats.sessionLog.append(SessionEntry.note(
                 reflection: SessionReflection(
-                    notes: "Second lunch. Sat heavy.",
-                    food: FoodLog(
-                        meal: "Lunch",
-                        ingredients: ["Chickpeas", "Broccoli", "Rice", "Olive Oil"],
-                        before: ["Hungry", "Headache"],
-                        after: ["Tired"]
-                    )
+                    notes: "Lunch. Chickpeas. Broccoli. Rice. Olive Oil. Sat heavy."
                 ),
                 at: todayStart.addingTimeInterval(Double(offset) * 86400 + 12.75 * 3600)
             ))
-            // A standalone entry, so the lists show one filed among sessions.
             dayStats.sessionLog.append(SessionEntry.note(
                 reflection: SessionReflection(
-                    mood: .low, feelings: ["Stuck"],
                     notes: "Stuck on the sync bug. Writing it down to stop circling it."
                 ),
                 at: todayStart.addingTimeInterval(Double(offset) * 86400 + 10.5 * 3600)
@@ -224,13 +216,7 @@ final class SnapshotRenderTests: XCTestCase {
         // The questions live inside a ScrollView, which ImageRenderer leaves
         // blank — so the form is rendered on its own as well.
         render(
-            SessionReflectionForm(
-                tint: Theme.typeGold,
-                mood: .constant(.meh),
-                feelings: .constant(["Tired", "Frustrated"]),
-                health: .constant(["Headache", "Hungry"]),
-                notes: .constant("")
-            ),
+            SessionReflectionForm(time: .constant(end), notes: .constant("")),
             name: "7b-reflection-form"
         )
         let newEntry = PendingReflection(
@@ -239,27 +225,12 @@ final class SnapshotRenderTests: XCTestCase {
             initialReflection: nil, source: .newEntry, isNote: true
         )
         render(SessionReflectionSheet(state: state, pending: newEntry), name: "7d-new-entry")
-
-        let foodEntry = PendingReflection(
-            entryId: UUID(), typeId: "",
-            startDate: end, endDate: end,
-            initialReflection: nil, source: .newEntry, isNote: true, kind: .food
-        )
-        render(SessionReflectionSheet(state: state, pending: foodEntry), name: "7e-food-entry")
-        // Again, the questions themselves: the sheet's ScrollView renders blank.
+        // Again, the question itself: the sheet's ScrollView renders blank.
+        // A fresh entry is the only one that gets to say when it happened.
         render(
-            FoodEntryForm(
-                tint: Theme.typeGold,
-                showsTime: true,
-                time: .constant(end),
-                meal: .constant("Lunch"),
-                ingredients: .constant(["Chickpeas", "Broccoli", "Rice"]),
-                before: .constant(["Hungry"]),
-                after: .constant(["Tired"]),
-                notes: .constant("")
-            ),
-            name: "7f-food-form",
-            canvas: CGSize(width: 480, height: 1500)
+            SessionReflectionForm(showsTime: true, time: .constant(end),
+                                  notes: .constant("Rice bowl. Sat heavy.")),
+            name: "7e-new-entry-form"
         )
     }
 
@@ -329,13 +300,13 @@ final class SnapshotRenderTests: XCTestCase {
         render(RootView(state: state), name: "1g-day-phone",
                canvas: CGSize(width: 393, height: 852))
 
-        state.mode = .week
-        render(RootView(state: state), name: "2-week")
-        render(RootView(state: state), name: "2a-week-phone",
+        state.mode = .tenDay
+        render(RootView(state: state), name: "2-ten-day")
+        render(RootView(state: state), name: "2a-ten-day-phone",
                canvas: CGSize(width: 393, height: 852))
 
-        state.mode = .year
-        render(RootView(state: state), name: "2k-year")
+        state.mode = .allTime
+        render(RootView(state: state), name: "2k-all-time")
         state.mode = .habit
         render(RootView(state: state), name: "3-habit")
 
@@ -389,53 +360,56 @@ final class SnapshotRenderTests: XCTestCase {
                           viewportHeight: 900, scrolls: false),
                name: "1j-day-columns-past", canvas: CGSize(width: 700, height: 900))
 
-        // The week card: the one being lived, and a finished one.
-        let thisWeek = WeekRows.row(containing: Date())
-        let lastWeek = WeekRows.row(containing: Date().addingTimeInterval(-7 * 86400))
+        // The 10d card: ten day rows, habit cells, the session table.
+        let tenDay = TrailingRows.row(days: 10)
         let statsByDay = state.statsByDay
         // Tall canvases: a stacked (single-column) card is much taller than a
         // paired one, and a canvas it overflows compresses the text rather
         // than spilling — the titles render a size small.
-        render(PeriodCard(state: state, kind: .week, period: lastWeek, statsByDay: statsByDay,
+        render(PeriodCard(state: state, kind: .tenDay, period: tenDay, statsByDay: statsByDay,
                           pageWidth: size.width),
-               name: "2d-week-card", canvas: CGSize(width: 480, height: 1100))
-        render(PeriodCard(state: state, kind: .week, period: thisWeek, statsByDay: statsByDay,
+               name: "2d-ten-day-card", canvas: CGSize(width: 480, height: 1100))
+        render(PeriodCard(state: state, kind: .tenDay, period: tenDay, statsByDay: statsByDay,
                           pageWidth: 393),
-               name: "2e-week-card-phone", canvas: CGSize(width: 393, height: 1100))
-        render(PeriodCard(state: state, kind: .week, period: lastWeek, statsByDay: statsByDay,
+               name: "2e-ten-day-card-phone", canvas: CGSize(width: 393, height: 1100))
+        render(PeriodCard(state: state, kind: .tenDay, period: tenDay, statsByDay: statsByDay,
                           pageWidth: 1000),
-               name: "2f-week-card-wide", canvas: CGSize(width: 1000, height: 800))
+               name: "2f-ten-day-card-wide", canvas: CGSize(width: 1000, height: 800))
 
-        // The month card: the same again over a month of days — habits in one
-        // column, day rows broken into weeks.
-        state.mode = .month
-        render(RootView(state: state), name: "2g-month")
-        let thisMonth = MonthRows.row(containing: Date())
-        render(PeriodCard(state: state, kind: .month, period: thisMonth, statsByDay: statsByDay,
+        // The 30d card: the same again over thirty days — the cells close up,
+        // and the day rows break into weeks.
+        state.mode = .thirtyDay
+        render(RootView(state: state), name: "2g-thirty-day")
+        let thirtyDay = TrailingRows.row(days: 30)
+        render(PeriodCard(state: state, kind: .thirtyDay, period: thirtyDay, statsByDay: statsByDay,
                           pageWidth: size.width),
-               name: "2h-month-card", canvas: CGSize(width: 480, height: 1500))
-        render(PeriodCard(state: state, kind: .month, period: thisMonth, statsByDay: statsByDay,
+               name: "2h-thirty-day-card", canvas: CGSize(width: 480, height: 1500))
+        render(PeriodCard(state: state, kind: .thirtyDay, period: thirtyDay, statsByDay: statsByDay,
                           pageWidth: 393),
-               name: "2i-month-card-phone", canvas: CGSize(width: 393, height: 1500))
-        render(PeriodCard(state: state, kind: .month, period: thisMonth, statsByDay: statsByDay,
+               name: "2i-thirty-day-card-phone", canvas: CGSize(width: 393, height: 1500))
+        render(PeriodCard(state: state, kind: .thirtyDay, period: thirtyDay, statsByDay: statsByDay,
                           pageWidth: 1000),
-               name: "2j-month-card-wide", canvas: CGSize(width: 1000, height: 1400))
+               name: "2j-thirty-day-card-wide", canvas: CGSize(width: 1000, height: 1400))
 
-        // The year card: the habit bars and the months' day rows. Rendered
-        // narrow — the whole year is far taller than any canvas, so this is
-        // the top of it.
-        let thisYear = YearRows.row(containing: Date())
-        // Pinned to the top and clipped: a year of day rows is several
-        // thousand points tall, and a canvas it overflows centres it, which
-        // would render the middle of June instead of the totals.
-        render(PeriodCard(state: state, kind: .year, period: thisYear, statsByDay: statsByDay,
+        // The All card: no day rows at any length, and each habit as three
+        // figures rather than a row of cells. Pinned to the top and clipped —
+        // a canvas the card overflows centres it, which would render the
+        // middle of the card instead of the totals.
+        let allTime = AllTimeRows.row(from: Date().addingTimeInterval(-400 * 86400))
+        render(PeriodCard(state: state, kind: .allTime, period: allTime, statsByDay: statsByDay,
                           pageWidth: size.width)
                 .frame(height: 1400, alignment: .top).clipped(),
-               name: "2l-year-card", canvas: CGSize(width: 480, height: 1400))
-        render(PeriodCard(state: state, kind: .year, period: thisYear, statsByDay: statsByDay,
+               name: "2l-all-time-card", canvas: CGSize(width: 480, height: 1400))
+        render(PeriodCard(state: state, kind: .allTime, period: allTime, statsByDay: statsByDay,
                           pageWidth: 1000)
                 .frame(height: 1400, alignment: .top).clipped(),
-               name: "2m-year-card-wide", canvas: CGSize(width: 1000, height: 1400))
+               name: "2m-all-time-card-wide", canvas: CGSize(width: 1000, height: 1400))
+        // The tightest the three habit columns ever get: a phone has to fit
+        // them and still leave the habit names something to read in.
+        render(PeriodCard(state: state, kind: .allTime, period: allTime, statsByDay: statsByDay,
+                          pageWidth: 393)
+                .frame(height: 1000, alignment: .top).clipped(),
+               name: "2n-all-time-card-phone", canvas: CGSize(width: 393, height: 1000))
 
         let habitRows = Array(DayRows.rows(from: nil, minimumDays: 25).suffix(24))
         let rowHeight = DayGridLayout.matchingCell(pageWidth: size.width)

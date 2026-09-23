@@ -1,8 +1,8 @@
 import SwiftUI
 
 /// One thing the search turned up — a logged entry, or a night's sleep —
-/// described the way the Day page draws it: icon, time and name, with its
-/// answers and note beneath. It also carries the day it belongs to, since the
+/// described the way the Day page draws it: icon, time and name, with what
+/// was written beneath. It also carries the day it belongs to, since the
 /// results come from every day at once and the day is what a tap opens.
 struct SearchHit: Identifiable, Equatable {
     let id: String
@@ -15,7 +15,7 @@ struct SearchHit: Identifiable, Equatable {
     /// A session's "9:00-10:30", a moment's "10:30". Empty for a night with
     /// no times recorded.
     let time: String
-    /// The answer lines and the note, exactly as the Day page lists them.
+    /// What was written, exactly as the Day page lists it.
     let details: [String]
     /// When it happened, which is what the results are ordered by.
     let sortDate: Date
@@ -111,10 +111,7 @@ enum EntrySearch {
 
     /// A logged entry as the search shows it: the Day page's row for it.
     static func hit(for entry: SessionEntry, dayKey: String, day: Date, kind: EntryKind) -> SearchHit {
-        var details = DaySummary.answerLines(for: entry)
-        if let notes = entry.reflection?.trimmedNotes, !notes.isEmpty {
-            details.append(notes)
-        }
+        let notes = entry.reflection?.trimmedNotes ?? ""
         return SearchHit(
             id: entry.id.uuidString,
             dayKey: dayKey,
@@ -125,7 +122,7 @@ enum EntrySearch {
             time: entry.isNote
                 ? TimeFormatting.compactClock(of: entry.startDate)
                 : TimeFormatting.compactRange(from: entry.startDate, to: entry.endDate),
-            details: details,
+            details: notes.isEmpty ? [] : [notes],
             sortDate: entry.startDate
         )
     }
@@ -134,13 +131,7 @@ enum EntrySearch {
     /// Wakeup row, the same one the Day page draws; without one it reads as
     /// the night itself, at its bedtime when that was recorded.
     static func hit(for night: SleepEntry, day: Date) -> SearchHit {
-        var details: [String] = []
-        if !night.symptoms.isEmpty {
-            details.append("Symptoms: " + night.symptoms.joined(separator: ", "))
-        }
         let notes = night.notes.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !notes.isEmpty { details.append(notes) }
-
         let isMorning = night.wakeMinutes != nil
         let minutes = night.wakeMinutes ?? night.bedMinutes
         return SearchHit(
@@ -151,7 +142,7 @@ enum EntrySearch {
             name: isMorning ? "Wakeup" : "Sleep",
             color: Theme.nightBright,
             time: minutes.map(TimeFormatting.compactClock(minutesFromMidnight:)) ?? "",
-            details: details,
+            details: notes.isEmpty ? [] : [notes],
             sortDate: day.addingTimeInterval(Double(minutes ?? 0) * 60)
         )
     }

@@ -1,9 +1,8 @@
 import Foundation
 
-/// One stretch of days a summary page shows at a time — a Monday-to-Sunday
-/// week, or a calendar month — with its days, the label the header bar leads
-/// with ("Aug 24-30", "September 2026"), and whether it is the one being
-/// lived, the only one whose numbers are still moving.
+/// One stretch of days a summary page shows at a time — the last ten, the
+/// last thirty, or everything since the app was first used — with its days
+/// and the label that says which stretch it is ("Sep 12 – Sep 21").
 struct PeriodRow: Identifiable, Equatable {
     let start: Date
     /// The start of the last day the period contains, not the exclusive end
@@ -12,45 +11,43 @@ struct PeriodRow: Identifiable, Equatable {
     let key: String // yyyy-MM-dd of the first day
     let days: [DayRow]
     let label: String
+    /// True while the period runs up to today, i.e. while its numbers are
+    /// still moving. Every window the app shows now does.
     let isCurrent: Bool
 
     var id: String { key }
 }
 
-/// Monday-to-Sunday weeks, regardless of locale: the week closes at Sunday
-/// midnight, and the day rows read M T W T F S S, so a Sunday-first calendar
-/// would put the week's last day at the top of its own card.
-enum WeekRows {
+/// A rolling window of the last so-many days, the last of them being today.
+/// Nothing is stepped through and nothing is picked: the window is always the
+/// one ending now, which is why these pages carry no date bar.
+enum TrailingRows {
 
-    /// The Monday at or before `date`.
-    static func start(ofWeekContaining date: Date) -> Date {
-        let calendar = Calendar.current
-        let day = calendar.startOfDay(for: date)
-        // Calendar's weekday is 1 = Sunday; we want 0 = Monday … 6 = Sunday.
-        let offset = (calendar.component(.weekday, from: day) + 5) % 7
-        return calendar.date(byAdding: .day, value: -offset, to: day)!
+    /// The last `days` days inclusive of today — ten days means today and the
+    /// nine before it.
+    static func row(days: Int, today: Date = Date()) -> PeriodRow {
+        let count = max(1, days)
+        let todayStart = Calendar.current.startOfDay(for: today)
+        let start = Calendar.current.date(byAdding: .day, value: -(count - 1), to: todayStart)!
+        return PeriodRows.row(start: start, dayCount: count,
+                              label: PeriodRows.rangeLabel(from: start, to: todayStart, today: todayStart),
+                              isCurrent: true, today: today)
     }
+}
 
-    /// The week holding `date`, with its seven days — including the ones the
-    /// week being lived hasn't reached yet, so every card is the same shape.
-    static func row(containing date: Date, today: Date = Date()) -> PeriodRow {
-        let weekStart = start(ofWeekContaining: date)
-        return PeriodRows.row(start: weekStart, dayCount: 7,
-                              label: label(start: weekStart),
-                              isCurrent: weekStart == start(ofWeekContaining: today),
-                              today: today)
-    }
+/// Everything on record: the first day anything was logged through today. A
+/// fresh install has nothing behind it, so it reads as a single day — today —
+/// rather than an empty card.
+enum AllTimeRows {
 
-    /// "Aug 24-30" inside one month, "Aug 31-Sep 6" across a boundary — the
-    /// month is only repeated when it changed.
-    static func label(start: Date) -> String {
+    static func row(from firstDay: Date?, today: Date = Date()) -> PeriodRow {
         let calendar = Calendar.current
-        let end = calendar.date(byAdding: .day, value: 6, to: start)!
-        let startLabel = start.formatted(.dateTime.month(.abbreviated).day())
-        if calendar.component(.month, from: start) == calendar.component(.month, from: end) {
-            return "\(startLabel)-\(calendar.component(.day, from: end))"
-        }
-        return "\(startLabel)-\(end.formatted(.dateTime.month(.abbreviated).day()))"
+        let todayStart = calendar.startOfDay(for: today)
+        let start = min(calendar.startOfDay(for: firstDay ?? todayStart), todayStart)
+        let count = (calendar.dateComponents([.day], from: start, to: todayStart).day ?? 0) + 1
+        return PeriodRows.row(start: start, dayCount: max(1, count),
+                              label: PeriodRows.rangeLabel(from: start, to: todayStart, today: todayStart),
+                              isCurrent: true, today: today)
     }
 }
 
@@ -77,29 +74,6 @@ enum MonthRows {
     }
 }
 
-/// Calendar years — every day from January 1st through December 31st.
-enum YearRows {
-
-    /// January 1st of the year `date` falls in.
-    static func start(ofYearContaining date: Date) -> Date {
-        let calendar = Calendar.current
-        let parts = calendar.dateComponents([.year], from: calendar.startOfDay(for: date))
-        return calendar.date(from: parts)!
-    }
-
-    /// The year holding `date`, with every one of its days — including the
-    /// ones the year being lived hasn't reached yet.
-    static func row(containing date: Date, today: Date = Date()) -> PeriodRow {
-        let calendar = Calendar.current
-        let yearStart = start(ofYearContaining: date)
-        let dayCount = calendar.range(of: .day, in: .year, for: yearStart)?.count ?? 365
-        return PeriodRows.row(start: yearStart, dayCount: dayCount,
-                              label: yearStart.formatted(.dateTime.year()),
-                              isCurrent: yearStart == start(ofYearContaining: today),
-                              today: today)
-    }
-}
-
 /// What the builders share: filling a period with its days.
 enum PeriodRows {
     static func row(start: Date, dayCount: Int, label: String,
@@ -111,6 +85,21 @@ enum PeriodRows {
         return PeriodRow(start: start, end: days[dayCount - 1].date,
                          key: DayRows.key(for: start), days: days,
                          label: label, isCurrent: isCurrent)
+    }
+
+    /// "Sep 12 – Sep 21", and "Dec 3, 2025 – Sep 21" once the window reaches
+    /// back into another year — the year is stated only when it changed, so
+    /// the common case stays short.
+    static func rangeLabel(from start: Date, to end: Date, today: Date) -> String {
+        let calendar = Calendar.current
+        let thisYear = calendar.component(.year, from: today)
+        func label(_ date: Date) -> String {
+            calendar.component(.year, from: date) == thisYear
+                ? date.formatted(.dateTime.month(.abbreviated).day())
+                : date.formatted(.dateTime.month(.abbreviated).day().year())
+        }
+        guard start != end else { return label(start) }
+        return "\(label(start)) – \(label(end))"
     }
 }
 
@@ -130,6 +119,14 @@ struct PeriodHabitStat: Equatable, Identifiable {
 
     /// Days of the period it was completed.
     var completed: Int { days.filter { $0 }.count }
+
+    /// The share of the period's days it was kept, as a whole percentage.
+    /// Measured against every day of the period, including any before the
+    /// habit was added — over a stretch this long that is the honest figure,
+    /// and the streaks beside it say what the recent run looks like.
+    var percentKept: Int {
+        days.isEmpty ? 0 : Int((Double(completed) / Double(days.count) * 100).rounded())
+    }
 
     /// The longest run of days it was kept *inside* this period — a streak
     /// carried in from before it starts counting at the period's first day,
@@ -195,35 +192,6 @@ struct PeriodTypeStat: Equatable, Identifiable {
     let averageMinutes: Int
 }
 
-/// Where a word the card counts came from, which is how the chip is iconed
-/// and coloured.
-enum PeriodMentionKind: String, CaseIterable, Equatable {
-    case feeling, health, food, sleep, mood
-}
-
-/// One word said more than once over a period — a feeling picked after a
-/// session, a symptom noted on waking, something eaten — with how many times
-/// it came up.
-struct PeriodMention: Equatable, Identifiable {
-    let word: String
-    let kind: PeriodMentionKind
-    let count: Int
-
-    var id: String { "\(kind.rawValue)|\(word.lowercased())" }
-}
-
-/// The period's words: the chips to show, and how many were left off the end.
-struct PeriodMentions: Equatable {
-    var chips: [PeriodMention]
-    /// Words that didn't make the cut — reported rather than dropped
-    /// silently, so the section never claims to be the whole picture.
-    var hidden: Int
-
-    static let empty = PeriodMentions(chips: [], hidden: 0)
-
-    var isEmpty: Bool { chips.isEmpty }
-}
-
 /// The summary card's arithmetic, kept out of the view so it can be tested
 /// without rendering anything. One set of rules for both pages: a month is a
 /// longer week as far as any of this is concerned.
@@ -271,65 +239,6 @@ enum PeriodSummary {
         )
     }
 
-    /// Everything the period was said to be: the feelings and symptoms picked
-    /// after sessions, what went into the meals and how they sat, the nights'
-    /// symptoms and the sessions' moods — counted, and ordered by how often
-    /// each came up.
-    ///
-    /// Free-written notes are left out: they're sentences, not words, and a
-    /// chip can't say what one meant. Words are matched without regard to
-    /// case, and each keeps the spelling it was first written with. A word
-    /// said in more than one context (Hungry, both before a meal and during a
-    /// session) is counted once and takes the colour of whichever context
-    /// said it most.
-    static func mentions(period: PeriodRow, statsByDay: [String: DailyStats],
-                         sleepStore: SleepStore, limit: Int = 12) -> PeriodMentions {
-        var counted: [String: (word: String, total: Int, byKind: [PeriodMentionKind: Int])] = [:]
-
-        func add(_ raw: String?, _ kind: PeriodMentionKind) {
-            guard let word = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !word.isEmpty else { return }
-            var entry = counted[word.lowercased()] ?? (word, 0, [:])
-            entry.total += 1
-            entry.byKind[kind, default: 0] += 1
-            counted[word.lowercased()] = entry
-        }
-
-        for day in period.days {
-            for entry in statsByDay[day.key]?.sessionLog ?? [] {
-                guard let reflection = entry.reflection else { continue }
-                reflection.feelings.forEach { add($0, .feeling) }
-                reflection.health.forEach { add($0, .health) }
-                if let mood = reflection.mood { add(mood.label, .mood) }
-                if let food = reflection.food {
-                    food.ingredients.forEach { add($0, .food) }
-                    // How a meal sat is a symptom, whatever prompted it.
-                    food.before.forEach { add($0, .health) }
-                    food.after.forEach { add($0, .health) }
-                }
-            }
-            sleepStore.entry(for: day.key)?.symptoms.forEach { add($0, .sleep) }
-        }
-
-        let ranked = counted.values
-            .map { entry -> PeriodMention in
-                let kinds = entry.byKind.sorted { left, right in
-                    left.value != right.value
-                        ? left.value > right.value
-                        : order(of: left.key) < order(of: right.key)
-                }
-                return PeriodMention(word: entry.word, kind: kinds[0].key, count: entry.total)
-            }
-            .sorted { left, right in
-                left.count != right.count
-                    ? left.count > right.count
-                    : left.word.localizedCaseInsensitiveCompare(right.word) == .orderedAscending
-            }
-
-        return PeriodMentions(chips: Array(ranked.prefix(limit)),
-                              hidden: max(0, ranked.count - limit))
-    }
-
     /// What each session type came to over the period, most time first —
     /// types with nothing logged to them are left out, since a table of zeroes
     /// says nothing the totals above it doesn't.
@@ -355,11 +264,6 @@ enum PeriodSummary {
             .sorted { $0.totalMinutes != $1.totalMinutes
                 ? $0.totalMinutes > $1.totalMinutes
                 : $0.id < $1.id }
-    }
-
-    /// Which kind wins a word said the same number of times in two contexts.
-    private static func order(of kind: PeriodMentionKind) -> Int {
-        PeriodMentionKind.allCases.firstIndex(of: kind) ?? PeriodMentionKind.allCases.count
     }
 
     /// A figure to one decimal, and no decimal at all when it doesn't need
