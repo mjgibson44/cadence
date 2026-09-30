@@ -24,6 +24,12 @@ final class WebsiteBlocker {
     /// list but not enforced.
     private(set) var disabledSites: Set<String> = []
     private(set) var isSessionActive: Bool = false
+    /// A break is running: the extensions get the work list instead of the
+    /// distraction list, so a break stays a break.
+    private(set) var isBreakActive: Bool = false
+    /// Work sites, blocked during a Break. Separate from `blockedSites`,
+    /// which is blocked while working.
+    private(set) var breakSites: [String] = []
     private(set) var serverRunning: Bool = false
     /// Session typeIds that should trigger blocking when active.
     /// Defaults to Focus + meetings on a fresh install.
@@ -35,6 +41,7 @@ final class WebsiteBlocker {
 
     private static let defaultsKey = "cadence.blockedSites"
     private static let disabledSitesKey = "cadence.disabledSites"
+    private static let breakSitesKey = "cadence.breakSites"
     private static let blockingTypesKey = "cadence.blockingTypeIds"
     private static let meetingFocusBlockingMigrationKey = "cadence.blockingMeetingFocusMigrated"
     private let server: LocalControlServer
@@ -48,9 +55,15 @@ final class WebsiteBlocker {
     /// is fully editable in Settings.
     static let starterSites = ["facebook.com", "reddit.com", "instagram.com", "youtube.com", "x.com"]
 
+    /// Where work happens, for most people who'd want this — kept out of
+    /// reach for the five minutes a break lasts.
+    static let starterBreakSites = ["github.com", "linear.app", "mail.google.com", "docs.google.com",
+                                    "slack.com", "notion.so", "figma.com"]
+
     init() {
         blockedSites = UserDefaults.standard.stringArray(forKey: Self.defaultsKey) ?? Self.starterSites
         disabledSites = Set(UserDefaults.standard.stringArray(forKey: Self.disabledSitesKey) ?? [])
+        breakSites = UserDefaults.standard.stringArray(forKey: Self.breakSitesKey) ?? Self.starterBreakSites
         let needsDefaultBlockingTypes = UserDefaults.standard.object(forKey: Self.blockingTypesKey) == nil
         if needsDefaultBlockingTypes {
             blockingTypeIds = ["focus", "meeting", "meeting_focus"]
@@ -70,7 +83,8 @@ final class WebsiteBlocker {
         }
         server.stateProvider = { [weak self] in
             guard let self else { return ControlState(active: false, sites: []) }
-            return ControlState(active: self.isSessionActive, sites: self.activeSites)
+            return ControlState(active: self.isSessionActive || self.isBreakActive,
+                                sites: self.isBreakActive ? self.breakSites : self.activeSites)
         }
         startServer()
     }
@@ -121,7 +135,19 @@ final class WebsiteBlocker {
         UserDefaults.standard.set(Array(blockingTypeIds), forKey: Self.blockingTypesKey)
     }
 
+    func addBreakSite(_ site: String) {
+        guard let normalized = Self.normalize(site), !breakSites.contains(normalized) else { return }
+        breakSites.append(normalized)
+        persist()
+    }
+
+    func removeBreakSite(_ site: String) {
+        breakSites.removeAll { $0 == site }
+        persist()
+    }
+
     private func persist() {
+        UserDefaults.standard.set(breakSites, forKey: Self.breakSitesKey)
         UserDefaults.standard.set(blockedSites, forKey: Self.defaultsKey)
         UserDefaults.standard.set(Array(disabledSites), forKey: Self.disabledSitesKey)
         // Editing the list mid-session takes effect on each extension's next
@@ -144,6 +170,7 @@ final class WebsiteBlocker {
     /// poll of the control endpoint.
     func activate() {
         isSessionActive = true
+        isBreakActive = false
         // Check at the one moment the answer matters. A Safari extension the
         // user never switched on blocks nothing, and the blocklist in
         // Settings looks identical either way.
@@ -153,6 +180,14 @@ final class WebsiteBlocker {
     /// Mark blocking as inactive. The next poll clears each browser's rules.
     func deactivate() {
         isSessionActive = false
+        isBreakActive = false
+    }
+
+    /// Blocks the work list for the length of a break.
+    func activateBreak() {
+        isSessionActive = false
+        isBreakActive = true
+        refreshSafariExtensionState()
     }
 
     // MARK: - Safari extension

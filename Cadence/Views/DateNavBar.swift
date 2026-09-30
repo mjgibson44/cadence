@@ -148,6 +148,9 @@ struct AddMenuButton: View {
         .help("Add an entry")
         .cadenceDropdown(isPresented: $isOpen, sheetHeight: Self.panelHeight) {
             VStack(alignment: .leading, spacing: 2) {
+                row(verb: "Plan", name: "My Day", icon: "sunrise", color: Theme.accent) {
+                    state.openMorningSheet()
+                }
                 row(verb: "Add Entry", name: "Sleep", icon: "moon", color: Theme.nightBright) {
                     state.openSleepEntry()
                 }
@@ -166,9 +169,9 @@ struct AddMenuButton: View {
         }
     }
 
-    /// Four rows and the padding around them — what the phone's sheet needs
+    /// Five rows and the padding around them — what the phone's sheet needs
     /// to show the menu without a scroll.
-    private static let panelHeight: CGFloat = 4 * 33 + 16
+    private static let panelHeight: CGFloat = 5 * 33 + 16
 
     private func row(verb: String, name: String, icon: String, color: Color,
                      action: @escaping () -> Void) -> some View {

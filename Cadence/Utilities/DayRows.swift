@@ -189,16 +189,26 @@ enum DayTimeline {
         return result
     }
 
+    /// One calendar event as the grid needs it: when, and what kind.
+    struct CalendarSpan: Equatable {
+        var start: Date
+        var end: Date
+        var kind: CalendarEventKind = .meeting
+    }
+
     /// The upcoming calendar events painted onto the grid as a faint
-    /// placeholder: `blocks` marks each five-minute block a meeting is due to
-    /// cover, and `iconBlocks` the first block of each contiguous run, which
-    /// carries the calendar icon.
+    /// placeholder: `kinds` holds, for each five-minute block an event is due
+    /// to cover, what kind of event it is, and `iconBlocks` the first block of
+    /// each contiguous run, which carries the calendar icon.
     struct CalendarPreview: Equatable {
-        var blocks: [Bool]
+        var kinds: [CalendarEventKind?]
         var iconBlocks: Set<Int>
 
+        /// Whether each block has an event to preview at all.
+        var blocks: [Bool] { kinds.map { $0 != nil } }
+
         static let empty = CalendarPreview(
-            blocks: [Bool](repeating: false, count: DayTimeline.blocksPerDay),
+            kinds: [CalendarEventKind?](repeating: nil, count: DayTimeline.blocksPerDay),
             iconBlocks: []
         )
     }
@@ -212,7 +222,7 @@ enum DayTimeline {
     /// vanishing whole.
     static func calendarPreview(
         for day: Date,
-        events: [(start: Date, end: Date)],
+        events: [CalendarSpan],
         actual: [String?],
         projected: [String?] = [],
         now: Date = Date()
@@ -232,18 +242,32 @@ enum DayTimeline {
                       actual[index] == nil || actual[index] == sleepTypeId,
                       index >= projected.count || projected[index] == nil
                 else { continue }
-                preview.blocks[index] = true
+                // Where two events overlap, the one that says more about
+                // where you'll be wins: being out beats a meeting, which
+                // beats time held for something of your own.
+                if let existing = preview.kinds[index],
+                   placeholderRank(existing) >= placeholderRank(event.kind) { continue }
+                preview.kinds[index] = event.kind
             }
         }
 
         // Badge the head of every surviving run, so a fragment left either side
         // of a session still reads as a meeting.
-        for index in 0..<blocksPerDay where preview.blocks[index] {
-            if index == 0 || !preview.blocks[index - 1] {
+        for index in 0..<blocksPerDay where preview.kinds[index] != nil {
+            if index == 0 || preview.kinds[index - 1] == nil {
                 preview.iconBlocks.insert(index)
             }
         }
         return preview
+    }
+
+    private static func placeholderRank(_ kind: CalendarEventKind) -> Int {
+        switch kind {
+        case .appointment, .travel: 3
+        case .meeting: 2
+        case .workout, .meal: 1
+        case .focusHold, .ignored: 0
+        }
     }
 
     /// Blocks the active session still plans to cover (now → its target end),

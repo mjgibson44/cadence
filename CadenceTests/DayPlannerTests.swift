@@ -1,0 +1,246 @@
+import XCTest
+@testable import Cadence
+
+final class DayPlannerTests: XCTestCase {
+
+    private let calendar = Calendar.current
+    private var today: Date { calendar.startOfDay(for: Date()) }
+
+    private func at(_ hour: Int, _ minute: Int = 0) -> Date {
+        calendar.date(bySettingHour: hour, minute: minute, second: 0, of: today)!
+    }
+
+    /// The home day as shipped: 8:00–4:30, workout at 11 (±30m, an hour),
+    /// lunch after it (45m), a 15-minute wrap-up; 50m focus and 10m breaks.
+    private func plan(now: Date? = nil, events: [DayPlanner.Event] = [],
+                      satisfied: [String: Date] = [:], busyUntil: Date? = nil,
+                      previous: DayPlan? = nil,
+                      template: DayTemplate = .defaults(for: .home),
+                      fillsGaps: Bool = true) -> DayPlan {
+        DayPlanner.plan(DayPlanner.Input(
+            template: template, day: today, now: now ?? at(7), events: events,
+            satisfied: satisfied, busyUntil: busyUntil, previous: previous, fillsGaps: fillsGaps))
+    }
+
+    private func block(_ id: String, in plan: DayPlan) -> PlannedBlock? {
+        plan.blocks.first { $0.id == id }
+    }
+
+    private func event(_ title: String, _ start: Date, _ end: Date,
+                       _ kind: CalendarEventKind = .meeting, typeId: String? = "meeting") -> DayPlanner.Event {
+        DayPlanner.Event(id: title, title: title, start: start, end: end, kind: kind, typeId: typeId)
+    }
+
+    private func assertNoOverlaps(_ plan: DayPlan, file: StaticString = #filePath, line: UInt = #line) {
+        let sorted = plan.blocks.sorted { $0.start < $1.start }
+        for (a, b) in zip(sorted, sorted.dropFirst()) {
+            XCTAssertLessThanOrEqual(a.end, b.start, "\(a.title) overlaps \(b.title)", file: file, line: line)
+        }
+    }
+
+    // MARK: - The ideal day, with nothing in the way
+
+    func testAnEmptyCalendarGetsTheIdealDay() throws {
+        let plan = plan()
+        assertNoOverlaps(plan)
+        XCTAssertTrue(plan.notes.isEmpty)
+
+        let workout = try XCTUnwrap(block("anchor-workout", in: plan))
+        XCTAssertEqual(workout.start, at(11))
+        XCTAssertEqual(workout.end, at(12))
+        let lunch = try XCTUnwrap(block("anchor-lunch", in: plan))
+        XCTAssertEqual(lunch.start, at(12))
+        XCTAssertEqual(lunch.minutes, 45)
+        let wrapUp = try XCTUnwrap(block("anchor-wrapup", in: plan))
+        XCTAssertEqual(wrapUp.end, at(16, 30))
+
+        // The morning is focus and breaks from 8:00.
+        let first = try XCTUnwrap(plan.blocks.first)
+        XCTAssertEqual(first.start, at(8))
+        XCTAssertEqual(first.source, .focus)
+        XCTAssertEqual(first.minutes, 50)
+        XCTAssertEqual(plan.blocks[1].source, .rest)
+        XCTAssertEqual(plan.blocks[1].minutes, 10)
+    }
+
+    /// Nothing before the five minutes under way — which is in the plan, so
+    /// the block that should be running now can be started now.
+    func testNothingIsPlannedInThePast() {
+        let plan = plan(now: at(13, 2))
+        XCTAssertTrue(plan.blocks.allSatisfy { $0.start >= at(13) })
+        XCTAssertEqual(plan.blocks.first?.start, at(13))
+        // Workout and lunch had their chance; the day still has room for them.
+        XCTAssertNotNil(block("anchor-workout", in: plan))
+    }
+
+    func testTheRunningSessionHoldsItsTime() {
+        let plan = plan(now: at(9), busyUntil: at(9, 40))
+        XCTAssertEqual(plan.blocks.first?.start, at(9, 40))
+    }
+
+    // MARK: - Working around the calendar
+
+    /// The case the old auto mode got wrong: a meeting booked over the
+    /// workout. It stays inside its window, clear of the meeting, and lunch
+    /// still follows it.
+    func testAMeetingOverTheWorkoutMovesItWithinItsWindow() throws {
+        let plan = plan(events: [event("Design review", at(10, 45), at(11, 30))])
+        assertNoOverlaps(plan)
+        let workout = try XCTUnwrap(block("anchor-workout", in: plan))
+        XCTAssertGreaterThanOrEqual(workout.start, at(10, 30))
+        XCTAssertLessThanOrEqual(workout.start, at(11, 30))
+        XCTAssertTrue(workout.start >= at(11, 30) || workout.end <= at(10, 45))
+        let lunch = try XCTUnwrap(block("anchor-lunch", in: plan))
+        XCTAssertGreaterThanOrEqual(lunch.start, workout.end)
+    }
+
+    func testAnAnchorPushedOutOfItsWindowSaysSo() throws {
+        let plan = plan(events: [event("Offsite", at(10), at(12, 30))])
+        let workout = try XCTUnwrap(block("anchor-workout", in: plan))
+        XCTAssertFalse((at(10)..<at(12, 30)).contains(workout.start))
+        XCTAssertTrue(plan.notes.contains { $0.id == "workout" })
+    }
+
+    func testAnAnchorWithNoRoomAnywhereIsReportedNotDropped() {
+        let plan = plan(events: [event("Conference", at(8), at(16, 30))])
+        XCTAssertNil(block("anchor-workout", in: plan))
+        XCTAssertTrue(plan.notes.contains { $0.id == "workout" && $0.text.contains("No room") })
+    }
+
+    func testAppointmentsGetTravelTimeEitherSide() {
+        let plan = plan(events: [event("Dentist", at(14), at(15), .appointment, typeId: nil)])
+        assertNoOverlaps(plan)
+        let others = plan.blocks.filter { $0.source != .calendar }
+        XCTAssertFalse(others.contains { $0.end > at(13, 45) && $0.start < at(15, 15) })
+    }
+
+    func testAWorkoutOnTheCalendarIsTheWorkoutAndLunchFollowsIt() throws {
+        let gym = event("Gym", at(12), at(13), .workout, typeId: "move")
+        let plan = plan(events: [gym], satisfied: ["move": at(13)])
+        XCTAssertNil(block("anchor-workout", in: plan))
+        XCTAssertEqual(try XCTUnwrap(block("anchor-lunch", in: plan)).start, at(13))
+    }
+
+    /// A workout done at 6am shouldn't put lunch at 7 — lunch goes where it
+    /// would have followed the workout's ideal time.
+    func testLunchAfterAnEarlyWorkoutStillLandsAtLunchtime() throws {
+        let plan = plan(satisfied: ["move": at(7)])
+        XCTAssertEqual(try XCTUnwrap(block("anchor-lunch", in: plan)).start, at(12))
+    }
+
+    // MARK: - Replanning
+
+    /// A small change elsewhere doesn't make an anchor you've already seen
+    /// jump about.
+    func testReplanningKeepsAnchorsWhereTheyWere() throws {
+        let first = plan(events: [event("Standup", at(10, 45), at(11, 15))])
+        let workout = try XCTUnwrap(block("anchor-workout", in: first))
+        let second = plan(now: at(9, 10), events: [event("Standup", at(10, 45), at(11, 15)),
+                                                   event("1:1", at(9, 30), at(10))],
+                          previous: first)
+        XCTAssertEqual(block("anchor-workout", in: second)?.start, workout.start)
+    }
+
+    func testADifferentDayOnlyFollowsTheCalendar() {
+        var template = DayTemplate.defaults(for: .home)
+        template.anchors = []
+        let plan = plan(events: [event("Standup", at(9), at(9, 15))], template: template, fillsGaps: false)
+        XCTAssertEqual(plan.blocks.map(\.source), [.calendar])
+    }
+
+    // MARK: - Guessing the kind of day
+
+    func testTheCalendarSaysWhatKindOfDayItIs() {
+        let guess = DayTypeInference.guess(allDayTitles: ["In office"], meetings: 0, meetingsWithRoom: 0,
+                                           history: [], today: at(8))
+        XCTAssertEqual(guess.dayType, .office)
+        XCTAssertNotNil(guess.reason)
+    }
+
+    func testOutOfOfficeIsNotTheOffice() {
+        let guess = DayTypeInference.guess(allDayTitles: ["Out of office"], meetings: 0, meetingsWithRoom: 0,
+                                           history: [], today: at(8))
+        XCTAssertEqual(guess.dayType, .home)
+    }
+
+    func testTheSameWeekdayLatelyDecides() {
+        let history = [7, 14, 21].map { weeksAgo in
+            DayTypeInference.PastDay(date: calendar.date(byAdding: .day, value: -weeksAgo, to: today)!,
+                                     dayType: .office)
+        }
+        let guess = DayTypeInference.guess(allDayTitles: [], meetings: 0, meetingsWithRoom: 0,
+                                           history: history, today: at(8))
+        XCTAssertEqual(guess.dayType, .office)
+    }
+
+    func testBookedRoomsNudgeTowardTheOffice() {
+        XCTAssertEqual(DayTypeInference.guess(allDayTitles: [], meetings: 3, meetingsWithRoom: 2,
+                                              history: [], today: at(8)).dayType, .office)
+        XCTAssertEqual(DayTypeInference.guess(allDayTitles: [], meetings: 6, meetingsWithRoom: 1,
+                                              history: [], today: at(8)).dayType, .home)
+    }
+}
+
+extension DayPlannerTests {
+    /// Starting late moves things without anything being in the way — no
+    /// note for that, only for a real clash.
+    func testAPassedIdealTimeIsNotReportedAsAClash() {
+        let plan = plan(now: at(16, 17))
+        XCTAssertTrue(plan.notes.isEmpty, "\(plan.notes)")
+    }
+}
+
+extension DayPlannerTests {
+    func testAMeetingAddedOverTheWorkoutIsAnnouncedWithTheReason() throws {
+        let before = plan()
+        let after = plan(now: at(8, 30), events: [event("Design review", at(10, 45), at(11, 30))], previous: before)
+        let change = try XCTUnwrap(DayPlanner.change(from: before, to: after, now: at(8, 30)))
+        XCTAssertEqual(change.anchorId, "workout")
+        XCTAssertEqual(change.from, at(11))
+        XCTAssertEqual(change.reason, "because “Design review” was added")
+    }
+
+    func testNothingToAnnounceWhenNothingMoved() {
+        let before = plan()
+        XCTAssertNil(DayPlanner.change(from: before, to: plan(now: at(8, 30), previous: before), now: at(8, 30)))
+    }
+
+    /// Undo keeps the workout where it was, meeting or not — that was the choice.
+    func testAPinnedAnchorStaysPutEvenOverAMeeting() throws {
+        var input = DayPlanner.Input(template: .defaults(for: .home), day: today, now: at(7),
+                                     events: [event("Design review", at(10, 45), at(11, 30))])
+        input.pins = ["workout": at(11)]
+        let plan = DayPlanner.plan(input)
+        XCTAssertEqual(try XCTUnwrap(block("anchor-workout", in: plan)).start, at(11))
+    }
+}
+
+extension EventClassifierTests {
+    func testATaughtKindBeatsTheGuessButNotADecline() {
+        var facts = CalendarEventFacts(title: "Standup")
+        facts.otherPeople = 5
+        facts.taughtKind = .focusHold
+        XCTAssertEqual(EventClassifier.classify(facts), .focusHold)
+        facts.myResponse = .declined
+        XCTAssertEqual(EventClassifier.classify(facts), .ignored)
+    }
+
+    func testRulesAreFiledWithoutNumbers() {
+        XCTAssertEqual(EventClassifier.ruleKey(for: "Sprint 42 review"), EventClassifier.ruleKey(for: "Sprint 43 Review"))
+        XCTAssertEqual(EventClassifier.ruleKey(for: "Dentist"), "dentist")
+    }
+}
+
+extension DayPlannerTests {
+    /// Straight on from focus, the next thing is the break — the rule that
+    /// keeps the autopilot from running focus into focus all day.
+    func testFocusCarriesOnIntoABreakNotMoreFocus() {
+        var input = DayPlanner.Input(template: .defaults(for: .home), day: today, now: at(9, 30))
+        input.template.anchors = []
+        input.busyUntil = at(9, 50)
+        input.precedingFocusUntil = at(9, 50)
+        let plan = DayPlanner.plan(input)
+        XCTAssertEqual(plan.blocks.first?.source, .rest)
+        XCTAssertEqual(plan.blocks.first?.start, at(9, 50))
+    }
+}

@@ -135,6 +135,40 @@ struct ChipButton: View {
     }
 }
 
+/// A chip that opens a menu: its current value and an up-down chevron, in
+/// the same chip as `ChipButton` so the two read as one family.
+struct MenuChipLabel: View {
+    let text: String
+    /// Quieter text, for a value that means "nothing chosen".
+    var isDimmed: Bool = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(text)
+                .lineLimit(1)
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.system(size: 10, weight: .semibold))
+        }
+        .font(.system(size: 14, weight: .semibold))
+        .foregroundStyle(isDimmed ? Theme.textSecondary : Theme.textPrimary)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Theme.chip)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+    }
+}
+
+extension View {
+    /// The `Menu` settings that let a `MenuChipLabel` draw as itself rather
+    /// than as a system pop-up button.
+    func menuChipStyle() -> some View {
+        menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+    }
+}
+
 extension View {
     /// Caps a sheet's header or form content to the same column the Day page
     /// reads in, centered; the chrome around it — dividers, the footer bar —

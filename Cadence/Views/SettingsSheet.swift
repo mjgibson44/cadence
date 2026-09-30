@@ -46,6 +46,10 @@ struct SettingsContent: View {
 
     @State private var newSiteText = ""
     @State private var isAddingSite = false
+    @State private var newBreakSiteText = ""
+    @State private var weekReview: String?
+    @State private var isWritingReview = false
+    @State private var isAddingBreakSite = false
     @FocusState private var focusedHabitId: String?
     @State private var pendingDeletion: PendingDeletion?
     @State private var isConfirmingReset = false
@@ -85,11 +89,19 @@ struct SettingsContent: View {
             sectionDivider
             recommendationsSection
             sectionDivider
+            idealDaySection
+            sectionDivider
+            autopilotSection
+            sectionDivider
+            weekSection
+            sectionDivider
             #if os(macOS)
             remindersSection
             sectionDivider
             #endif
             websitesSection
+            sectionDivider
+            breaksSection
             sectionDivider
             syncSection
             sectionDivider
@@ -251,6 +263,8 @@ struct SettingsContent: View {
                 detail: "A nudge when you're at the computer working, but haven't "
                     + "started a session."
             )
+
+            LaunchAtLoginToggle()
 
             SettingToggle(label: "Remind me when I'm working without a session", isOn: Binding(
                 get: { state.idleNudgesEnabled },
@@ -591,6 +605,62 @@ struct SettingsContent: View {
         }
     }
 
+    /// A Break is five minutes of nothing, and this is what keeps it that way:
+    /// the work sites out of reach, and on the Mac the screen covered.
+    private var breaksSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            sectionHeader("Breaks", buttonLabel: "Add Website") {
+                isAddingBreakSite = true
+            }
+            Text("A Break is a few minutes of doing nothing — the plan puts one after every "
+                 + "focus block. These keep it that way.")
+                .font(.system(size: 15))
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            #if os(macOS)
+            SettingToggle(label: "Cover the screen during a break",
+                          detail: "Every display, with a way out if you need one.",
+                          isOn: Binding(get: { state.preferences.breakCoversScreen },
+                                        set: { state.preferences.breakCoversScreen = $0 }))
+            #endif
+            SettingToggle(label: "Block these work sites during a break",
+                          isOn: Binding(get: { state.preferences.breakBlocksWorkSites },
+                                        set: { state.preferences.breakBlocksWorkSites = $0 }))
+
+            if isAddingBreakSite {
+                HStack {
+                    TextField("example.com", text: $newBreakSiteText)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 18))
+                        .foregroundStyle(Theme.textPrimary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(Theme.chip)
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                        .onSubmit { commitNewBreakSite() }
+                    ChipButton(label: "Add", prominent: true) { commitNewBreakSite() }
+                }
+            }
+
+            ForEach(state.websiteBlocker.breakSites, id: \.self) { site in
+                HStack {
+                    Text(site)
+                        .font(.system(size: 18))
+                        .foregroundStyle(state.preferences.breakBlocksWorkSites
+                                         ? Theme.textPrimary : Theme.textTertiary)
+                    Spacer()
+                    deleteButton { state.websiteBlocker.removeBreakSite(site) }
+                }
+            }
+        }
+    }
+
+    private func commitNewBreakSite() {
+        state.websiteBlocker.addBreakSite(newBreakSiteText)
+        newBreakSiteText = ""
+        isAddingBreakSite = false
+    }
+
     /// Safari does its own blocking, through an extension only the user can
     /// switch on. Switched off, it blocks nothing while this list carries on
     /// looking authoritative — so say so here rather than letting the list
@@ -627,6 +697,138 @@ struct SettingsContent: View {
         isAddingSite = false
     }
 
+    /// What you've told Cadence events are, from the morning sheet — listed
+    /// so a correction is never invisible, and can be taken back.
+    @ViewBuilder
+    private var taughtEvents: some View {
+        let rules = state.calendarService.titleRules.sorted { $0.key < $1.key }
+        if !rules.isEmpty {
+            Text("Events you’ve taught it")
+                .font(.system(size: 15))
+                .foregroundStyle(Theme.textSecondary)
+                .padding(.top, 6)
+            ForEach(rules, id: \.key) { key, kind in
+                HStack {
+                    Text(key.capitalized)
+                        .font(.system(size: 18))
+                        .foregroundStyle(Theme.textPrimary)
+                    Spacer()
+                    Text(kind.label)
+                        .font(.system(size: 15))
+                        .foregroundStyle(Theme.textSecondary)
+                    IconButton(symbol: "xmark", size: 14, box: 24) {
+                        state.calendarService.forgetRule(key)
+                    }
+                    .accessibilityLabel("Forget \(key)")
+                }
+            }
+        }
+    }
+
+    // MARK: - Ideal day
+
+    private var idealDaySection: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            SettingsSectionTitle(
+                title: "Ideal day",
+                detail: "What each kind of day looks like when it goes to plan. Each "
+                    + "morning's plan is made from it and your calendar."
+            )
+            IdealDayEditor(state: state)
+        }
+    }
+
+    // MARK: - Your week
+
+    /// The last seven days, counted — and, where Apple's on-device model is
+    /// here, written up from those counts and what you wrote.
+    private var weekSection: some View {
+        let digest = state.weekDigest()
+        return VStack(alignment: .leading, spacing: 12) {
+            SettingsSectionTitle(title: "Your week", detail: "The last seven days, counted.")
+            if digest.facts.isEmpty {
+                Text("Nothing to count yet.")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            ForEach(digest.facts, id: \.self) { fact in
+                Text(fact)
+                    .font(.system(size: 16))
+                    .foregroundStyle(Theme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if OnDeviceLanguage.isAvailable {
+                if let weekReview {
+                    Text(weekReview)
+                        .font(.system(size: 16))
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 4)
+                }
+                if !digest.facts.isEmpty {
+                    ChipButton(label: isWritingReview ? "Writing…" : "Write it up") {
+                        isWritingReview = true
+                        Task { @MainActor in
+                            weekReview = try? await OnDeviceLanguage.weekReview(digest: digest.prompt)
+                            isWritingReview = false
+                        }
+                    }
+                    .disabled(isWritingReview)
+                }
+                SettingToggle(label: "Morning note",
+                              detail: "A couple of sentences on the morning sheet, written on this device.",
+                              isOn: Binding(get: { state.preferences.writesMorningNote },
+                                            set: { state.preferences.writesMorningNote = $0 }))
+                    .padding(.top, 6)
+            }
+        }
+    }
+
+    // MARK: - Autopilot
+
+    private var autopilotSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            SettingsSectionTitle(
+                title: "Autopilot",
+                detail: "Once you’ve started your day, how much of the plan runs itself."
+            )
+            FlowLayout(spacing: 10) {
+                ForEach(Autopilot.Level.allCases) { level in
+                    let selected = state.preferences.autopilotLevel == level
+                    Button {
+                        state.preferences.autopilotLevel = level
+                    } label: {
+                        Text(level.label)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(selected ? Theme.onFill : Theme.textPrimary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(selected ? Theme.accent : Theme.chip)
+                            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            Text(state.preferences.autopilotLevel.detail)
+                .font(.system(size: 15))
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            #if os(macOS)
+            Text("When you step away mid-session, the session ends at your last keystroke, "
+                 + "and coming back after a while asks what the time was.")
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+            #else
+            Text("Sessions only start themselves on the Mac, which can tell when you’re at it; "
+                 + "here the plan shows what’s next.")
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+            #endif
+        }
+    }
+
     // MARK: - Calendar
 
     private var calendarSection: some View {
@@ -638,18 +840,12 @@ struct SettingsContent: View {
             }
 
             if state.calendarService.hasAccess {
-                ForEach(state.calendarService.availableCalendars(), id: \.calendarIdentifier) { calendar in
-                    HStack {
-                        Text(calendar.title)
-                            .font(.system(size: 18))
-                            .foregroundStyle(Theme.textPrimary)
-                        Spacer()
-                        CheckBox(isOn: Binding(
-                            get: { state.calendarService.isCalendarEnabled(calendar) },
-                            set: { _ in state.calendarService.toggleCalendar(calendar) }
-                        ))
-                    }
-                }
+                Text(CalendarRole.explanation)
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                CalendarRolesList(state: state)
+                taughtEvents
             } else {
                 Text("Cadence needs calendar access to plan sessions around your events. Click Configure to grant it.")
                     .font(.system(size: 15))

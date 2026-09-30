@@ -45,6 +45,9 @@ struct RootView: View {
             case .search:
                 SearchSheet(state: state)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
+            case .morning:
+                MorningSheet(state: state)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             case .none:
                 EmptyView()
             }
@@ -89,6 +92,9 @@ struct RootView: View {
             state.statsStore.ensureToday()
             state.syncService.sync()
             state.calendarService.refreshNextEvent()
+            // Coming back to the app on a morning not yet started opens on
+            // the plan for it.
+            state.presentMorningIfDue()
         }
     }
 
@@ -101,6 +107,7 @@ struct RootView: View {
         case .settings: 4
         case .activeSession: 5
         case .search: 6
+        case .morning: 7
         }
     }
 

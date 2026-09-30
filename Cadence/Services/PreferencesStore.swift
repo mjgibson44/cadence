@@ -29,6 +29,12 @@ final class PreferencesStore {
         static let focusBlockMinutes = Constants.Suggestions.focusBlockMinutes
         static let breakBlockMinutes = Constants.Suggestions.breakMinutes
         static let suggestionsFollowCalendar = true
+        /// Each block starts itself after a countdown you can skip.
+        static let autopilotLevel = Autopilot.Level.autoStart
+        static let breakBlocksWorkSites = true
+        static let breakCoversScreen = true
+        static let learnsFromDays = true
+        static let writesMorningNote = true
     }
 
     /// What each setting will accept. The UI clamps to these too, but a value
@@ -103,6 +109,39 @@ final class PreferencesStore {
         didSet { save() }
     }
 
+    // MARK: - Autopilot
+
+    /// How much of the plan runs itself. Only the Mac pilots — it's the one
+    /// that can tell you're at it — so this is a per-machine choice.
+    var autopilotLevel: Autopilot.Level {
+        didSet { save() }
+    }
+
+    // MARK: - Breaks
+
+    /// During a Break, the browsers block the work sites list rather than
+    /// the distraction list.
+    var breakBlocksWorkSites: Bool {
+        didSet { save() }
+    }
+    /// During a Break, a full-screen overlay covers every display (macOS).
+    var breakCoversScreen: Bool {
+        didSet { save() }
+    }
+
+    // MARK: - Learning
+
+    /// The plan adjusts itself to what your days show — focus length, when
+    /// anchors really happen — each change with its reason and a way back.
+    var learnsFromDays: Bool {
+        didSet { save() }
+    }
+    /// A couple of sentences on the morning sheet, written on this device
+    /// where Apple's model is available.
+    var writesMorningNote: Bool {
+        didSet { save() }
+    }
+
     // MARK: - Onboarding
 
     /// Set once the first-run flow is finished *or* skipped — either way the
@@ -136,6 +175,11 @@ final class PreferencesStore {
         focusBlockMinutes = Self.clamp(stored.focusBlockMinutes, Limits.blockMinutes)
         breakBlockMinutes = Self.clamp(stored.breakBlockMinutes, Limits.blockMinutes)
         suggestionsFollowCalendar = stored.suggestionsFollowCalendar
+        autopilotLevel = stored.autopilotLevel
+        breakBlocksWorkSites = stored.breakBlocksWorkSites
+        breakCoversScreen = stored.breakCoversScreen
+        learnsFromDays = stored.learnsFromDays
+        writesMorningNote = stored.writesMorningNote
         hasCompletedOnboarding = stored.hasCompletedOnboarding
     }
 
@@ -154,6 +198,11 @@ final class PreferencesStore {
         focusBlockMinutes = fresh.focusBlockMinutes
         breakBlockMinutes = fresh.breakBlockMinutes
         suggestionsFollowCalendar = fresh.suggestionsFollowCalendar
+        autopilotLevel = fresh.autopilotLevel
+        breakBlocksWorkSites = fresh.breakBlocksWorkSites
+        breakCoversScreen = fresh.breakCoversScreen
+        learnsFromDays = fresh.learnsFromDays
+        writesMorningNote = fresh.writesMorningNote
         hasCompletedOnboarding = fresh.hasCompletedOnboarding
     }
 
@@ -194,6 +243,11 @@ final class PreferencesStore {
         var focusBlockMinutes = Default.focusBlockMinutes
         var breakBlockMinutes = Default.breakBlockMinutes
         var suggestionsFollowCalendar = Default.suggestionsFollowCalendar
+        var autopilotLevel = Default.autopilotLevel
+        var breakBlocksWorkSites = Default.breakBlocksWorkSites
+        var breakCoversScreen = Default.breakCoversScreen
+        var learnsFromDays = Default.learnsFromDays
+        var writesMorningNote = Default.writesMorningNote
         var hasCompletedOnboarding = false
 
         init() {}
@@ -214,6 +268,11 @@ final class PreferencesStore {
             focusBlockMinutes = value(.focusBlockMinutes, Default.focusBlockMinutes)
             breakBlockMinutes = value(.breakBlockMinutes, Default.breakBlockMinutes)
             suggestionsFollowCalendar = value(.suggestionsFollowCalendar, Default.suggestionsFollowCalendar)
+            autopilotLevel = value(.autopilotLevel, Default.autopilotLevel)
+            breakBlocksWorkSites = value(.breakBlocksWorkSites, Default.breakBlocksWorkSites)
+            breakCoversScreen = value(.breakCoversScreen, Default.breakCoversScreen)
+            learnsFromDays = value(.learnsFromDays, Default.learnsFromDays)
+            writesMorningNote = value(.writesMorningNote, Default.writesMorningNote)
             hasCompletedOnboarding = value(.hasCompletedOnboarding, false)
         }
     }
@@ -233,6 +292,11 @@ final class PreferencesStore {
         stored.focusBlockMinutes = focusBlockMinutes
         stored.breakBlockMinutes = breakBlockMinutes
         stored.suggestionsFollowCalendar = suggestionsFollowCalendar
+        stored.autopilotLevel = autopilotLevel
+        stored.breakBlocksWorkSites = breakBlocksWorkSites
+        stored.breakCoversScreen = breakCoversScreen
+        stored.learnsFromDays = learnsFromDays
+        stored.writesMorningNote = writesMorningNote
         stored.hasCompletedOnboarding = hasCompletedOnboarding
         guard let data = try? JSONEncoder().encode(stored) else { return }
         UserDefaults.standard.set(data, forKey: Self.key)

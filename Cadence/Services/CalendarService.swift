@@ -1,32 +1,69 @@
 import EventKit
 import Foundation
 
+/// A timed event from today's calendar, with what it means for the day. Wraps
+/// the `EKEvent` rather than copying out of it, and mirrors the three
+/// properties callers read, so a call site that only wants a title or a time
+/// reads the same as it did against the raw event.
+struct ClassifiedEvent {
+    let event: EKEvent
+    let kind: CalendarEventKind
+    /// A meeting room is booked for it — a hint, never proof, that you'll be
+    /// in the office.
+    var hasRoom = false
+
+    var title: String? { event.title }
+    var startDate: Date { event.startDate }
+    var endDate: Date { event.endDate }
+}
+
 @Observable
 final class CalendarService {
-    private(set) var nextEvent: EKEvent?
-    private(set) var currentOrImminentEvent: EKEvent?
-    private(set) var untilEndOfEvent: EKEvent?
+    private(set) var nextEvent: ClassifiedEvent?
+    private(set) var currentOrImminentEvent: ClassifiedEvent?
+    private(set) var untilEndOfEvent: ClassifiedEvent?
     private(set) var authorizationStatus: EKAuthorizationStatus = .notDetermined
     private(set) var minutesUntilNextEvent: Int?
     private(set) var minutesUntilCurrentEventEnds: Int?
     private(set) var minutesUntilEndOfEvent: Int?
-    /// Complete local-day snapshots used by the radial clock. Timed events
-    /// include past entries; all-day entries are kept separate because they
-    /// should be visible without blocking auto-mode scheduling.
-    private(set) var timedEventsToday: [EKEvent] = []
+    /// Today's timed events that take up your time, past ones included, each
+    /// with what it is. Declined, cancelled and free events, and anything on
+    /// a calendar you've said not to use, are already gone.
+    private(set) var eventsToday: [ClassifiedEvent] = []
+    /// All-day entries are kept separate because they should be visible
+    /// without blocking any time.
     private(set) var allDayEventsToday: [EKEvent] = []
 
     private let store = EKEventStore()
     private var refreshTimer: Timer?
+    private var isObserving = false
 
     /// Fires whenever the set of today's upcoming events changes (additions,
     /// removals, or time edits). Skipped on initial population.
     var onTodayEventsChanged: (() -> Void)?
     private var lastEventsSignature: String?
 
-    private static let selectedCalendarsKey = "cadence.selectedCalendarIDs"
-    /// Calendar identifiers the user has opted in to. Empty means "use all".
-    private(set) var selectedCalendarIDs: Set<String> = Set(
+    private static let titleRulesKey = "cadence.calendarTitleRules"
+    /// What you've said events are, by `EventClassifier.ruleKey` of their
+    /// title — so correcting a recurring title once corrects every one.
+    private(set) var titleRules: [String: CalendarEventKind] = {
+        let raw = UserDefaults.standard.dictionary(forKey: "cadence.calendarTitleRules") as? [String: String] ?? [:]
+        return raw.compactMapValues(CalendarEventKind.init(rawValue:))
+    }()
+
+    private static let rolesKey = "cadence.calendarRoles"
+    /// Roles you've chosen, by calendar identifier. A calendar with none gets
+    /// its guessed role, so a calendar added later arrives already sorted.
+    private(set) var chosenRoles: [String: CalendarRole] = {
+        let raw = UserDefaults.standard.dictionary(forKey: "cadence.calendarRoles") as? [String: String] ?? [:]
+        return raw.compactMapValues(CalendarRole.init(rawValue:))
+    }()
+
+    /// The on/off selection roles replaced — calendar identifiers switched on,
+    /// empty meaning all. Read, never written: a calendar switched off there
+    /// reads as "Don't use" until it's given a role, so nobody's calendars
+    /// come back on by upgrading.
+    private let legacySelection = Set(
         UserDefaults.standard.stringArray(forKey: "cadence.selectedCalendarIDs") ?? []
     )
 
@@ -56,16 +93,27 @@ final class CalendarService {
         let calendar = Calendar.current
         let startOfDay = calendar.startOfDay(for: now)
         let endOfDay = calendar.date(byAdding: .day, value: 1, to: startOfDay) ?? now.addingTimeInterval(24 * 3600)
-        let predicate = store.predicateForEvents(withStart: startOfDay, end: endOfDay, calendars: selectedCalendarsFilter())
-        let allEvents = store.events(matching: predicate)
-            .sorted { $0.startDate < $1.startDate }
-        timedEventsToday = allEvents.filter { !$0.isAllDay }
+        let calendars = store.calendars(for: .event).filter { role(for: $0) != .ignore }
+        // An empty list isn't "none" to EventKit — nil is "all" — so skip the
+        // query rather than risk it reading every calendar you switched off.
+        let allEvents = calendars.isEmpty ? [] : store.events(
+            matching: store.predicateForEvents(withStart: startOfDay, end: endOfDay, calendars: calendars)
+        ).sorted { $0.startDate < $1.startDate }
+
+        eventsToday = allEvents
+            .filter { !$0.isAllDay }
+            .map { event in
+                let facts = facts(for: event)
+                return ClassifiedEvent(event: event, kind: EventClassifier.classify(facts),
+                                       hasRoom: facts.hasRoom)
+            }
+            .filter { $0.kind != .ignored }
         allDayEventsToday = allEvents.filter(\.isAllDay)
-        let events = timedEventsToday.filter { $0.endDate > now }
+        let events = eventsToday.filter { $0.endDate > now }
 
         // Detect changes to the upcoming-events set for callers (auto mode).
         let signature = events
-            .map { "\($0.eventIdentifier ?? "")|\(Int($0.startDate.timeIntervalSince1970))|\(Int($0.endDate.timeIntervalSince1970))" }
+            .map { "\($0.event.eventIdentifier ?? "")|\(Int($0.startDate.timeIntervalSince1970))|\(Int($0.endDate.timeIntervalSince1970))|\($0.kind.rawValue)" }
             .joined(separator: ",")
         if let previous = lastEventsSignature, previous != signature {
             onTodayEventsChanged?()
@@ -146,22 +194,58 @@ final class CalendarService {
     /// Today's timed events as plain spans, for the Day grid's placeholder —
     /// the whole day, past entries included, so the grid can decide for itself
     /// which of them it still has room to draw.
-    func todayEventSpans() -> [(start: Date, end: Date)] {
-        timedEventsToday.map { (start: $0.startDate, end: $0.endDate) }
+    func todayEventSpans() -> [DayTimeline.CalendarSpan] {
+        eventsToday.map { DayTimeline.CalendarSpan(start: $0.startDate, end: $0.endDate, kind: $0.kind) }
     }
 
-    /// Returns all non-all-day events from now to end of day, sorted by start time.
-    /// The full-day snapshot remains available in `timedEventsToday` for the clock.
-    func fetchAllEventsToday() -> [EKEvent] {
-        guard hasAccess else { return [] }
-        let now = Date()
-        if timedEventsToday.isEmpty {
-            refreshNextEvent()
+    // MARK: - Classification
+
+    private func facts(for event: EKEvent) -> CalendarEventFacts {
+        let role = event.calendar.map(role(for:)) ?? .work
+        let attendees = event.attendees ?? []
+        let response: CalendarEventFacts.Response
+        switch attendees.first(where: \.isCurrentUser)?.participantStatus {
+        case .accepted: response = .accepted
+        case .declined: response = .declined
+        case .tentative: response = .tentative
+        case .pending: response = .pending
+        default: response = .none
         }
-        return timedEventsToday.filter { $0.endDate > now }
+        return CalendarEventFacts(
+            title: event.title ?? "",
+            location: event.location ?? "",
+            notes: event.notes ?? "",
+            url: event.url?.absoluteString ?? "",
+            role: role,
+            hasPlace: event.structuredLocation?.geoLocation != nil,
+            isFree: event.availability == .free,
+            isCanceled: event.status == .canceled,
+            myResponse: response,
+            otherPeople: attendees.filter {
+                !$0.isCurrentUser && $0.participantType != .room && $0.participantType != .resource
+            }.count,
+            hasRoom: attendees.contains { $0.participantType == .room },
+            taughtKind: titleRules[EventClassifier.ruleKey(for: event.title ?? "")]
+        )
     }
 
-    // MARK: - Calendar selection
+    /// Teaches what events titled like this are; nil forgets it.
+    func teach(_ kind: CalendarEventKind?, forTitle title: String) {
+        let key = EventClassifier.ruleKey(for: title)
+        guard !key.isEmpty else { return }
+        titleRules[key] = kind
+        UserDefaults.standard.set(titleRules.mapValues(\.rawValue), forKey: Self.titleRulesKey)
+        refreshNextEvent()
+    }
+
+    /// Forgets a taught answer by its key, from the list in Settings.
+    func forgetRule(_ key: String) {
+        titleRules[key] = nil
+        UserDefaults.standard.set(titleRules.mapValues(\.rawValue), forKey: Self.titleRulesKey)
+        refreshNextEvent()
+    }
+
+    // MARK: - Calendar roles
 
     /// All event calendars the user has, sorted by source then title.
     func availableCalendars() -> [EKCalendar] {
@@ -174,42 +258,33 @@ final class CalendarService {
         }
     }
 
-    func isCalendarEnabled(_ calendar: EKCalendar) -> Bool {
-        // Empty selection means "all calendars" (default behavior).
-        selectedCalendarIDs.isEmpty || selectedCalendarIDs.contains(calendar.calendarIdentifier)
+    /// The role a calendar plays: the one you chose, else what it was switched
+    /// to before roles existed, else the best guess.
+    func role(for calendar: EKCalendar) -> CalendarRole {
+        if let chosen = chosenRoles[calendar.calendarIdentifier] { return chosen }
+        if !legacySelection.isEmpty && !legacySelection.contains(calendar.calendarIdentifier) {
+            return .ignore
+        }
+        return CalendarRole.guess(for: Self.info(for: calendar))
     }
 
-    func toggleCalendar(_ calendar: EKCalendar) {
-        let allIDs = availableCalendars().map { $0.calendarIdentifier }
-        var current = selectedCalendarIDs.isEmpty ? Set(allIDs) : selectedCalendarIDs
-        if current.contains(calendar.calendarIdentifier) {
-            current.remove(calendar.calendarIdentifier)
-        } else {
-            current.insert(calendar.calendarIdentifier)
-        }
-        // If the user re-selected every calendar, collapse back to "all" so
-        // newly added calendars get included automatically.
-        if current.count == allIDs.count {
-            selectedCalendarIDs = []
-        } else {
-            selectedCalendarIDs = current
-        }
-        persistSelection()
+    func setRole(_ role: CalendarRole, for calendar: EKCalendar) {
+        chosenRoles[calendar.calendarIdentifier] = role
+        UserDefaults.standard.set(chosenRoles.mapValues(\.rawValue), forKey: Self.rolesKey)
         refreshNextEvent()
     }
 
-    private func persistSelection() {
-        UserDefaults.standard.set(Array(selectedCalendarIDs), forKey: Self.selectedCalendarsKey)
-    }
-
-    /// Returns the array of EKCalendars to pass to `predicateForEvents`, or
-    /// nil to mean "all calendars". Filters out stale identifiers.
-    private func selectedCalendarsFilter() -> [EKCalendar]? {
-        guard !selectedCalendarIDs.isEmpty else { return nil }
-        let filtered = store.calendars(for: .event).filter {
-            selectedCalendarIDs.contains($0.calendarIdentifier)
-        }
-        return filtered.isEmpty ? nil : filtered
+    private static func info(for calendar: EKCalendar) -> CalendarInfo {
+        CalendarInfo(
+            title: calendar.title,
+            sourceTitle: calendar.source?.title ?? "",
+            isReadOnly: !calendar.allowsContentModifications,
+            isSubscription: calendar.type == .subscription,
+            isBirthdays: calendar.type == .birthday,
+            isExchange: calendar.type == .exchange,
+            isICloud: calendar.source?.sourceType == .mobileMe,
+            isLocal: calendar.type == .local
+        )
     }
 
     func startPeriodicRefresh() {
@@ -224,7 +299,11 @@ final class CalendarService {
         refreshTimer = nil
     }
 
+    /// Once only: access is asked for from onboarding, Settings and launch,
+    /// and each extra observer would be one more refresh per calendar change.
     private func startObserving() {
+        guard !isObserving else { return }
+        isObserving = true
         NotificationCenter.default.addObserver(
             forName: .EKEventStoreChanged,
             object: store,

@@ -105,8 +105,11 @@ enum DaySummary {
     /// What the Day page's hour grid paints, at the grain it is drawing —
     /// one color per cell, nil where the day has nothing to say. Three layers,
     /// in order of authority: what actually happened, what the running session
-    /// still plans to cover (its own color, dimmed), and the meetings the day
-    /// hasn't reached yet (a flat grey placeholder).
+    /// still plans to cover (its own color, dimmed), and the calendar events
+    /// the day hasn't reached yet (a placeholder: grey for a meeting, a lighter
+    /// grey for somewhere you have to be, a faint tint of the session type for
+    /// a workout, a meal or a focus hold), then under all of them the plan for
+    /// the rest of the day, in the same faint tint.
     ///
     /// A meeting therefore fades away cell by cell as it is lived through or
     /// worked over, rather than vanishing whole.
@@ -131,10 +134,15 @@ enum DaySummary {
                                           actual: actual, projected: projected, now: now)
             : DayTimeline.CalendarPreview.empty
 
+        let planned = isToday ? plannedBlocks(state.todayPlan, day: day, now: now) : []
+
         let colors: [Color?] = (0..<DayTimeline.blocksPerDay).map { index in
             if let typeId = actual[index] { return color(for: typeId, state: state) }
             if let typeId = projected[index] { return color(for: typeId, state: state).opacity(0.4) }
-            if preview.blocks[index] { return Theme.cellCalendar }
+            if let kind = preview.kinds[index] { return placeholderColor(for: kind, state: state) }
+            if index < planned.count, let typeId = planned[index] {
+                return color(for: typeId, state: state).opacity(0.25)
+            }
             return nil
         }
         // A cell covers several blocks at the coarse grain; `tickValues`
@@ -154,6 +162,37 @@ enum DaySummary {
             sleepIntervals: state.sleepStore.intervals(forDayKey: dayKey),
             now: now
         )
+    }
+
+    /// The plan's own blocks — not its calendar events, which the preview
+    /// draws — as a type id per five-minute block still to come.
+    private static func plannedBlocks(_ plan: DayPlan?, day: Date, now: Date) -> [String?] {
+        guard let plan else { return [] }
+        let dayStart = Calendar.current.startOfDay(for: day)
+        let blockSeconds = 24 * 60 * 60 / Double(DayTimeline.blocksPerDay)
+        var blocks = [String?](repeating: nil, count: DayTimeline.blocksPerDay)
+        for planned in plan.blocks where planned.source != .calendar {
+            guard let typeId = planned.typeId else { continue }
+            for index in 0..<DayTimeline.blocksPerDay {
+                let start = dayStart.addingTimeInterval(Double(index) * blockSeconds)
+                let end = start.addingTimeInterval(blockSeconds)
+                guard end > now else { continue }
+                let overlap = min(planned.end, end).timeIntervalSince(max(planned.start, start))
+                if overlap > blockSeconds / 2 { blocks[index] = typeId }
+            }
+        }
+        return blocks
+    }
+
+    /// An upcoming event's placeholder. Fainter than the running session's
+    /// dimmed projection, so something planned never reads as something
+    /// already under way.
+    private static func placeholderColor(for kind: CalendarEventKind, state: AppState) -> Color {
+        if kind.isAway { return Theme.cellCalendarAway }
+        if kind != .meeting, let config = state.sessionType(for: kind) {
+            return config.color.opacity(0.25)
+        }
+        return Theme.cellCalendar
     }
 
     /// A block's type id in the color it is drawn with — sleep is blue, a

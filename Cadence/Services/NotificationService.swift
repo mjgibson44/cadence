@@ -71,9 +71,9 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         center.add(request)
     }
 
-    func sendMeetingWarning(eventTitle: String, minutesAway: Int) {
+    func sendMeetingWarning(heading: String, eventTitle: String, minutesAway: Int) {
         let content = UNMutableNotificationContent()
-        content.title = "Meeting Soon"
+        content.title = heading
         content.body = "\(eventTitle) starts in \(minutesAway) minutes."
         content.sound = .default
 
@@ -96,6 +96,15 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
             content: content,
             trigger: nil
         )
+        center.add(request)
+    }
+
+    /// The autopilot is about to start a block, or just has.
+    func sendAutopilot(title: String, body: String) {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        let request = UNNotificationRequest(identifier: "cadence.autopilot", content: content, trigger: nil)
         center.add(request)
     }
 

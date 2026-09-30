@@ -45,7 +45,9 @@ struct OnboardingView: View {
         case welcome
         case types
         case rhythm
+        case idealDay
         case habits
+        case calendars
         case reminders
         case ready
     }
@@ -149,7 +151,9 @@ struct OnboardingStepBody: View {
         case .welcome: "Cadence"
         case .types: "What do you spend time on?"
         case .rhythm: "Your rhythm"
+        case .idealDay: "Your ideal day"
         case .habits: "Daily habits"
+        case .calendars: "Your calendars"
         case .reminders: "Reminders"
         case .ready: "You’re set"
         }
@@ -167,9 +171,15 @@ struct OnboardingStepBody: View {
         case .rhythm:
             "How long a block of work runs, how long a break does, and how often "
                 + "you’re asked to stand up."
+        case .idealDay:
+            "Optional. When your day starts and ends, and the few things with a time "
+                + "of their own. Each morning Cadence plans the day from this and your calendar."
         case .habits:
             "The things you want to tick off each day. They show up on every page "
                 + "next to your sessions."
+        case .calendars:
+            "Say what each calendar is for, so Cadence can tell a meeting from a "
+                + "dentist appointment and plan around both."
         case .reminders:
             "Cadence can tell when you’re at the computer without a session running."
         case .ready:
@@ -184,7 +194,9 @@ struct OnboardingStepBody: View {
         case .welcome: welcomeStep
         case .types: typesStep
         case .rhythm: rhythmStep
+        case .idealDay: IdealDayEditor(state: state)
         case .habits: habitsStep
+        case .calendars: calendarsStep
         case .reminders: remindersStep
         case .ready: readyStep
         }
@@ -450,6 +462,40 @@ struct OnboardingStepBody: View {
         }
     }
 
+    // MARK: - Calendars
+
+    /// Asks for access here, with the reason on screen, rather than in the
+    /// batch at the end — the list below it is the reason.
+    @ViewBuilder
+    private var calendarsStep: some View {
+        let calendars = state.calendarService
+        VStack(alignment: .leading, spacing: 18) {
+            if calendars.hasAccess {
+                Text(CalendarRole.explanation)
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                CalendarRolesList(state: state)
+            } else if calendars.authorizationStatus == .denied {
+                Text("Calendar access is off. Turn it on for Cadence in System Settings "
+                     + "under Privacy & Security, then set your calendars up in Settings.")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("Cadence reads your calendar so a session can run until your next "
+                     + "meeting, and so appointments you have to leave for aren’t planned over. "
+                     + "Nothing leaves this device.")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                ChipButton(label: "Connect calendar", prominent: true) {
+                    Task { @MainActor in await calendars.requestAccess() }
+                }
+            }
+        }
+    }
+
     // MARK: - Reminders
 
     #if os(macOS)
@@ -457,6 +503,7 @@ struct OnboardingStepBody: View {
     private var remindersStep: some View {
         @Bindable var prefs = state.preferences
         VStack(alignment: .leading, spacing: 22) {
+            LaunchAtLoginToggle()
             SettingToggle(
                 label: "Remind me when I'm working without a session",
                 isOn: Binding(get: { state.idleNudgesEnabled },
@@ -497,18 +544,33 @@ struct OnboardingStepBody: View {
                        "\(state.preferences.focusBlockMinutes)m focus, \(state.preferences.breakBlockMinutes)m break")
             summaryRow("Sit / stand",
                        "\(state.preferences.sitMinutes)m sitting, \(state.preferences.standMinutes)m standing")
+            summaryRow("Calendars", calendarSummary)
             #if os(macOS)
             summaryRow("Reminder", reminderSummary)
             #endif
 
-            Text("Cadence will ask for calendar and notification access next — "
-                 + "calendar so a session can run until your next meeting, "
-                 + "notifications so it can tell you when one ends.")
+            Text(state.calendarService.hasAccess
+                 ? "Cadence will ask for notification access next, so it can tell "
+                    + "you when a session ends."
+                 : "Cadence will ask for calendar and notification access next — "
+                    + "calendar so a session can run until your next meeting, "
+                    + "notifications so it can tell you when one ends.")
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 6)
         }
+    }
+
+    /// "2 Work, 1 Personal" — the calendars that are read, by role.
+    private var calendarSummary: String {
+        guard state.calendarService.hasAccess else { return "Not connected" }
+        let roles = state.calendarService.availableCalendars().map(state.calendarService.role(for:))
+        let counts = [CalendarRole.work, .personal, .shared].compactMap { role -> String? in
+            let count = roles.filter { $0 == role }.count
+            return count > 0 ? "\(count) \(role.label)" : nil
+        }
+        return counts.isEmpty ? "None in use" : counts.joined(separator: ", ")
     }
 
     private var promptedTypeSummary: String {

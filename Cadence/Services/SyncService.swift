@@ -87,6 +87,15 @@ final class SyncService {
         static let liveSession = "cadence.sync.liveSession"
         /// The sit/stand clock that goes with it.
         static let posture = "cadence.sync.posture"
+        /// What each day was: home or office, usual or not.
+        static let dayContexts = "cadence.sync.dayContexts"
+        /// The ideal day, one per day type.
+        static let dayTemplates = "cadence.sync.dayTemplates"
+
+        /// Every key, in the order they're merged: the live session before
+        /// the posture clock that belongs to it.
+        static let all = [habits, sleep, sessions, sessionTypes, dayContexts, dayTemplates,
+                          liveSession, posture]
     }
 
     /// KVS caps at 1MB across all keys; warn well before that.
@@ -119,6 +128,8 @@ final class SyncService {
     private weak var sleepStore: SleepStore?
     private weak var statsStore: StatsStore?
     private weak var sessionTypeStore: SessionTypeStore?
+    private weak var dayContextStore: DayContextStore?
+    private weak var dayTemplateStore: DayTemplateStore?
     /// Guards against the upload we just made bouncing back as a "change".
     private var isApplyingRemote = false
     /// Coalesces bursts of edits (dragging across sleep cells, ticking several
@@ -151,14 +162,17 @@ final class SyncService {
         habitStore: HabitStore,
         sleepStore: SleepStore,
         statsStore: StatsStore,
-        sessionTypeStore: SessionTypeStore? = nil
+        sessionTypeStore: SessionTypeStore? = nil,
+        dayContextStore: DayContextStore? = nil,
+        dayTemplateStore: DayTemplateStore? = nil
     ) {
         self.habitStore = habitStore
         self.sleepStore = sleepStore
         self.statsStore = statsStore
         self.sessionTypeStore = sessionTypeStore
-        transport.trackedKeys = [Key.habits, Key.sleep, Key.sessions,
-                                 Key.sessionTypes, Key.liveSession, Key.posture]
+        self.dayContextStore = dayContextStore
+        self.dayTemplateStore = dayTemplateStore
+        transport.trackedKeys = Key.all
         transport.onExternalChange = { [weak self] keys in
             self?.pullRemoteChanges(keys: keys)
         }
@@ -171,6 +185,8 @@ final class SyncService {
         sleepStore.onChange = announce
         statsStore.onChange = announce
         sessionTypeStore?.onChange = announce
+        dayContextStore?.onChange = announce
+        dayTemplateStore?.onChange = announce
     }
 
     /// Sync that can't read is worse than no sync — it looks fine on whichever
@@ -258,8 +274,7 @@ final class SyncService {
         // Ask the server for anything new; the merge runs from the transport's
         // completion callback, since a fetch can't be synchronous.
         transport.refresh()
-        pullRemoteChanges(keys: [Key.habits, Key.sleep, Key.sessions,
-                                 Key.sessionTypes, Key.liveSession, Key.posture])
+        pullRemoteChanges(keys: Key.all)
         push()
     }
 
@@ -335,6 +350,14 @@ final class SyncService {
             transport.set(data, forKey: Key.sessionTypes)
             total += data.count
         }
+        if let data = dayContextStore?.syncPayload() {
+            transport.set(data, forKey: Key.dayContexts)
+            total += data.count
+        }
+        if let data = dayTemplateStore?.syncPayload() {
+            transport.set(data, forKey: Key.dayTemplates)
+            total += data.count
+        }
         transport.synchronize()
         isNearCapacity = total > Self.capacityWarningBytes
         lastSyncedAt = Date()
@@ -363,6 +386,12 @@ final class SyncService {
         }
         if keys.contains(Key.sessionTypes), let data = transport.data(forKey: Key.sessionTypes) {
             sessionTypeStore?.merge(remoteData: data)
+        }
+        if keys.contains(Key.dayContexts), let data = transport.data(forKey: Key.dayContexts) {
+            dayContextStore?.merge(remoteData: data)
+        }
+        if keys.contains(Key.dayTemplates), let data = transport.data(forKey: Key.dayTemplates) {
+            dayTemplateStore?.merge(remoteData: data)
         }
         if keys.contains(Key.liveSession) {
             pullLiveSession()

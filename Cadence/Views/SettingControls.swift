@@ -122,13 +122,26 @@ struct SettingTimeRange: View {
     }
 
     private func timeField(_ caption: String, minute: Binding<Int>) -> some View {
+        TimeOfDayField(caption: caption, minute: minute)
+            .accessibilityLabel("\(label) \(caption.lowercased())")
+    }
+}
+
+/// A wall-clock time on a chip, optionally captioned — "From 8:00".
+struct TimeOfDayField: View {
+    var caption: String? = nil
+    @Binding var minute: Int
+
+    var body: some View {
         HStack(spacing: 8) {
-            Text(caption)
-                .font(.system(size: 15))
-                .foregroundStyle(Theme.textSecondary)
+            if let caption {
+                Text(caption)
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.textSecondary)
+            }
             DatePicker("", selection: Binding(
-                get: { TimeOfDay.date(fromMinuteOfDay: minute.wrappedValue) },
-                set: { minute.wrappedValue = TimeOfDay.minuteOfDay(from: $0) }
+                get: { TimeOfDay.date(fromMinuteOfDay: minute) },
+                set: { minute = TimeOfDay.minuteOfDay(from: $0) }
             ), displayedComponents: .hourAndMinute)
                 .labelsHidden()
                 #if os(macOS)
@@ -142,7 +155,6 @@ struct SettingTimeRange: View {
         .padding(.vertical, 6)
         .background(Theme.chip)
         .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
-        .accessibilityLabel("\(label) \(caption.lowercased())")
     }
 }
 

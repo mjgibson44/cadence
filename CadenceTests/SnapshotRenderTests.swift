@@ -426,6 +426,8 @@ final class SnapshotRenderTests: XCTestCase {
         )
 
         render(NewSessionSheet(state: state).sections.padding(24), name: "5b-new-session-sections")
+        render(MorningSheet(state: state).content.padding(24), name: "5e-morning",
+               canvas: CGSize(width: 480, height: 1100))
         render(HabitChecklist(state: state, date: Date()).padding(24), name: "5d-habit-checklist",
                canvas: CGSize(width: 480, height: 400))
         render(SleepEntryContent(state: state, date: Date(), availableWidth: size.width - 48).padding(24),

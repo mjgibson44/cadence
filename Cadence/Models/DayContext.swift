@@ -1,0 +1,72 @@
+import Foundation
+
+/// Which kind of day a day was. Only two for now; the ideal-day templates
+/// that will hang off each are still to come, which is why the stored form is
+/// just the raw name.
+enum DayType: String, Codable, CaseIterable, Identifiable {
+    case home
+    case office
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .home: "Home day"
+        case .office: "Office day"
+        }
+    }
+}
+
+/// What a day was, as opposed to what happened in it: where it was spent, and
+/// whether it was so far off the usual path that nothing should be learned
+/// from it. Kept per day so learning can read it before it counts the day —
+/// an office day teaches the office day, and an unusual one teaches nothing.
+///
+/// History is untouched either way: an unusual day's sessions still show on
+/// the Day page and in every summary.
+struct DayContext: Codable, Equatable {
+    var dateKey: String
+    /// Nil when nobody has said, which reads as a home day.
+    var dayType: DayType?
+    /// Leave this day out of learning.
+    var isUnusual: Bool
+    /// When the day was started from the morning sheet.
+    var startedAt: Date?
+    /// The morning sheet was waved away: don't ask again today.
+    var skippedMorning: Bool
+
+    init(dateKey: String, dayType: DayType? = nil, isUnusual: Bool = false,
+         startedAt: Date? = nil, skippedMorning: Bool = false) {
+        self.dateKey = dateKey
+        self.dayType = dayType
+        self.isUnusual = isUnusual
+        self.startedAt = startedAt
+        self.skippedMorning = skippedMorning
+    }
+
+    /// The morning has been answered one way or the other.
+    var isMorningHandled: Bool { startedAt != nil || skippedMorning }
+
+    /// The day type to plan and learn with.
+    var resolvedDayType: DayType { dayType ?? .home }
+
+    /// Nothing has been said about this day.
+    var isEmpty: Bool { dayType == nil && !isUnusual && !isMorningHandled }
+
+    private enum CodingKeys: String, CodingKey {
+        case dateKey, dayType, isUnusual, startedAt, skippedMorning
+    }
+
+    /// Hand-written so a day type added by a later build reads as "not said"
+    /// here rather than failing the whole record.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        dateKey = try container.decode(String.self, forKey: .dateKey)
+        dayType = (try? container.decodeIfPresent(String.self, forKey: .dayType))
+            .flatMap { $0 }
+            .flatMap(DayType.init(rawValue:))
+        isUnusual = try container.decodeIfPresent(Bool.self, forKey: .isUnusual) ?? false
+        startedAt = try container.decodeIfPresent(Date.self, forKey: .startedAt)
+        skippedMorning = try container.decodeIfPresent(Bool.self, forKey: .skippedMorning) ?? false
+    }
+}

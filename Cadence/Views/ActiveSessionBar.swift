@@ -12,6 +12,26 @@ struct ActiveSessionBar: View {
         VStack(spacing: 0) {
             Rectangle().fill(Theme.divider).frame(height: 1)
             VStack(alignment: .leading, spacing: 12) {
+                if let away = state.awayReturn {
+                    awayBanner(away)
+                }
+
+                if let offer = state.pilotOffer {
+                    pilotBanner(offer)
+                } else if state.isPilotPaused(), let until = state.pilotPausedUntil {
+                    banner(icon: "pause.circle",
+                           message: "Autopilot paused until \(TimeFormatting.compactClock(of: until))") {
+                        ChipButton(label: "Resume") { state.resumePilot() }
+                    }
+                }
+
+                if let change = state.planChange {
+                    banner(icon: "arrow.triangle.swap", message: change.message) {
+                        ChipButton(label: "Undo") { state.undoPlanChange() }
+                        ChipButton(label: "OK") { state.dismissPlanChange() }
+                    }
+                }
+
                 if let prompt = state.posturePrompt {
                     postureBanner(prompt)
                 }
@@ -228,10 +248,39 @@ struct ActiveSessionBar: View {
         }
     }
 
+    /// The autopilot's countdown: what's about to start, and the three ways
+    /// out of it. Ticks every second so the count is live.
+    private func pilotBanner(_ offer: AppState.PilotOffer) -> some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let left = max(0, Int(offer.fireAt.timeIntervalSince(context.date).rounded(.up)))
+            banner(icon: "sparkles",
+                   message: "\(offer.block.title) in 0:\(String(format: "%02d", left)) · "
+                       + "until \(TimeFormatting.compactClock(of: offer.block.end))") {
+                ChipButton(label: "Start now", prominent: true) { state.startPilotOfferNow() }
+                ChipButton(label: "+10m") { state.skipPilotOffer(snooze: true) }
+                ChipButton(label: "Skip") { state.skipPilotOffer(snooze: false) }
+                PilotPauseMenu(state: state)
+            }
+        }
+    }
+
+    /// Back from a while away with nothing running: one tap files it.
+    private func awayBanner(_ away: AppState.AwaySpan) -> some View {
+        banner(icon: "figure.walk",
+               message: "Away \(TimeFormatting.compactRange(from: away.from, to: away.to)). Was that…") {
+            ForEach(away.typeIds, id: \.self) { typeId in
+                if let config = state.sessionTypeStore.config(for: typeId) {
+                    ChipButton(label: config.name) { state.answerAway(typeId: typeId) }
+                }
+            }
+            ChipButton(label: "Neither") { state.answerAway(typeId: nil) }
+        }
+    }
+
     private var idleNudgeBanner: some View {
         banner(icon: "bell.badge", message: "You're working without a session") {
             ChipButton(label: "Start Session", prominent: true) {
-                state.dismissIdleNudge()
+                state.dismissIdleNudge(startingSession: true)
                 state.activePanel = .newSession
             }
             ChipButton(label: "Dismiss") { state.dismissIdleNudge() }

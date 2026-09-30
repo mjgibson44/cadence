@@ -103,7 +103,7 @@ final class DayTimelineTests: XCTestCase {
         let empty = [String?](repeating: nil, count: DayTimeline.blocksPerDay)
         let preview = DayTimeline.calendarPreview(
             for: Date(),
-            events: [(date(14, 0), date(15, 0))],
+            events: [.init(start: date(14, 0), end: date(15, 0))],
             actual: empty,
             now: date(12, 0)
         )
@@ -117,7 +117,7 @@ final class DayTimelineTests: XCTestCase {
         let empty = [String?](repeating: nil, count: DayTimeline.blocksPerDay)
         let preview = DayTimeline.calendarPreview(
             for: Date(),
-            events: [(date(9, 0), date(10, 0))],
+            events: [.init(start: date(9, 0), end: date(10, 0))],
             actual: empty,
             now: date(12, 0)
         )
@@ -129,7 +129,7 @@ final class DayTimelineTests: XCTestCase {
         for index in 170..<173 { actual[index] = "meeting" } // 2:10–2:25 of a 2:00–3:00 window
         let preview = DayTimeline.calendarPreview(
             for: Date(),
-            events: [(date(14, 0), date(15, 0))],
+            events: [.init(start: date(14, 0), end: date(15, 0))],
             actual: actual,
             now: date(12, 0)
         )
@@ -147,7 +147,7 @@ final class DayTimelineTests: XCTestCase {
         actual[170] = DayTimeline.sleepTypeId
         let preview = DayTimeline.calendarPreview(
             for: Date(),
-            events: [(date(14, 0), date(15, 0))],
+            events: [.init(start: date(14, 0), end: date(15, 0))],
             actual: actual,
             now: date(12, 0)
         )
@@ -160,7 +160,7 @@ final class DayTimelineTests: XCTestCase {
         let empty = [String?](repeating: nil, count: DayTimeline.blocksPerDay)
         let preview = DayTimeline.calendarPreview(
             for: Date(),
-            events: [(date(14, 0), date(15, 0))],
+            events: [.init(start: date(14, 0), end: date(15, 0))],
             actual: empty,
             now: date(14, 30)
         )
@@ -175,7 +175,7 @@ final class DayTimelineTests: XCTestCase {
         for index in 168..<172 { projected[index] = "focus" }
         let preview = DayTimeline.calendarPreview(
             for: Date(),
-            events: [(date(14, 0), date(15, 0))],
+            events: [.init(start: date(14, 0), end: date(15, 0))],
             actual: empty,
             projected: projected,
             now: date(12, 0)
@@ -193,7 +193,7 @@ final class DayTimelineTests: XCTestCase {
         for index in 176..<178 { actual[index] = "focus" }
         let preview = DayTimeline.calendarPreview(
             for: Date(),
-            events: [(date(14, 0), date(15, 0))],
+            events: [.init(start: date(14, 0), end: date(15, 0))],
             actual: actual,
             now: date(14, 40)
         )
