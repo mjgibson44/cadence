@@ -1040,9 +1040,24 @@ final class AppState {
         case .meeting: return type("meeting") ?? types.first { $0.mode == .focus }
         case .focusHold: return type("focus") ?? types.first { $0.mode == .focus && $0.id != "meeting" }
         case .workout: return type("move")
-        case .meal: return type("needs")
+        case .meal: return mealTypeId.flatMap(type)
         case .appointment, .travel, .ignored: return nil
         }
+    }
+
+    /// The type meals run as: one you've named for eating — "Eat", "Lunch",
+    /// "Food" — when there is one, so a meal on the plan and the session you
+    /// actually start for it are the same thing. Needs otherwise, the type
+    /// the shipped plan uses.
+    var mealTypeId: String? {
+        let types = sessionTypeStore.orderedTypes
+        return types.first { Self.isMealName($0.name) }?.id ?? types.first { $0.id == "needs" }?.id
+    }
+
+    static func isMealName(_ name: String) -> Bool {
+        let words = EventClassifier.normalized(name)
+        return ["eat", "eating", "lunch", "meal", "meals", "food", "breakfast", "dinner"]
+            .contains { words.contains(" \($0) ") }
     }
 
     /// "It’s been 47 min since your last break" — measured from the end of
@@ -1090,6 +1105,16 @@ final class AppState {
         if dayType == .home {
             template.startMinute = preferences.workdayStartMinute
             template.endMinute = preferences.workdayEndMinute
+        }
+        // A meal still on the shipped Needs type runs as your meal type, so
+        // "Lunch" is satisfied by an Eat session, starts one when you step
+        // away, and is what time away is offered as. An anchor you've put on
+        // some other type yourself is left as you set it.
+        if let meal = mealTypeId, meal != "needs" {
+            for index in template.anchors.indices
+            where template.anchors[index].typeId == "needs" && Self.isMealName(template.anchors[index].name) {
+                template.anchors[index].typeId = meal
+            }
         }
         return template
     }
