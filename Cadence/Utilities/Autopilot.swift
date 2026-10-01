@@ -34,8 +34,10 @@ enum Autopilot {
             switch self {
             case .off: "No morning plan. Every session is started by hand."
             case .suggest: "A plan each morning, and what’s next in the bar. You start each session."
-            case .autoStart: "Each block starts itself after a 30-second countdown you can skip."
-            case .fullAuto: "Each block starts itself, with a notification to say so."
+            case .autoStart: "Focus and breaks start themselves after a 30-second countdown you can skip. "
+                + "A workout or lunch is due, and starts when you step away."
+            case .fullAuto: "Focus and breaks start themselves, with a notification to say so. "
+                + "A workout or lunch is due, and starts when you step away."
             }
         }
     }

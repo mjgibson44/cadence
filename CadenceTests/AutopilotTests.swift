@@ -81,6 +81,11 @@ final class AutopilotTests: XCTestCase {
 
     func testTheCountdownStartsTheBlockUnlessSkipped() throws {
         let state = makeState()
+        // Focus and breaks only: an anchor due at this hour would be due, not
+        // counted down.
+        var template = state.template(for: .home)
+        template.anchors = []
+        state.updateTemplate(template)
         let first = try XCTUnwrap(state.todayPlan?.blocks.first { $0.typeId != nil })
         let now = first.start.addingTimeInterval(-10)
         state.pilotTick(now: now, secondsSinceInput: 3)
@@ -94,6 +99,9 @@ final class AutopilotTests: XCTestCase {
 
     func testSkippingLeavesTheBlockAlone() throws {
         let state = makeState()
+        var template = state.template(for: .home)
+        template.anchors = []
+        state.updateTemplate(template)
         let first = try XCTUnwrap(state.todayPlan?.blocks.first { $0.typeId != nil })
         state.pilotTick(now: first.start.addingTimeInterval(-10), secondsSinceInput: 3)
         state.skipPilotOffer(snooze: false)
@@ -112,6 +120,9 @@ final class AutopilotTests: XCTestCase {
 
     func testPausingHandsTheDayBack() throws {
         let state = makeState()
+        var template = state.template(for: .home)
+        template.anchors = []
+        state.updateTemplate(template)
         let first = try XCTUnwrap(state.todayPlan?.blocks.first { $0.typeId != nil })
         state.pausePilot(until: first.start.addingTimeInterval(3600))
         state.pilotTick(now: first.start.addingTimeInterval(-10), secondsSinceInput: 3)
@@ -194,5 +205,80 @@ extension AutopilotTests {
         state.pilotTick(now: start.addingTimeInterval(45), secondsSinceInput: 1)
         XCTAssertTrue(state.breakInterrupted)
         XCTAssertEqual(state.pilotLog.events().filter { $0.kind == .breakInterrupted }.count, 1)
+    }
+}
+
+/// Workouts and lunch: due, never started under your hands.
+extension AutopilotTests {
+    /// A day whose only anchor is a workout due right now.
+    private func stateWithWorkoutDue() -> AppState {
+        let state = makeState()
+        var template = state.template(for: .home)
+        let slot = TimeFormatting.minutesFromMidnight(of: Date()) / 5 * 5
+        template.anchors = [DayAnchor(id: "workout", name: "Workout", typeId: "move",
+                                      timing: .at(minute: slot), minutes: 60, flexibility: .exact)]
+        state.updateTemplate(template)
+        return state
+    }
+
+    func testAWorkoutIsDueNotCountedDown() throws {
+        let state = stateWithWorkoutDue()
+        state.pilotTick(now: Date(), secondsSinceInput: 2)
+        XCTAssertNil(state.pilotOffer)
+        XCTAssertEqual(state.dueDeparture?.block.typeId, "move")
+        XCTAssertEqual(state.interruption.map { if case .departure = $0 { true } else { false } }, true)
+        XCTAssertNil(state.activeSession)
+
+        // Still typing a minute later: still due, still nothing started.
+        state.pilotTick(now: Date().addingTimeInterval(60), secondsSinceInput: 1)
+        XCTAssertNotNil(state.dueDeparture)
+        XCTAssertNil(state.activeSession)
+    }
+
+    /// Get up and it starts — from when you got up, and the focus you were
+    /// in ends there.
+    func testStepAwayAndItStartsFromWhenYouLeft() throws {
+        let state = stateWithWorkoutDue()
+        state.selectedTypeId = "focus"
+        state.selectPreset(30)
+        state.startSession()
+        state.pilotTick(now: Date(), secondsSinceInput: 2)
+        // The focus session is yours until its end; make it due by ending
+        // focus's plan now.
+        let now = Date().addingTimeInterval(31 * 60)
+        state.refreshPlan(now: now)
+        state.pilotTick(now: now, secondsSinceInput: 2)
+        XCTAssertNotNil(state.dueDeparture)
+        XCTAssertEqual(state.activeSession?.typeId, "focus")
+
+        let later = now.addingTimeInterval(4 * 60)
+        state.pilotTick(now: later, secondsSinceInput: 200)
+        let move = try XCTUnwrap(state.activeSession)
+        XCTAssertEqual(move.typeId, "move")
+        XCTAssertEqual(move.startDate.timeIntervalSince1970, later.addingTimeInterval(-200).timeIntervalSince1970,
+                       accuracy: 1)
+        let focus = try XCTUnwrap(state.statsStore.today.sessionLog.last { $0.category == "focus" })
+        XCTAssertEqual(focus.endDate.timeIntervalSince1970, move.startDate.timeIntervalSince1970, accuracy: 1)
+    }
+
+    func testSkippingAWorkoutTakesItOutOfToday() {
+        let state = stateWithWorkoutDue()
+        state.pilotTick(now: Date(), secondsSinceInput: 2)
+        state.skipDeparture()
+        XCTAssertNil(state.dueDeparture)
+        XCTAssertFalse(state.todayPlan?.blocks.contains { $0.id == "anchor-workout" } ?? true)
+    }
+
+    /// One thing at a time: a block about to start comes before standing up.
+    func testTheMostPressingInterruptionComesFirst() throws {
+        let state = makeState()
+        var template = state.template(for: .home)
+        template.anchors = []
+        state.updateTemplate(template)
+        state.posturePrompt = .stand
+        XCTAssertEqual(state.interruption, .posture(.stand))
+        let first = try XCTUnwrap(state.todayPlan?.blocks.first { $0.typeId != nil && $0.source != .anchor })
+        state.pilotTick(now: first.start.addingTimeInterval(-10), secondsSinceInput: 3)
+        if case .offer = state.interruption {} else { XCTFail("expected the countdown first, got \(String(describing: state.interruption))") }
     }
 }

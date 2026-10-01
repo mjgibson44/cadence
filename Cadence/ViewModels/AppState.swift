@@ -160,7 +160,9 @@ final class AppState {
     var pendingReflection: PendingReflection?
 
     // MARK: - Posture prompt (inline banner in the Day bottom bar)
-    var posturePrompt: PosturePhase?
+    var posturePrompt: PosturePhase? {
+        didSet { updatePromptPanel() }
+    }
 
     // MARK: - Idle nudge (inline banner in the Day bottom bar)
     private(set) var isIdleNudgeVisible = false
@@ -223,7 +225,22 @@ final class AppState {
         /// Times a break has waited for you to stop typing.
         var deferrals = 0
     }
-    private(set) var pilotOffer: PilotOffer?
+    private(set) var pilotOffer: PilotOffer? {
+        didSet { updatePromptPanel() }
+    }
+    /// Something you leave the desk for — a workout, lunch — that's due. It
+    /// doesn't count down: it starts when you actually step away, from the
+    /// moment you did, and until then whatever's running carries on.
+    struct DueDeparture: Equatable {
+        let block: PlannedBlock
+        let since: Date
+    }
+    private(set) var dueDeparture: DueDeparture? {
+        didSet { updatePromptPanel() }
+    }
+    /// Anchors skipped for the rest of today — Skip on a workout means not
+    /// today, not "ask again in a minute".
+    private var skippedAnchors: Set<String> = []
     /// Skip and +10m hold the autopilot off until then.
     private var pilotQuietUntil: Date?
     private(set) var pilotPausedUntil: Date?
@@ -235,7 +252,9 @@ final class AppState {
         /// The types it's most likely to have been, likeliest first.
         let typeIds: [String]
     }
-    private(set) var awayReturn: AwaySpan?
+    private(set) var awayReturn: AwaySpan? {
+        didSet { updatePromptPanel() }
+    }
     /// When input stopped, while it's still stopped.
     private var awaySince: Date?
 
@@ -261,6 +280,14 @@ final class AppState {
     #endif
     /// Hands went back to the keyboard during this break.
     private(set) var breakInterrupted = false
+
+    // MARK: - Prompt panel state
+    #if os(macOS)
+    private let promptPanel = PromptPanel()
+    #endif
+    /// What the panel last put up, so a sound plays for something new and
+    /// not for every tick of a countdown.
+    @ObservationIgnored private var shownInterruptionKey: String?
     private let notificationService = NotificationService.shared
 
     // MARK: - Menu bar
@@ -350,6 +377,11 @@ final class AppState {
         let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in self?.refreshPlan() }
         RunLoop.main.add(timer, forMode: .common)
         planTimer = timer
+        #if os(macOS)
+        // In front of Cadence's own window its bar says it all; behind it,
+        // the panel does.
+        promptPanel.onActivationChange = { [weak self] in self?.updatePromptPanel() }
+        #endif
         refreshPlan()
         #if os(macOS)
         // Often enough that a countdown lands on its boundary, cheap enough
@@ -649,7 +681,8 @@ final class AppState {
 
     /// Starts a session from the New Session panel. When a session is already
     /// running this acts as a switch: the current session is recorded first.
-    func startSession(via source: PilotEvent.StartSource = .newSession, asksAboutOutgoing: Bool = true) {
+    func startSession(via source: PilotEvent.StartSource = .newSession, asksAboutOutgoing: Bool = true,
+                      startingAt start: Date? = nil) {
         let duration = resolvedDuration()
         guard duration > 0 else { return }
         guard let config = sessionTypeStore.config(for: selectedTypeId) else { return }
@@ -661,7 +694,11 @@ final class AppState {
         // gets the same prompt — otherwise sessions you switch away from
         // could never be reflected on.
         if let session = activeSession {
-            let entry = recordSession(session: session, elapsed: session.elapsed, via: .switched)
+            // Backdated, the outgoing session ends where the new one begins.
+            let endedAt = start ?? Date()
+            let entry = recordSession(session: session,
+                                      elapsed: max(0, endedAt.timeIntervalSince(session.startDate)),
+                                      via: .switched)
             _ = sitStandManager.stop()
             timerEngine.stop()
             // Not when the autopilot moves you on: a prompt at every block
@@ -671,10 +708,12 @@ final class AppState {
         }
         stopOvertime()
 
-        let session = Session(typeId: config.id, mode: config.mode, durationSeconds: duration)
+        let begins = start ?? Date()
+        let session = Session(typeId: config.id, mode: config.mode, totalDuration: duration,
+                              startDate: begins, targetEndDate: begins.addingTimeInterval(duration))
         activeSession = session
         meetingWarningFired = false
-        timerEngine.start(duration: duration)
+        timerEngine.start(until: session.targetEndDate)
 
         if wantsSitStand(config) {
             sitStandManager.start()
@@ -1096,6 +1135,7 @@ final class AppState {
         if todayPlanDayKey != key {
             todayPlan = nil
             pinnedAnchors = [:]
+            skippedAnchors = []
             planChange = nil
         }
         let input = planInput(for: context.resolvedDayType, different: context.isUnusual, now: now)
@@ -1143,7 +1183,7 @@ final class AppState {
         // A different day follows the calendar and nothing else; and an
         // anchor whose session type has been deleted has nothing to run.
         template.anchors = different ? [] : template.anchors.filter {
-            sessionTypeStore.config(for: $0.typeId) != nil
+            sessionTypeStore.config(for: $0.typeId) != nil && !skippedAnchors.contains($0.id)
         }
 
         let events = calendarService.eventsToday.map { event in
@@ -1472,7 +1512,8 @@ final class AppState {
         noteBreakInput(now: now, secondsSinceInput: secondsSinceInput)
         guard preferences.autopilotLevel.startsSessions, let plan = todayPlan,
               !isPilotPaused(at: now) else {
-            pilotOffer = nil
+            if pilotOffer != nil { pilotOffer = nil }
+            if dueDeparture != nil { dueDeparture = nil }
             return
         }
         let decision = Autopilot.decide(Autopilot.Situation(
@@ -1481,6 +1522,19 @@ final class AppState {
             userPresent: secondsSinceInput < 120,
             dayEnd: TimeOfDay.date(fromMinuteOfDay: template(for: todayContext.resolvedDayType).endMinute,
                                    on: now)))
+
+        if let due = dueDeparture {
+            guard Self.isSameBlock(due.block, decision) else {
+                dueDeparture = nil
+                return
+            }
+            // Gone for a few minutes: you've left for it. It starts from when
+            // you did, and whatever was running ends there.
+            if secondsSinceInput >= Self.leftDeskAfter {
+                depart(due, leftAt: now.addingTimeInterval(-secondsSinceInput))
+            }
+            return
+        }
 
         if let offer = pilotOffer {
             // Circumstances changed under the countdown — a session started
@@ -1515,18 +1569,132 @@ final class AppState {
             perform(.end, now: now)
         case .start(let block), .switchTo(let block):
             guard let typeId = block.typeId, let config = sessionTypeStore.config(for: typeId) else { return }
+            // A workout or lunch never starts under your hands: it's due, and
+            // it waits for you to get up.
+            if isDeparture(block) {
+                dueDeparture = DueDeparture(block: block, since: now)
+                pilotLog.record(.departureDue(typeId: typeId))
+                return
+            }
             let until = TimeFormatting.compactClock(of: block.end)
             if preferences.autopilotLevel == .fullAuto {
                 perform(decision, now: now)
                 notificationService.sendAutopilot(title: "\(block.title) started",
                                                   body: "\(config.name) until \(until), as planned.")
             } else {
+                // The prompt panel carries the countdown, in front of
+                // whatever you're working in.
                 pilotOffer = PilotOffer(action: decision, block: block, fireAt: now.addingTimeInterval(Autopilot.lead))
                 pilotLog.record(.pilotOffered(typeId: typeId))
-                notificationService.sendAutopilot(title: "\(block.title) in 30 seconds",
-                                                  body: "\(config.name) until \(until). Open Cadence to skip it.")
             }
         }
+    }
+
+    /// Minutes without input that count as having left the desk for
+    /// something that's due — shorter than "away", since you were expected to
+    /// go.
+    static let leftDeskAfter: TimeInterval = 3 * 60
+
+    /// Something you leave the desk for: a workout or lunch, from the plan or
+    /// the calendar — any block that isn't focus and isn't the short break
+    /// between focus blocks.
+    private func isDeparture(_ block: PlannedBlock) -> Bool {
+        guard block.source != .rest, let typeId = block.typeId,
+              let config = sessionTypeStore.config(for: typeId) else { return false }
+        return config.mode == .break
+    }
+
+    private static func isSameBlock(_ block: PlannedBlock, _ decision: Autopilot.Action) -> Bool {
+        switch decision {
+        case .start(let other), .switchTo(let other): other.typeId == block.typeId
+        default: false
+        }
+    }
+
+    private func depart(_ due: DueDeparture, leftAt: Date) {
+        dueDeparture = nil
+        guard let typeId = due.block.typeId, sessionTypeStore.config(for: typeId) != nil else { return }
+        // Never before the session it replaces began.
+        let start = max(leftAt, activeSession?.startDate ?? leftAt)
+        selectedTypeId = typeId
+        selectPreset(max(5, due.block.minutes))
+        startSession(via: .autopilot, asksAboutOutgoing: false, startingAt: start)
+        pilotLog.record(.departed(typeId: typeId, backdatedSeconds: Int(Date().timeIntervalSince(start))))
+    }
+
+    /// "Start now" on something that's due.
+    func startDepartureNow() {
+        guard let due = dueDeparture, let typeId = due.block.typeId else { return }
+        dueDeparture = nil
+        selectedTypeId = typeId
+        selectPreset(max(5, due.block.minutes))
+        startSession(via: .autopilot, asksAboutOutgoing: false)
+    }
+
+    /// "+10m": ask again in ten minutes.
+    func snoozeDeparture() {
+        guard let due = dueDeparture else { return }
+        dueDeparture = nil
+        pilotQuietUntil = Date().addingTimeInterval(10 * 60)
+        pilotLog.record(.pilotSkipped(typeId: due.block.typeId ?? "", snoozed: true))
+    }
+
+    /// "Skip": not today. A planned anchor comes out of today's plan; a
+    /// calendar event is left alone until it's over.
+    func skipDeparture() {
+        guard let due = dueDeparture else { return }
+        dueDeparture = nil
+        if due.block.source == .anchor {
+            skippedAnchors.insert(due.block.id.replacingOccurrences(of: "anchor-", with: ""))
+            refreshPlan()
+        } else {
+            pilotQuietUntil = due.block.end
+        }
+        pilotLog.record(.pilotSkipped(typeId: due.block.typeId ?? "", snoozed: false))
+    }
+
+    // MARK: - Interruptions
+
+    /// The one thing that needs you now, if anything — most pressing first.
+    /// One at a time: a stand-up prompt waits behind a block about to start.
+    enum Interruption: Equatable {
+        case offer(PilotOffer)
+        case departure(DueDeparture)
+        case away(AwaySpan)
+        case posture(PosturePhase)
+
+        /// Stays the same while it's the same question, however its countdown
+        /// ticks.
+        var key: String {
+            switch self {
+            case .offer(let offer): "offer-\(offer.block.id)"
+            case .departure(let due): "departure-\(due.block.id)"
+            case .away(let away): "away-\(away.from.timeIntervalSince1970)"
+            case .posture(let phase): "posture-\(phase.rawValue)"
+            }
+        }
+    }
+
+    var interruption: Interruption? {
+        if let pilotOffer { return .offer(pilotOffer) }
+        if let dueDeparture { return .departure(dueDeparture) }
+        if let awayReturn { return .away(awayReturn) }
+        if let posturePrompt { return .posture(posturePrompt) }
+        return nil
+    }
+
+    /// Puts the interruption in front of whatever you're working in, with a
+    /// sound when it's something new.
+    private func updatePromptPanel() {
+        #if os(macOS)
+        guard !SyncService.isRunningTests else { return }
+        let current = interruption
+        if let key = current?.key, key != shownInterruptionKey {
+            notificationService.playPromptSound()
+        }
+        shownInterruptionKey = current?.key
+        promptPanel.update(isNeeded: current != nil, state: self)
+        #endif
     }
 
     private static func sameIntent(_ a: Autopilot.Action, _ b: Autopilot.Action) -> Bool {
@@ -1785,8 +1953,13 @@ final class AppState {
             guard let self else { return }
             self.pilotLog.record(.posturePrompted(to: suggestedPhase))
             self.posturePrompt = suggestedPhase
+            #if os(macOS)
+            // The prompt panel puts it in front of whatever you're working
+            // in — no notification on top, and no window leaping forward.
+            #else
             self.notificationService.sendPostureSwitch(to: suggestedPhase)
             self.bringWindowToFront?()
+            #endif
         }
     }
 

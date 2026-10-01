@@ -18,6 +18,13 @@ struct ActiveSessionBar: View {
 
                 if let offer = state.pilotOffer {
                     pilotBanner(offer)
+                } else if let due = state.dueDeparture {
+                    banner(icon: "figure.walk",
+                           message: "\(due.block.title) is due — it starts when you step away") {
+                        ChipButton(label: "Start now", prominent: true) { state.startDepartureNow() }
+                        ChipButton(label: "+10m") { state.snoozeDeparture() }
+                        ChipButton(label: "Skip") { state.skipDeparture() }
+                    }
                 } else if state.isPilotPaused(), let until = state.pilotPausedUntil {
                     banner(icon: "pause.circle",
                            message: "Autopilot paused until \(TimeFormatting.compactClock(of: until))") {

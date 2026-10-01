@@ -428,6 +428,12 @@ final class SnapshotRenderTests: XCTestCase {
         render(NewSessionSheet(state: state).sections.padding(24), name: "5b-new-session-sections")
         render(MorningSheet(state: state).content.padding(24), name: "5e-morning",
                canvas: CGSize(width: 480, height: 1100))
+        #if os(macOS)
+        state.posturePrompt = .stand
+        render(PromptPanelView(state: state).padding(20), name: "5f-prompt-panel",
+               canvas: CGSize(width: 400, height: 160))
+        state.posturePrompt = nil
+        #endif
         render(HabitChecklist(state: state, date: Date()).padding(24), name: "5d-habit-checklist",
                canvas: CGSize(width: 480, height: 400))
         render(SleepEntryContent(state: state, date: Date(), availableWidth: size.width - 48).padding(24),
