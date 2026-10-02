@@ -5,8 +5,7 @@ import SwiftUI
 /// The interruption, in the top-right corner of the screen you're on — like a
 /// notification, but it stays until it's answered, and its buttons answer it.
 /// Cadence's own window is usually behind whatever you're working in, so a
-/// prompt that only lived there went unseen while the plan moved on without
-/// you.
+/// prompt that only lived there went unseen.
 ///
 /// It never takes the keyboard: the panel doesn't activate Cadence and
 /// doesn't become key, so typing carries on into the app you're in. It
@@ -101,22 +100,13 @@ struct PromptPanelView: View {
         switch interruption {
         case .offer(let offer):
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                let left = max(0, Int(offer.fireAt.timeIntervalSince(context.date).rounded(.up)))
-                layout(typeId: offer.block.typeId,
-                       title: "\(offer.block.title) in 0:\(String(format: "%02d", left))",
-                       detail: "\(offer.block.title) until \(TimeFormatting.compactClock(of: offer.block.end)), as planned.") {
-                    ChipButton(label: "Start now", prominent: true) { state.startPilotOfferNow() }
+                let text = state.promptText(for: offer, at: context.date)
+                layout(typeId: offer.block.typeId, icon: offer.action == .end ? "flag.checkered" : nil,
+                       title: text.title, detail: text.detail) {
+                    ChipButton(label: text.action, prominent: true) { state.acceptPilotOffer() }
                     ChipButton(label: "+10m") { state.skipPilotOffer(snooze: true) }
                     ChipButton(label: "Skip") { state.skipPilotOffer(snooze: false) }
                 }
-            }
-        case .departure(let due):
-            layout(typeId: due.block.typeId,
-                   title: "\(due.block.title) is due",
-                   detail: "Go when you’re ready — it starts when you step away.") {
-                ChipButton(label: "Start now", prominent: true) { state.startDepartureNow() }
-                ChipButton(label: "+10m") { state.snoozeDeparture() }
-                ChipButton(label: "Skip") { state.skipDeparture() }
             }
         case .away(let away):
             layout(typeId: nil, icon: "figure.walk",

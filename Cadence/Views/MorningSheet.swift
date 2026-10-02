@@ -128,7 +128,7 @@ struct MorningSheet: View {
             }
 
             #if os(macOS)
-            if isStarted && state.preferences.autopilotLevel.startsSessions {
+            if isStarted && state.preferences.autopilotLevel.prompts {
                 HStack(spacing: 10) {
                     Text(state.isPilotPaused()
                          ? "Autopilot is paused until \(TimeFormatting.compactClock(of: state.pilotPausedUntil ?? Date()))."

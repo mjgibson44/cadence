@@ -107,15 +107,6 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         center.add(request)
     }
 
-    /// The autopilot is about to start a block, or just has.
-    func sendAutopilot(title: String, body: String) {
-        let content = UNMutableNotificationContent()
-        content.title = title
-        content.body = body
-        let request = UNNotificationRequest(identifier: "cadence.autopilot", content: content, trigger: nil)
-        center.add(request)
-    }
-
     func cancelAll() {
         center.removeAllPendingNotificationRequests()
     }

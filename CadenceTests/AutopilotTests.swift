@@ -55,7 +55,7 @@ final class AutopilotTests: XCTestCase {
 
     // MARK: - In the app
 
-    private func makeState(level: Autopilot.Level = .autoStart) -> AppState {
+    private func makeState(level: Autopilot.Level = .guide) -> AppState {
         UserDefaults.standard.removeObject(forKey: "cadence.activeSession")
         let preferences = PreferencesStore(persisted: false)
         preferences.hasCompletedOnboarding = true
@@ -79,22 +79,52 @@ final class AutopilotTests: XCTestCase {
         return state
     }
 
-    func testTheCountdownStartsTheBlockUnlessSkipped() throws {
+    /// The prompt counts down to its time and then waits there: nothing
+    /// starts until you press it.
+    func testThePromptNeverStartsAnythingByItself() throws {
         let state = makeState()
-        // Focus and breaks only: an anchor due at this hour would be due, not
-        // counted down.
         var template = state.template(for: .home)
         template.anchors = []
         state.updateTemplate(template)
         let first = try XCTUnwrap(state.todayPlan?.blocks.first { $0.typeId != nil })
-        let now = first.start.addingTimeInterval(-10)
-        state.pilotTick(now: now, secondsSinceInput: 3)
+        state.pilotTick(now: first.start.addingTimeInterval(-10), secondsSinceInput: 3)
         let offer = try XCTUnwrap(state.pilotOffer)
-        XCTAssertNil(state.activeSession)
 
-        state.pilotTick(now: offer.fireAt, secondsSinceInput: 3)
-        XCTAssertNil(state.pilotOffer)
+        for minutes in [0, 1, 5, 20] {
+            state.pilotTick(now: offer.dueAt.addingTimeInterval(Double(minutes) * 60), secondsSinceInput: 3)
+        }
+        XCTAssertNil(state.activeSession)
+        XCTAssertNotNil(state.pilotOffer, "still waiting for an answer")
+
+        state.acceptPilotOffer()
         XCTAssertEqual(state.activeSession?.typeId, first.typeId)
+        XCTAssertNil(state.pilotOffer)
+    }
+
+    /// Running over keeps it what it is: the prompt to switch waits, and the
+    /// session stays its own type however long it goes.
+    func testASessionThatRunsOverStaysWhatItIs() throws {
+        let state = makeState()
+        var template = state.template(for: .home)
+        template.anchors = []
+        state.updateTemplate(template)
+        state.selectedTypeId = "focus"
+        state.selectPreset(5)
+        state.startSession()
+        let end = try XCTUnwrap(state.activeSession?.targetEndDate)
+        // A heads-up just before its time is up...
+        state.pilotTick(now: end.addingTimeInterval(-20), secondsSinceInput: 2)
+        XCTAssertNotNil(state.pilotOffer)
+        // ...and long after, still focus.
+        for minutes in [1, 10, 30] {
+            let now = end.addingTimeInterval(Double(minutes) * 60)
+            state.refreshPlan(now: now)
+            state.pilotTick(now: now, secondsSinceInput: 2)
+        }
+        XCTAssertEqual(state.activeSession?.typeId, "focus")
+        let text = try state.promptText(for: XCTUnwrap(state.pilotOffer), at: end.addingTimeInterval(600))
+        XCTAssertEqual(text.title, "Time for a break")
+        XCTAssertEqual(text.action, "Switch now")
     }
 
     func testSkippingLeavesTheBlockAlone() throws {
@@ -169,30 +199,6 @@ extension AutopilotTests {
         XCTAssertFalse(state.websiteBlocker.isBreakActive)
     }
 
-    /// A break doesn't start mid-sentence.
-    func testABreakWaitsWhileYoureTyping() throws {
-        let state = makeState()
-        var template = state.template(for: .home)
-        template.anchors = []
-        state.updateTemplate(template)
-        state.selectedTypeId = "focus"
-        state.selectPreset(5)
-        state.startSession()
-        // Focus has run its planned length; the plan now owes a break.
-        let now = try XCTUnwrap(state.activeSession?.targetEndDate).addingTimeInterval(1)
-        state.refreshPlan(now: now)
-        state.pilotTick(now: now, secondsSinceInput: 1)
-        let offer = try XCTUnwrap(state.pilotOffer)
-        XCTAssertEqual(offer.block.source, .rest)
-
-        state.pilotTick(now: offer.fireAt, secondsSinceInput: 1)
-        XCTAssertEqual(state.pilotOffer?.deferrals, 1)
-        XCTAssertEqual(state.activeSession?.typeId, "focus")
-
-        state.pilotTick(now: offer.fireAt.addingTimeInterval(30), secondsSinceInput: 20)
-        XCTAssertEqual(state.activeSession?.typeId, "break")
-    }
-
     func testTypingThroughABreakIsNoticedOnce() {
         let state = makeState(level: .suggest)
         state.selectedTypeId = "break"
@@ -221,51 +227,25 @@ extension AutopilotTests {
         return state
     }
 
-    func testAWorkoutIsDueNotCountedDown() throws {
+    func testAWorkoutIsDueAndWaitsForYou() throws {
         let state = stateWithWorkoutDue()
         state.pilotTick(now: Date(), secondsSinceInput: 2)
-        XCTAssertNil(state.pilotOffer)
-        XCTAssertEqual(state.dueDeparture?.block.typeId, "move")
-        XCTAssertEqual(state.interruption.map { if case .departure = $0 { true } else { false } }, true)
-        XCTAssertNil(state.activeSession)
-
-        // Still typing a minute later: still due, still nothing started.
+        let offer = try XCTUnwrap(state.pilotOffer)
+        XCTAssertEqual(offer.block.typeId, "move")
+        XCTAssertEqual(state.promptText(for: offer, at: Date().addingTimeInterval(60)).title, "Workout is due")
+        // Typing on, or stepping away: either way it starts only when asked.
         state.pilotTick(now: Date().addingTimeInterval(60), secondsSinceInput: 1)
-        XCTAssertNotNil(state.dueDeparture)
+        state.pilotTick(now: Date().addingTimeInterval(300), secondsSinceInput: 240)
         XCTAssertNil(state.activeSession)
-    }
-
-    /// Get up and it starts — from when you got up, and the focus you were
-    /// in ends there.
-    func testStepAwayAndItStartsFromWhenYouLeft() throws {
-        let state = stateWithWorkoutDue()
-        state.selectedTypeId = "focus"
-        state.selectPreset(30)
-        state.startSession()
-        state.pilotTick(now: Date(), secondsSinceInput: 2)
-        // The focus session is yours until its end; make it due by ending
-        // focus's plan now.
-        let now = Date().addingTimeInterval(31 * 60)
-        state.refreshPlan(now: now)
-        state.pilotTick(now: now, secondsSinceInput: 2)
-        XCTAssertNotNil(state.dueDeparture)
-        XCTAssertEqual(state.activeSession?.typeId, "focus")
-
-        let later = now.addingTimeInterval(4 * 60)
-        state.pilotTick(now: later, secondsSinceInput: 200)
-        let move = try XCTUnwrap(state.activeSession)
-        XCTAssertEqual(move.typeId, "move")
-        XCTAssertEqual(move.startDate.timeIntervalSince1970, later.addingTimeInterval(-200).timeIntervalSince1970,
-                       accuracy: 1)
-        let focus = try XCTUnwrap(state.statsStore.today.sessionLog.last { $0.category == "focus" })
-        XCTAssertEqual(focus.endDate.timeIntervalSince1970, move.startDate.timeIntervalSince1970, accuracy: 1)
+        state.acceptPilotOffer()
+        XCTAssertEqual(state.activeSession?.typeId, "move")
     }
 
     func testSkippingAWorkoutTakesItOutOfToday() {
         let state = stateWithWorkoutDue()
         state.pilotTick(now: Date(), secondsSinceInput: 2)
-        state.skipDeparture()
-        XCTAssertNil(state.dueDeparture)
+        state.skipPilotOffer(snooze: false)
+        XCTAssertNil(state.pilotOffer)
         XCTAssertFalse(state.todayPlan?.blocks.contains { $0.id == "anchor-workout" } ?? true)
     }
 
@@ -280,5 +260,38 @@ extension AutopilotTests {
         let first = try XCTUnwrap(state.todayPlan?.blocks.first { $0.typeId != nil && $0.source != .anchor })
         state.pilotTick(now: first.start.addingTimeInterval(-10), secondsSinceInput: 3)
         if case .offer = state.interruption {} else { XCTFail("expected the countdown first, got \(String(describing: state.interruption))") }
+    }
+}
+
+extension AutopilotTests {
+    /// An appointment coming up is a prompt to leave — the session isn't
+    /// ended for you.
+    func testAnAppointmentPromptsYouToLeaveWithoutEndingAnything() throws {
+        let state = makeState()
+        var template = state.template(for: .home)
+        template.anchors = []
+        state.updateTemplate(template)
+        state.selectedTypeId = "focus"
+        state.selectPreset(50)
+        state.startSession()
+        // The decision itself is covered by the pure tests; here, that acting
+        // on it is left to you.
+        let plan = try XCTUnwrap(state.todayPlan)
+        let now = Date()
+        let dentist = PlannedBlock(id: "event-dentist", start: now.addingTimeInterval(10 * 60),
+                                   end: now.addingTimeInterval(70 * 60), typeId: nil, title: "Dentist",
+                                   source: .calendar, eventKind: .appointment)
+        XCTAssertEqual(Autopilot.decide(.init(now: now, plan: DayPlan(blocks: plan.blocks + [dentist], notes: []),
+                                              sessionTypeId: "focus", sessionEnd: now.addingTimeInterval(3000),
+                                              userPresent: true, dayEnd: now.addingTimeInterval(8 * 3600))),
+                       .end)
+        XCTAssertEqual(state.activeSession?.typeId, "focus")
+    }
+
+    /// A build that started sessions by itself left one of those levels
+    /// stored; it reads as prompting now.
+    func testAnOldSelfStartingLevelReadsAsPrompting() throws {
+        XCTAssertNil(Autopilot.Level(rawValue: "autoStart"))
+        XCTAssertEqual(PreferencesStore.Default.autopilotLevel, .guide)
     }
 }

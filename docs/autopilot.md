@@ -596,6 +596,17 @@ or event ids) so the UI can animate a block *moving*, not vanish and reappear.
 
 ## Part 4 — Autopilot: running the plan
 
+> **Revised after first use (2026-10-01): the app guides, you act.** Sessions
+> never start, switch or end by themselves. The countdown and auto-start
+> levels below were replaced by one level, **Prompt me**: 30 seconds before
+> each change a panel comes up in the top-right of the screen ("Break in
+> 0:24", "Workout is due", "Time to leave for “Dentist”"), then waits at
+> "Time for a break" until you press Switch now, +10m or Skip. A session you
+> keep going stays what it is, into overtime. Two things still happen without
+> a press, both about the record rather than the session you're in: a focus
+> session ends at your last keystroke after 10 minutes away, and coming back
+> asks what the time was.
+
 A `DayPilot` service, same shape as `IdleNudger` (a 1-minute tick, reading
 `PreferencesStore` each tick), with one setting and four levels:
 

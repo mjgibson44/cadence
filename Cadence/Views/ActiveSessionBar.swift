@@ -18,13 +18,6 @@ struct ActiveSessionBar: View {
 
                 if let offer = state.pilotOffer {
                     pilotBanner(offer)
-                } else if let due = state.dueDeparture {
-                    banner(icon: "figure.walk",
-                           message: "\(due.block.title) is due — it starts when you step away") {
-                        ChipButton(label: "Start now", prominent: true) { state.startDepartureNow() }
-                        ChipButton(label: "+10m") { state.snoozeDeparture() }
-                        ChipButton(label: "Skip") { state.skipDeparture() }
-                    }
                 } else if state.isPilotPaused(), let until = state.pilotPausedUntil {
                     banner(icon: "pause.circle",
                            message: "Autopilot paused until \(TimeFormatting.compactClock(of: until))") {
@@ -255,15 +248,13 @@ struct ActiveSessionBar: View {
         }
     }
 
-    /// The autopilot's countdown: what's about to start, and the three ways
-    /// out of it. Ticks every second so the count is live.
+    /// The plan's prompt: what it's nearly time for, and the ways to answer.
+    /// Ticks every second so the count is live; at zero it waits.
     private func pilotBanner(_ offer: AppState.PilotOffer) -> some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
-            let left = max(0, Int(offer.fireAt.timeIntervalSince(context.date).rounded(.up)))
-            banner(icon: "sparkles",
-                   message: "\(offer.block.title) in 0:\(String(format: "%02d", left)) · "
-                       + "until \(TimeFormatting.compactClock(of: offer.block.end))") {
-                ChipButton(label: "Start now", prominent: true) { state.startPilotOfferNow() }
+            let text = state.promptText(for: offer, at: context.date)
+            banner(icon: "sparkles", message: text.title) {
+                ChipButton(label: text.action, prominent: true) { state.acceptPilotOffer() }
                 ChipButton(label: "+10m") { state.skipPilotOffer(snooze: true) }
                 ChipButton(label: "Skip") { state.skipPilotOffer(snooze: false) }
                 PilotPauseMenu(state: state)

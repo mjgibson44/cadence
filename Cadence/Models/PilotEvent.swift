@@ -39,7 +39,8 @@ struct PilotEvent: Codable, Equatable, Identifiable {
         /// whether you put it back.
         case planChanged(anchorId: String, fromMinute: Int, toMinute: Int?)
         case planChangeUndone(anchorId: String)
-        /// The autopilot's countdown for a block, and what became of it.
+        /// A prompt to start, switch or end, and what became of it — taken
+        /// shows up as a session started or ended `via: .autopilot`.
         case pilotOffered(typeId: String)
         case pilotSkipped(typeId: String, snoozed: Bool)
         case pilotPaused(untilMinute: Int)
@@ -48,10 +49,6 @@ struct PilotEvent: Codable, Equatable, Identifiable {
         case awayAnswered(typeId: String?, minutes: Int)
         /// Typing or clicking while a break's overlay was up.
         case breakInterrupted
-        /// Something you leave the desk for — a workout, lunch — came due.
-        case departureDue(typeId: String)
-        /// You left for it, and it started from when you did.
-        case departed(typeId: String, backdatedSeconds: Int)
     }
 
     enum StartSource: String, Codable {
@@ -61,7 +58,7 @@ struct PilotEvent: Codable, Equatable, Identifiable {
         case suggestion
         /// Started by the plan — the first block, as the day was started.
         case plan
-        /// Started by the autopilot at a block boundary.
+        /// Started from the autopilot's prompt.
         case autopilot
     }
 
@@ -73,7 +70,8 @@ struct PilotEvent: Codable, Equatable, Identifiable {
         case menu
         /// Ran out while the app was closed, and was banked at its target.
         case expiredWhileClosed
-        /// Ended by the autopilot — for an appointment, or the day's end.
+        /// Ended from the autopilot's prompt — to leave for something, or at
+        /// the day's end.
         case autopilot
         /// Ended at the last keystroke after you'd gone, or filed afterwards
         /// for time away.

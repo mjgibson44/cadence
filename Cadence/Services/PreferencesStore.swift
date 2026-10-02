@@ -29,8 +29,10 @@ final class PreferencesStore {
         static let focusBlockMinutes = Constants.Suggestions.focusBlockMinutes
         static let breakBlockMinutes = Constants.Suggestions.breakMinutes
         static let suggestionsFollowCalendar = true
-        /// Each block starts itself after a countdown you can skip.
-        static let autopilotLevel = Autopilot.Level.autoStart
+        /// Prompts at each change, and leaves the switching to you. Builds
+        /// that started sessions by themselves stored levels this one doesn't
+        /// know; those read as this.
+        static let autopilotLevel = Autopilot.Level.guide
         static let breakBlocksWorkSites = true
         static let breakCoversScreen = true
         static let learnsFromDays = true
