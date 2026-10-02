@@ -91,7 +91,7 @@ struct RootView: View {
         .onReceive(NotificationCenter.default.publisher(for: Constants.becameActiveNotification)) { _ in
             state.statsStore.ensureToday()
             state.syncService.sync()
-            state.calendarService.refreshNextEvent()
+            state.refreshCalendar()
             // Coming back to the app on a morning not yet started opens on
             // the plan for it.
             state.presentMorningIfDue()

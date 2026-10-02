@@ -12,6 +12,7 @@ struct MorningSheet: View {
     @State private var choice: AppState.MorningChoice
     /// The on-device note for the current choice, once written.
     @State private var note: String?
+    @State private var showsSkipped = false
     private let guess: DayTypeInference.Guess
     private let isStarted: Bool
 
@@ -34,6 +35,11 @@ struct MorningSheet: View {
                     .foregroundStyle(Theme.textPrimary)
                     .scalableTitle()
                 Spacer(minLength: 8)
+                IconButton(symbol: "arrow.clockwise", size: 18, box: 30) {
+                    state.refreshCalendar()
+                }
+                .help("Check the calendar again")
+                .accessibilityLabel("Refresh calendar")
                 IconButton(symbol: "xmark", size: 20, box: 30) {
                     if isStarted { state.activePanel = nil } else { state.deferMorning() }
                 }
@@ -55,6 +61,9 @@ struct MorningSheet: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.background)
+        // Fresh from the calendar's accounts every time it opens, so an event
+        // added a minute ago is in the plan you're looking at.
+        .onAppear { state.refreshCalendar() }
         // Written in the background, so the plan never waits on the model;
         // rewritten when the kind of day changes.
         .task(id: choice) {
@@ -159,6 +168,8 @@ struct MorningSheet: View {
                 .padding(.bottom, 12)
             }
 
+            skippedSection
+
             if plan.blocks.isEmpty {
                 Text("Nothing left to plan today.")
                     .font(.system(size: 15))
@@ -190,6 +201,68 @@ struct MorningSheet: View {
                 + TimeFormatting.compactClock(minutesFromMidnight: template.endMinute)
             return "Your \(choice.label.lowercased()): \(hours)"
                 + (template.sitStand ? ", with sit/stand." : ", without sit/stand.")
+        }
+    }
+
+    /// Today's events the plan leaves out, and why — collapsed to a line
+    /// until asked, and each one teachable when its reason is only a guess.
+    @ViewBuilder
+    private var skippedSection: some View {
+        let skipped = state.calendarService.skippedToday.filter { $0.end > Date() }
+        if !skipped.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                Button {
+                    showsSkipped.toggle()
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: showsSkipped ? "chevron.down" : "chevron.right")
+                            .font(.system(size: 11, weight: .semibold))
+                        Text("\(skipped.count) event\(skipped.count == 1 ? "" : "s") left out of the plan")
+                            .font(.system(size: 15))
+                    }
+                    .foregroundStyle(Theme.textSecondary)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                if showsSkipped {
+                    ForEach(skipped) { event in
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: DayLayout.iconGap) {
+                                Text(TimeFormatting.compactRange(from: event.start, to: event.end))
+                                    .font(.system(size: 15))
+                                    .foregroundStyle(Theme.textPrimary)
+                                Text(event.title)
+                                    .font(.system(size: 15, weight: .medium))
+                                    .foregroundStyle(Theme.textPrimary)
+                                    .lineLimit(1)
+                                Spacer(minLength: 8)
+                                if event.isTeachable {
+                                    Menu {
+                                        Section("Count “\(event.title)” as") {
+                                            ForEach(CalendarEventKind.allCases.filter { $0 != .ignored }, id: \.self) { kind in
+                                                Button(kind.label) {
+                                                    state.calendarService.teach(kind, forTitle: event.title)
+                                                    state.refreshPlan()
+                                                }
+                                            }
+                                        }
+                                    } label: {
+                                        MenuChipLabel(text: "Count it")
+                                    }
+                                    .menuChipStyle()
+                                }
+                            }
+                            Text(event.isTeachable ? event.reason
+                                 : event.reason + " Change that in Settings → Calendar.")
+                                .font(.system(size: 14))
+                                .foregroundStyle(Theme.textTertiary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+            .padding(.bottom, 20)
         }
     }
 

@@ -17,6 +17,17 @@ struct ClassifiedEvent {
     var endDate: Date { event.endDate }
 }
 
+/// A timed event today that isn't in the plan, and why.
+struct SkippedEvent: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let start: Date
+    let end: Date
+    let reason: String
+    /// Teaching it a kind would bring it in.
+    let isTeachable: Bool
+}
+
 @Observable
 final class CalendarService {
     private(set) var nextEvent: ClassifiedEvent?
@@ -33,6 +44,8 @@ final class CalendarService {
     /// All-day entries are kept separate because they should be visible
     /// without blocking any time.
     private(set) var allDayEventsToday: [EKEvent] = []
+    /// Today's timed events left out of the plan, each with its reason.
+    private(set) var skippedToday: [SkippedEvent] = []
 
     private let store = EKEventStore()
     private var refreshTimer: Timer?
@@ -93,22 +106,31 @@ final class CalendarService {
         let calendar = Calendar.current
         let startOfDay = calendar.startOfDay(for: now)
         let endOfDay = calendar.date(byAdding: .day, value: 1, to: startOfDay) ?? now.addingTimeInterval(24 * 3600)
-        let calendars = store.calendars(for: .event).filter { role(for: $0) != .ignore }
-        // An empty list isn't "none" to EventKit — nil is "all" — so skip the
-        // query rather than risk it reading every calendar you switched off.
+        // Every calendar, including those set to Don't use: their events stay
+        // out of the plan either way, but read, they can be listed as left out
+        // and why — rather than simply never appearing.
+        let calendars = store.calendars(for: .event)
         let allEvents = calendars.isEmpty ? [] : store.events(
             matching: store.predicateForEvents(withStart: startOfDay, end: endOfDay, calendars: calendars)
         ).sorted { $0.startDate < $1.startDate }
 
-        eventsToday = allEvents
-            .filter { !$0.isAllDay }
-            .map { event in
-                let facts = facts(for: event)
-                return ClassifiedEvent(event: event, kind: EventClassifier.classify(facts),
-                                       hasRoom: facts.hasRoom)
+        var kept: [ClassifiedEvent] = []
+        var skipped: [SkippedEvent] = []
+        for event in allEvents where !event.isAllDay {
+            let facts = facts(for: event)
+            let kind = EventClassifier.classify(facts)
+            if kind != .ignored {
+                kept.append(ClassifiedEvent(event: event, kind: kind, hasRoom: facts.hasRoom))
+            } else if let reason = EventClassifier.whyIgnored(facts) {
+                skipped.append(SkippedEvent(
+                    id: "\(event.eventIdentifier ?? "")|\(event.startDate.timeIntervalSince1970)",
+                    title: event.title ?? "Untitled event", start: event.startDate, end: event.endDate,
+                    reason: reason, isTeachable: EventClassifier.isTeachable(facts)))
             }
-            .filter { $0.kind != .ignored }
-        allDayEventsToday = allEvents.filter(\.isAllDay)
+        }
+        eventsToday = kept
+        skippedToday = skipped
+        allDayEventsToday = allEvents.filter { $0.isAllDay && $0.calendar.map(role(for:)) != .ignore }
         let events = eventsToday.filter { $0.endDate > now }
 
         // Detect changes to the upcoming-events set for callers (auto mode).
@@ -169,6 +191,14 @@ final class CalendarService {
             untilEndOfEvent = nil
             minutesUntilEndOfEvent = nil
         }
+    }
+
+    /// Asks the calendar accounts for anything new — a Google event added a
+    /// minute ago may not have reached this Mac yet — then reads today again.
+    func refreshFromSources() {
+        guard hasAccess else { return }
+        store.refreshSourcesIfNecessary()
+        refreshNextEvent()
     }
 
     /// Duration in seconds until the next event, minus the buffer

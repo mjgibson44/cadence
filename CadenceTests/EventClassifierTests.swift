@@ -111,3 +111,31 @@ final class EventClassifierTests: XCTestCase {
                                                             isReadOnly: true)), .shared)
     }
 }
+
+extension EventClassifierTests {
+    func testASkippedEventSaysWhy() {
+        XCTAssertEqual(EventClassifier.whyIgnored(CalendarEventFacts(title: "OOO", role: .shared)),
+                       "It’s on a shared calendar and you’re not invited.")
+        XCTAssertEqual(EventClassifier.whyIgnored(CalendarEventFacts(title: "OOO", isFree: true)),
+                       "It’s marked as free time.")
+        XCTAssertNil(EventClassifier.whyIgnored(CalendarEventFacts(title: "OOO")))
+    }
+
+    /// Teaching beats the guesses — free time, someone else's calendar — but
+    /// not your calendar's facts.
+    func testTeachingCanBringASkippedEventIn() {
+        var shared = CalendarEventFacts(title: "OOO", role: .shared)
+        XCTAssertTrue(EventClassifier.isTeachable(shared))
+        shared.taughtKind = .appointment
+        XCTAssertEqual(EventClassifier.classify(shared), .appointment)
+
+        var free = CalendarEventFacts(title: "Out of office", isFree: true)
+        free.taughtKind = .appointment
+        XCTAssertEqual(EventClassifier.classify(free), .appointment)
+
+        var declined = CalendarEventFacts(title: "Planning", myResponse: .declined)
+        XCTAssertFalse(EventClassifier.isTeachable(declined))
+        declined.taughtKind = .meeting
+        XCTAssertEqual(EventClassifier.classify(declined), .ignored)
+    }
+}

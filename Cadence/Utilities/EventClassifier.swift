@@ -67,13 +67,16 @@ struct CalendarEventFacts: Equatable {
 enum EventClassifier {
 
     static func classify(_ event: CalendarEventFacts) -> CalendarEventKind {
-        if event.role == .ignore || event.isCanceled || event.isFree
-            || event.myResponse == .declined {
+        if event.role == .ignore || event.isCanceled || event.myResponse == .declined {
             return .ignored
         }
+        // What you've said beats the guesses below — including "it's marked
+        // free" and "it's someone else's", both of which are wrong often
+        // enough (an out-of-office block, a shared family appointment).
+        if let taught = event.taughtKind { return taught }
+        if event.isFree { return .ignored }
         // Someone else's calendar: only what you're invited to is yours.
         if event.role == .shared && event.myResponse == .none { return .ignored }
-        if let taught = event.taughtKind { return taught }
 
         let title = normalized(event.title)
         let alone = event.otherPeople == 0
@@ -104,6 +107,26 @@ enum EventClassifier {
             // yourself on the work calendar.
             return alone ? .focusHold : .meeting
         }
+    }
+
+    /// Why an event isn't in the plan, in words — so a skipped event is never
+    /// a mystery. Nil when it isn't skipped.
+    static func whyIgnored(_ event: CalendarEventFacts) -> String? {
+        guard classify(event) == .ignored else { return nil }
+        if event.role == .ignore { return "Its calendar is set to Don’t use." }
+        if event.isCanceled { return "It was cancelled." }
+        if event.myResponse == .declined { return "You declined it." }
+        if event.taughtKind == .ignored { return "You said to ignore it." }
+        if event.isFree { return "It’s marked as free time." }
+        if event.role == .shared { return "It’s on a shared calendar and you’re not invited." }
+        return nil
+    }
+
+    /// Teaching it a kind would bring it into the plan: not a decline, a
+    /// cancellation, or a calendar switched off — those are your calendar's
+    /// facts, not Cadence's guesses.
+    static func isTeachable(_ event: CalendarEventFacts) -> Bool {
+        event.role != .ignore && !event.isCanceled && event.myResponse != .declined
     }
 
     // MARK: - Titles

@@ -1132,6 +1132,13 @@ final class AppState {
         config.sitStandEnabled && template(for: todayContext.resolvedDayType).sitStand
     }
 
+    /// Today's calendar read again, fresh from its accounts, and the plan
+    /// remade around it.
+    func refreshCalendar() {
+        calendarService.refreshFromSources()
+        refreshPlan()
+    }
+
     /// What the plan would be for a choice on the morning sheet, before it's
     /// made.
     func previewPlan(for choice: MorningChoice, now: Date = Date()) -> DayPlan {
