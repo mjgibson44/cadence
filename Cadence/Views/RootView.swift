@@ -52,6 +52,13 @@ struct RootView: View {
                 EmptyView()
             }
         }
+        .overlay(alignment: .top) {
+            if state.isAddMenuOpen {
+                AddMenuDropdown(state: state)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.15), value: state.isAddMenuOpen)
         .overlay {
             // Above the panels deliberately: a session can end while one is
             // open, and the prompt is the thing that needs answering.

@@ -159,6 +159,10 @@ final class AppState {
     /// The session waiting to be reflected on. Non-nil puts the prompt up.
     var pendingReflection: PendingReflection?
 
+    /// The phone's + menu, open under the header. The Mac hangs it off the
+    /// button as a popover instead.
+    var isAddMenuOpen = false
+
     // MARK: - Posture prompt (inline banner in the Day bottom bar)
     var posturePrompt: PosturePhase? {
         didSet { updatePromptPanel() }
