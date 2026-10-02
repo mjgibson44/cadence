@@ -287,23 +287,30 @@ struct IdealDayEditor: View {
         .buttonStyle(.plain)
     }
 
+    /// One anchor: all on a line where the page is wide enough — the name in
+    /// a column of its own so the controls line up from row to row — and the
+    /// controls under the name where it isn't.
     private func anchorRow(_ anchor: DayAnchor, in template: DayTemplate) -> some View {
-        let config = state.sessionTypeStore.displayConfig(for: anchor.typeId)
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                TypeIcon(symbol: config?.icon ?? "questionmark", size: 16)
-                    .foregroundStyle(config?.color ?? Theme.textSecondary)
-                    .frame(width: 18)
-                TextField("Name", text: Binding(
-                    get: { anchor.name },
-                    set: { var edited = anchor; edited.name = $0; update(edited) }
-                ))
-                .textFieldStyle(.plain)
-                .font(SettingsFont.label)
-                .foregroundStyle(Theme.textPrimary)
-                Spacer(minLength: 8)
-                IconButton(symbol: "xmark", size: 14, box: 24) { remove(anchor) }
-                    .accessibilityLabel("Remove \(anchor.name)")
+        VStack(alignment: .leading, spacing: 10) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    anchorIcon(anchor)
+                    nameField(anchor)
+                        .frame(width: Self.nameColumnWidth, alignment: .leading)
+                    HStack(spacing: 8) { anchorControls(anchor, in: template) }
+                    Spacer(minLength: 8)
+                    removeButton(anchor)
+                }
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 10) {
+                        anchorIcon(anchor)
+                        nameField(anchor)
+                        Spacer(minLength: 8)
+                        removeButton(anchor)
+                    }
+                    FlowLayout(spacing: 8) { anchorControls(anchor, in: template) }
+                        .padding(.leading, 28)
+                }
             }
             if let finding = learnedAnchor(anchor) {
                 learnedNote(finding.because + " — planning for \(TimeFormatting.compactClock(minutesFromMidnight: finding.value)).") {
@@ -313,21 +320,48 @@ struct IdealDayEditor: View {
                 }
                 .padding(.leading, 28)
             }
-            FlowLayout(spacing: 8) {
-                timingMenu(anchor, in: template)
-                if case .at(let minute) = anchor.timing {
-                    TimeOfDayField(minute: Binding(
-                        get: { minute },
-                        set: { var edited = anchor; edited.timing = .at(minute: $0); update(edited) }
-                    ))
-                    .accessibilityLabel("\(anchor.name) time")
-                }
-                lengthMenu(anchor)
-                if case .at = anchor.timing {
-                    flexibilityMenu(anchor)
-                }
-            }
-            .padding(.leading, 28)
+        }
+    }
+
+    /// Wide enough for "Workout" and "Wrap up" without crowding the controls.
+    private static let nameColumnWidth: CGFloat = 110
+
+    private func anchorIcon(_ anchor: DayAnchor) -> some View {
+        let config = state.sessionTypeStore.displayConfig(for: anchor.typeId)
+        return TypeIcon(symbol: config?.icon ?? "questionmark", size: 16)
+            .foregroundStyle(config?.color ?? Theme.textSecondary)
+            .frame(width: 18)
+    }
+
+    private func nameField(_ anchor: DayAnchor) -> some View {
+        TextField("Name", text: Binding(
+            get: { anchor.name },
+            set: { var edited = anchor; edited.name = $0; update(edited) }
+        ))
+        .textFieldStyle(.plain)
+        .font(SettingsFont.label)
+        .foregroundStyle(Theme.textPrimary)
+    }
+
+    private func removeButton(_ anchor: DayAnchor) -> some View {
+        IconButton(symbol: "xmark", size: 14, box: 24) { remove(anchor) }
+            .accessibilityLabel("Remove \(anchor.name)")
+    }
+
+    /// When it happens, how long, and how far it may move.
+    @ViewBuilder
+    private func anchorControls(_ anchor: DayAnchor, in template: DayTemplate) -> some View {
+        timingMenu(anchor, in: template)
+        if case .at(let minute) = anchor.timing {
+            TimeOfDayField(minute: Binding(
+                get: { minute },
+                set: { var edited = anchor; edited.timing = .at(minute: $0); update(edited) }
+            ))
+            .accessibilityLabel("\(anchor.name) time")
+        }
+        lengthMenu(anchor)
+        if case .at = anchor.timing {
+            flexibilityMenu(anchor)
         }
     }
 
