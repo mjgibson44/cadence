@@ -691,6 +691,21 @@ struct SettingsContent: View {
             .menuChipStyle()
         }
         .opacity(state.preferences.breakPlaysMusic ? 1 : 0.5)
+        // When Music won't list them, the name can still be typed: playing a
+        // playlist by name needs only playback access.
+        if musicPlaylists.isEmpty && state.breakMusic.problem != nil {
+            TextField("Playlist name", text: Binding(
+                get: { state.preferences.breakPlaylist },
+                set: { state.preferences.breakPlaylist = $0 }
+            ))
+            .textFieldStyle(.plain)
+            .font(.system(size: 16))
+            .foregroundStyle(Theme.textPrimary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(Theme.chip)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+        }
         if let problem = state.breakMusic.problem {
             Text(problem)
                 .font(.system(size: 14))

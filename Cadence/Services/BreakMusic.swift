@@ -54,11 +54,20 @@ final class BreakMusic {
     }
 
     /// Your playlists' names, for the picker in Settings.
+    ///
+    /// Asked for as `playlists` of the application, not `user playlists`:
+    /// Music only lists the former under the library-read access group the
+    /// sandbox lets Cadence use, and asking for the latter is refused as a
+    /// privilege violation. The library itself is one of them, and isn't a
+    /// playlist anyone means, so it's left out.
     func playlists() -> [String] {
         guard !SyncService.isRunningTests,
-              let result = runForResult("tell application id \"com.apple.Music\" to get name of user playlists")
+              let result = runForResult("tell application id \"com.apple.Music\" to get name of playlists")
         else { return [] }
-        return (0..<result.numberOfItems).compactMap { result.atIndex($0 + 1)?.stringValue }
+        var seen = Set<String>()
+        return (0..<result.numberOfItems)
+            .compactMap { result.atIndex($0 + 1)?.stringValue }
+            .filter { $0 != "Library" && seen.insert($0).inserted }
     }
 
     @discardableResult
