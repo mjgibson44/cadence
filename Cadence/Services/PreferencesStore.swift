@@ -248,7 +248,7 @@ final class PreferencesStore {
 
     /// The on-disk shape. Every field has a default, so a build that adds one
     /// reads an older file without losing the rest of it.
-    private struct Stored: Codable {
+    struct Stored: Codable {
         var sitMinutes = Default.sitMinutes
         var standMinutes = Default.standMinutes
         var idleNudgesEnabled = Default.idleNudgesEnabled
@@ -268,6 +268,11 @@ final class PreferencesStore {
         var learnsFromDays = Default.learnsFromDays
         var writesMorningNote = Default.writesMorningNote
         var hasCompletedOnboarding = false
+        /// Which default break length this file has been brought up to. The
+        /// shipped length went from 10 minutes to 5; a file still holding
+        /// the old default is moved to the new one once, and a length chosen
+        /// on purpose is left alone from then on.
+        var breakDefaultRevision = 1
 
         init() {}
 
@@ -295,6 +300,7 @@ final class PreferencesStore {
             learnsFromDays = value(.learnsFromDays, Default.learnsFromDays)
             writesMorningNote = value(.writesMorningNote, Default.writesMorningNote)
             hasCompletedOnboarding = value(.hasCompletedOnboarding, false)
+            breakDefaultRevision = value(.breakDefaultRevision, 0)
         }
     }
 
@@ -321,6 +327,7 @@ final class PreferencesStore {
         stored.learnsFromDays = learnsFromDays
         stored.writesMorningNote = writesMorningNote
         stored.hasCompletedOnboarding = hasCompletedOnboarding
+        stored.breakDefaultRevision = 1
         guard let data = try? JSONEncoder().encode(stored) else { return }
         UserDefaults.standard.set(data, forKey: Self.key)
     }
@@ -336,6 +343,17 @@ final class PreferencesStore {
                 stored.idleNudgesEnabled = legacy
             }
             return stored
+        }
+        return migrated(stored)
+    }
+
+    /// Brings an older file up to today's defaults where it never chose
+    /// otherwise.
+    static func migrated(_ stored: Stored) -> Stored {
+        var stored = stored
+        if stored.breakDefaultRevision < 1 {
+            if stored.breakBlockMinutes == 10 { stored.breakBlockMinutes = Default.breakBlockMinutes }
+            stored.breakDefaultRevision = 1
         }
         return stored
     }

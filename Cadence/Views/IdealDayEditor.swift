@@ -48,10 +48,18 @@ struct IdealDayEditor: View {
                           detail: "Stand-up prompts run on this kind of day.",
                           isOn: binding(\.sitStand))
 
+            SettingStepper(
+                label: "Break length",
+                detail: "The break between focus blocks, on every kind of day.",
+                value: Binding(get: { state.preferences.breakBlockMinutes },
+                               set: { state.preferences.breakBlockMinutes = $0 }),
+                range: PreferencesStore.Limits.blockMinutes
+            )
+
             learnedSection
 
-            Text("Focus and breaks fill everything else, at the lengths under Recommendations, "
-                 + "and the plan works around your calendar.")
+            Text("Focus fills everything else, in blocks the length set under Recommendations "
+                 + "with a break between each, and the plan works around your calendar.")
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)

@@ -1580,9 +1580,15 @@ final class AppState {
             pilotLog.record(.pilotOffered(typeId: ""))
         case .start(let block), .switchTo(let block):
             guard let typeId = block.typeId, sessionTypeStore.config(for: typeId) != nil else { return }
-            // Counting down to when the running session's time is up, or the
-            // block begins.
-            let dueAt = max(now, activeSession?.targetEndDate ?? block.start, block.start)
+            // Counting down to when it's time: a calendar event's start, your
+            // session's own time being up, or — with nothing running — the
+            // block's start. Already past, the prompt says it's time.
+            let dueAt: Date
+            if block.source == .calendar {
+                dueAt = block.start
+            } else {
+                dueAt = activeSession?.targetEndDate ?? block.start
+            }
             pilotOffer = PilotOffer(action: decision, block: block, dueAt: dueAt)
             pilotLog.record(.pilotOffered(typeId: typeId))
         }

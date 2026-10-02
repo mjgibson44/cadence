@@ -367,8 +367,12 @@ enum DayPlanner {
                 while runEnd < slotCount && !busy[runEnd] { runEnd += 1 }
 
                 var cursor = index
-                // Carrying on straight from focus: a break comes first.
+                // Carrying on straight from focus: a break comes first — and
+                // from where focus actually stops, not from the start of a
+                // five minutes it's already partway through, or a short break
+                // would be half over before it was offered.
                 var focusedLast = focusEndsAt.map { abs(index - $0) <= 1 } ?? false
+                if focusedLast, let focusEndsAt, focusEndsAt > cursor { cursor = focusEndsAt }
                 while runEnd - cursor >= minimum {
                     if focusedLast, let breakType = input.breakTypeId {
                         // A break only when there's focus to come back to.
