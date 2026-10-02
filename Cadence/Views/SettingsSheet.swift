@@ -5,8 +5,25 @@ import UniformTypeIdentifiers
 /// blocking per type), the sit/stand ratio, what Cadence recommends next, the
 /// idle reminder and the hours it keeps, blocked websites, sync, calendar
 /// selection, and the way back to the first-run flow.
+/// Settings in four groups, so no one page has to hold all of it.
+enum SettingsTab: String, CaseIterable, Identifiable {
+    case day, sessions, focus, general
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .day: "Day"
+        case .sessions: "Sessions"
+        case .focus: "Focus & breaks"
+        case .general: "General"
+        }
+    }
+}
+
 struct SettingsSheet: View {
     @Bindable var state: AppState
+    @State private var tab: SettingsTab = .day
 
     var body: some View {
         VStack(spacing: 0) {
@@ -26,23 +43,76 @@ struct SettingsSheet: View {
             }
             .padding(.horizontal, 24)
             .padding(.top, 20)
-            .padding(.bottom, 20)
+            .padding(.bottom, 12)
+
+            // One line under the title: as it is when it fits, scrolling
+            // sideways on a window too narrow for it rather than wrapping.
+            ViewThatFits(in: .horizontal) {
+                tabRow
+                ScrollView(.horizontal, showsIndicators: false) { tabRow }
+            }
+            .padding(.bottom, 12)
 
             Rectangle().fill(Theme.divider).frame(height: 1)
 
             ScrollView {
-                SettingsContent(state: state)
+                SettingsContent(state: state, tab: tab)
                     .padding(.horizontal, 24)
                     .padding(.vertical, 20)
             }
+            // A new tab opens at its top, not wherever the last one was left.
+            .id(tab)
         }
         .background(Theme.background)
+    }
+
+    private var tabRow: some View {
+        HStack(spacing: 2) {
+            ForEach(SettingsTab.allCases) { option in
+                SettingsTabButton(label: option.label, isSelected: tab == option) {
+                    tab = option
+                }
+            }
+        }
+        .padding(.horizontal, 24 - SettingsTabButton.horizontalPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// One of the tabs under the Settings title: the chip the page's own mode
+/// tabs wear, so the two rows read as one family.
+private struct SettingsTabButton: View {
+    let label: String
+    let isSelected: Bool
+    let action: () -> Void
+    @State private var isHovered = false
+
+    static let horizontalPadding: CGFloat = 10
+
+    var body: some View {
+        Button(action: action) {
+            Text(label)
+                .font(.system(size: 16, weight: .semibold))
+                .lineLimit(1)
+                .fixedSize()
+                .foregroundStyle(isSelected || isHovered ? Theme.textPrimary : Theme.textSecondary)
+                .padding(.horizontal, Self.horizontalPadding)
+                .padding(.vertical, 7)
+                .background(isSelected ? Theme.chip : (isHovered ? Theme.chipPressed.opacity(0.5) : .clear))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
 /// The settings sections — kept ScrollView-free so snapshots can render it.
+/// Shows one tab's sections, or every section when no tab is given.
 struct SettingsContent: View {
     @Bindable var state: AppState
+    var tab: SettingsTab? = nil
 
     @State private var newSiteText = ""
     @State private var isAddingSite = false
@@ -82,33 +152,20 @@ struct SettingsContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            habitsSection
-            sectionDivider
-            sessionTypesSection
-            sectionDivider
-            postureSection
-            sectionDivider
-            recommendationsSection
-            sectionDivider
-            idealDaySection
-            sectionDivider
-            autopilotSection
-            sectionDivider
-            weekSection
-            sectionDivider
-            #if os(macOS)
-            remindersSection
-            sectionDivider
-            #endif
-            websitesSection
-            sectionDivider
-            breaksSection
-            sectionDivider
-            syncSection
-            sectionDivider
-            calendarSection
-            sectionDivider
-            resetSection
+            switch tab {
+            case .day: daySections
+            case .sessions: sessionSections
+            case .focus: focusSections
+            case .general: generalSections
+            case nil:
+                daySections
+                sectionDivider
+                sessionSections
+                sectionDivider
+                focusSections
+                sectionDivider
+                generalSections
+            }
         }
         .onAppear { state.websiteBlocker.refreshSafariExtensionState() }
         .onDisappear { state.habitStore.pruneEmptyNames() }
@@ -139,6 +196,48 @@ struct SettingsContent: View {
         case .sessionType(let config):
             state.sessionTypeStore.delete(id: config.id)
         }
+    }
+
+    // MARK: - Tabs
+
+    /// How the day goes: its shape, how much runs itself, the calendar it's
+    /// planned around, and how the week went.
+    @ViewBuilder private var daySections: some View {
+        idealDaySection
+        sectionDivider
+        autopilotSection
+        sectionDivider
+        calendarSection
+        sectionDivider
+        weekSection
+    }
+
+    /// What a session can be, and the habits beside them.
+    @ViewBuilder private var sessionSections: some View {
+        sessionTypesSection
+        sectionDivider
+        habitsSection
+        sectionDivider
+        postureSection
+        sectionDivider
+        recommendationsSection
+    }
+
+    /// Keeping work work and breaks breaks.
+    @ViewBuilder private var focusSections: some View {
+        #if os(macOS)
+        remindersSection
+        sectionDivider
+        #endif
+        websitesSection
+        sectionDivider
+        breaksSection
+    }
+
+    @ViewBuilder private var generalSections: some View {
+        syncSection
+        sectionDivider
+        resetSection
     }
 
     private var sectionDivider: some View {
@@ -223,16 +322,6 @@ struct SettingsContent: View {
                 value: Binding(
                     get: { state.preferences.focusBlockMinutes },
                     set: { state.preferences.focusBlockMinutes = $0 }
-                ),
-                range: PreferencesStore.Limits.blockMinutes,
-                isEnabled: state.preferences.suggestionsEnabled
-            )
-
-            SettingStepper(
-                label: "Break",
-                value: Binding(
-                    get: { state.preferences.breakBlockMinutes },
-                    set: { state.preferences.breakBlockMinutes = $0 }
                 ),
                 range: PreferencesStore.Limits.blockMinutes,
                 isEnabled: state.preferences.suggestionsEnabled
