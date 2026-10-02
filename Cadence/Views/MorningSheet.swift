@@ -185,6 +185,13 @@ struct MorningSheet: View {
                     }
                 }
             }
+
+            // Under the plan, where it reads as the plan's last step: done
+            // early, the rest just doesn't happen.
+            if isStarted {
+                ChipButton(label: "End my day") { state.endDay() }
+                    .padding(.top, 24)
+            }
         }
     }
 

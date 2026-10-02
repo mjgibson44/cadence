@@ -137,10 +137,7 @@ struct AddMenuItem: Identifiable {
     var id: String { verb + name }
 
     static func all(_ state: AppState) -> [AddMenuItem] {
-        [
-            AddMenuItem(verb: "Plan", name: "My Day", icon: "sunrise", color: Theme.accent) {
-                state.openMorningSheet()
-            },
+        day(state) + [
             AddMenuItem(verb: "Add Entry", name: "Sleep", icon: "moon", color: Theme.nightBright) {
                 state.openSleepEntry()
             },
@@ -154,6 +151,25 @@ struct AddMenuItem: Identifiable {
                 state.beginNewEntry()
             },
         ]
+    }
+
+    /// The day's own items: plan it, then end it once it's going — or, once
+    /// it's ended, pick it back up.
+    private static func day(_ state: AppState) -> [AddMenuItem] {
+        if state.isDayEnded {
+            return [AddMenuItem(verb: "Resume", name: "My Day", icon: "sunrise", color: Theme.accent) {
+                state.resumeDay()
+            }]
+        }
+        var items = [AddMenuItem(verb: "Plan", name: "My Day", icon: "sunrise", color: Theme.accent) {
+            state.openMorningSheet()
+        }]
+        if state.todayContext.startedAt != nil {
+            items.append(AddMenuItem(verb: "End", name: "My Day", icon: "sunset", color: Theme.nightBright) {
+                state.endDay()
+            })
+        }
+        return items
     }
 }
 

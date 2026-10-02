@@ -359,3 +359,91 @@ extension AutopilotTests {
         XCTAssertTrue(makeState(level: .suggest).showsSuggestions)
     }
 }
+
+/// Ending the day early: what was running is logged and stopped, the rest of
+/// the plan goes, and nothing asks again until tomorrow — unless you resume.
+extension AutopilotTests {
+    /// This suite's workday runs to 23:55, which leaves no room after it
+    /// before tomorrow; a 17:00 end does.
+    private func endingAtFive(_ state: AppState) -> Date {
+        var template = state.template(for: .home)
+        template.endMinute = 17 * 60
+        state.updateTemplate(template)
+        return TimeOfDay.date(fromMinuteOfDay: template.endMinute, on: Date())
+    }
+
+    private func dayEnded(_ state: AppState) -> Bool {
+        state.pilotLog.events().contains { if case .dayEnded = $0.kind { true } else { false } }
+    }
+
+    func testEndingTheDayStopsTheSessionAndThePlan() {
+        let state = makeState()
+        state.selectedTypeId = "focus"
+        state.selectPreset(30)
+        state.startSession()
+
+        state.endDay()
+        XCTAssertNil(state.activeSession)
+        XCTAssertNil(state.todayPlan)
+        XCTAssertTrue(state.isDayEnded)
+        XCTAssertEqual(state.activePanel, .wrapUp)
+        XCTAssertTrue(dayEnded(state))
+        XCTAssertFalse(state.isMorningDue())
+
+        state.activePanel = nil
+        state.pilotTick(secondsSinceInput: 1)
+        XCTAssertNil(state.pilotOffer, "quiet until tomorrow")
+    }
+
+    func testResumingPicksThePlanBackUp() {
+        let state = makeState()
+        state.endDay()
+        state.resumeDay()
+        XCTAssertFalse(state.isDayEnded)
+        XCTAssertNotNil(state.todayPlan)
+        XCTAssertNil(state.activePanel)
+        XCTAssertTrue(state.pilotLog.events().contains { $0.kind == .dayResumed })
+    }
+
+    /// Past the planned end the prompt says so, stays up while it's
+    /// unanswered, and answering it ends the day.
+    func testTheDayEndPromptEndsTheDay() throws {
+        let state = makeState()
+        let dayEnd = endingAtFive(state)
+        state.pilotTick(now: dayEnd.addingTimeInterval(60), secondsSinceInput: 1)
+        let offer = try XCTUnwrap(state.pilotOffer)
+        let text = state.promptText(for: offer, at: dayEnd.addingTimeInterval(60))
+        XCTAssertEqual(text.title, "Your day is done")
+        XCTAssertEqual(text.action, "End my day")
+        XCTAssertEqual(state.skipLabel(for: offer), "Keep going")
+
+        for minutes in [2, 5, 30] {
+            state.pilotTick(now: dayEnd.addingTimeInterval(Double(minutes) * 60), secondsSinceInput: 1)
+        }
+        XCTAssertEqual(state.pilotOffer, offer)
+
+        state.acceptPilotOffer()
+        XCTAssertTrue(state.isDayEnded)
+        XCTAssertEqual(state.activePanel, .wrapUp)
+    }
+
+    func testKeepGoingIsNotAskedAgainToday() throws {
+        let state = makeState()
+        let dayEnd = endingAtFive(state)
+        state.pilotTick(now: dayEnd.addingTimeInterval(60), secondsSinceInput: 1)
+        XCTAssertNotNil(state.pilotOffer)
+        state.skipPilotOffer(snooze: false)
+        XCTAssertFalse(state.isDayEnded)
+        state.pilotTick(now: dayEnd.addingTimeInterval(3600), secondsSinceInput: 1)
+        XCTAssertNil(state.pilotOffer)
+    }
+
+    func testTheDayNoteIsFiledAndAnEmptyOneIsNot() {
+        let state = makeState()
+        let before = state.statsStore.today.sessionLog.count
+        state.saveDayNote("  \n")
+        XCTAssertEqual(state.statsStore.today.sessionLog.count, before)
+        state.saveDayNote("Wrapped up early, good day.")
+        XCTAssertEqual(state.statsStore.today.sessionLog.last?.reflection?.notes, "Wrapped up early, good day.")
+    }
+}

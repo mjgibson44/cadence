@@ -75,6 +75,8 @@ final class IdleNudger {
         // With the day's plan running itself there's nothing to nudge about:
         // the autopilot offers what's next.
         guard !appState.isPiloting else { return }
+        // Ended for the day: no nudging until tomorrow.
+        guard !appState.isDayEnded else { return }
 
         guard preferences.isWithinWorkday(now) else { return }
         let sessionFreeThreshold = TimeInterval(preferences.idleAfterMinutes) * 60

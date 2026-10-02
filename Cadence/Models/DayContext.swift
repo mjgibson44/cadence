@@ -34,18 +34,22 @@ struct DayContext: Codable, Equatable {
     var startedAt: Date?
     /// The morning sheet was waved away: don't ask again today.
     var skippedMorning: Bool
+    /// "End my day": the plan's over and Cadence is quiet until tomorrow.
+    var endedAt: Date?
 
     init(dateKey: String, dayType: DayType? = nil, isUnusual: Bool = false,
-         startedAt: Date? = nil, skippedMorning: Bool = false) {
+         startedAt: Date? = nil, skippedMorning: Bool = false, endedAt: Date? = nil) {
         self.dateKey = dateKey
         self.dayType = dayType
         self.isUnusual = isUnusual
         self.startedAt = startedAt
         self.skippedMorning = skippedMorning
+        self.endedAt = endedAt
     }
 
-    /// The morning has been answered one way or the other.
-    var isMorningHandled: Bool { startedAt != nil || skippedMorning }
+    /// The morning has been answered one way or the other — ending the day
+    /// counts too.
+    var isMorningHandled: Bool { startedAt != nil || skippedMorning || endedAt != nil }
 
     /// The day type to plan and learn with.
     var resolvedDayType: DayType { dayType ?? .home }
@@ -54,7 +58,7 @@ struct DayContext: Codable, Equatable {
     var isEmpty: Bool { dayType == nil && !isUnusual && !isMorningHandled }
 
     private enum CodingKeys: String, CodingKey {
-        case dateKey, dayType, isUnusual, startedAt, skippedMorning
+        case dateKey, dayType, isUnusual, startedAt, skippedMorning, endedAt
     }
 
     /// Hand-written so a day type added by a later build reads as "not said"
@@ -68,5 +72,6 @@ struct DayContext: Codable, Equatable {
         isUnusual = try container.decodeIfPresent(Bool.self, forKey: .isUnusual) ?? false
         startedAt = try container.decodeIfPresent(Date.self, forKey: .startedAt)
         skippedMorning = try container.decodeIfPresent(Bool.self, forKey: .skippedMorning) ?? false
+        endedAt = try container.decodeIfPresent(Date.self, forKey: .endedAt)
     }
 }

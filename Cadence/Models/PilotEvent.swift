@@ -49,6 +49,10 @@ struct PilotEvent: Codable, Equatable, Identifiable {
         case awayAnswered(typeId: String?, minutes: Int)
         /// Typing or clicking while a break's overlay was up.
         case breakInterrupted
+        /// "End my day", and how many minutes before the planned end it was
+        /// (negative when after it).
+        case dayEnded(minutesEarly: Int)
+        case dayResumed
     }
 
     enum StartSource: String, Codable {

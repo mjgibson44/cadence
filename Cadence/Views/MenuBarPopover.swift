@@ -32,6 +32,16 @@ struct MenuBarPopover: View {
             Rectangle().fill(Theme.divider).frame(height: 1)
 
             VStack(alignment: .leading, spacing: 0) {
+                if state.isDayEnded {
+                    MenuRow(label: "Resume My Day", shortcut: "") {
+                        state.resumeDay()
+                    }
+                } else if state.todayContext.startedAt != nil {
+                    // Opens the wrap-up, so it brings the window with it.
+                    MenuRow(label: "End My Day", shortcut: "") {
+                        state.endDay()
+                    }
+                }
                 MenuRow(label: "Open Cadence", shortcut: "⌘O") {
                     state.bringWindowToFront?()
                 }

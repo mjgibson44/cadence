@@ -48,6 +48,9 @@ struct RootView: View {
             case .morning:
                 MorningSheet(state: state)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
+            case .wrapUp:
+                WrapUpSheet(state: state)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             case .none:
                 EmptyView()
             }
@@ -115,6 +118,7 @@ struct RootView: View {
         case .activeSession: 5
         case .search: 6
         case .morning: 7
+        case .wrapUp: 8
         }
     }
 

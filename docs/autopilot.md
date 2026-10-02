@@ -606,6 +606,14 @@ or event ids) so the UI can animate a block *moving*, not vanish and reappear.
 > a press, both about the record rather than the session you're in: a focus
 > session ends at your last keystroke after 10 minutes away, and coming back
 > asks what the time was.
+>
+> **Ending the day (2026-10-02).** "End my day" (in the + menu, the menu bar
+> and the morning sheet) logs and stops whatever's running, drops the rest of
+> the plan, and keeps Cadence quiet until tomorrow, then shows a wrap-up of
+> today's time with an optional "How was today?" note. Whatever was still
+> planned just didn't happen; nothing is marked as missed. "Resume my day"
+> undoes it. At the planned end of the day, "Your day is done" offers End my
+> day or Keep going, which isn't asked again that day.
 
 A `DayPilot` service, same shape as `IdleNudger` (a 1-minute tick, reading
 `PreferencesStore` each tick), with one setting and four levels:

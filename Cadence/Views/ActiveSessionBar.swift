@@ -256,7 +256,7 @@ struct ActiveSessionBar: View {
             banner(icon: "sparkles", message: text.title) {
                 ChipButton(label: text.action, prominent: true) { state.acceptPilotOffer() }
                 ChipButton(label: "+10m") { state.skipPilotOffer(snooze: true) }
-                ChipButton(label: "Skip") { state.skipPilotOffer(snooze: false) }
+                ChipButton(label: state.skipLabel(for: offer)) { state.skipPilotOffer(snooze: false) }
                 PilotPauseMenu(state: state)
             }
         }

@@ -36,6 +36,8 @@ enum ActivePanel {
     case search
     /// The morning: what kind of day it is, and the plan for it.
     case morning
+    /// The day's end: what happened, and a line about it.
+    case wrapUp
 }
 
 /// A session being reflected on after completion or reopened from a summary.
@@ -1105,7 +1107,8 @@ final class AppState {
     func refreshPlan(now: Date = Date()) {
         let key = DayRows.key(for: now)
         let context = dayContextStore.context(for: key)
-        guard context.startedAt != nil, preferences.autopilotLevel != .off else {
+        guard context.startedAt != nil, context.endedAt == nil,
+              preferences.autopilotLevel != .off else {
             todayPlan = nil
             todayPlanDayKey = nil
             return
@@ -1511,7 +1514,10 @@ final class AppState {
         // A prompt already up stays until it's answered — or until it no
         // longer stands: a session switched by hand, a meeting moved.
         if let offer = pilotOffer {
-            if !Self.sameIntent(offer.action, decision) { pilotOffer = nil }
+            // "Your day is done" stands whatever's running: it's about the
+            // day, not the session.
+            let isDayEnd = offer.block.id == Self.dayEndId && now >= dayEnd
+            if !isDayEnd, !Self.sameIntent(offer.action, decision) { pilotOffer = nil }
             return
         }
         if let quiet = pilotQuietUntil, now < quiet { return }
@@ -1519,6 +1525,14 @@ final class AppState {
         guard secondsSinceInput < 120 else { return }
         // Not over an open panel or an unanswered question.
         guard activePanel == nil, pendingReflection == nil else { return }
+
+        // Past the planned end of the day: offer to end it, whatever else
+        // the plan would say.
+        if now >= dayEnd {
+            pilotOffer = PilotOffer(action: .end, block: Self.dayEndBlock(at: dayEnd), dueAt: dayEnd)
+            pilotLog.record(.pilotOffered(typeId: ""))
+            return
+        }
 
         switch decision {
         case .none:
@@ -1528,8 +1542,7 @@ final class AppState {
                 $0.eventKind?.isAway == true
                     && $0.start.addingTimeInterval(-DayPlanner.travelBuffer) <= now && $0.end > now
             }
-            let block = leaving ?? PlannedBlock(id: "day-end", start: dayEnd, end: dayEnd, typeId: nil,
-                                                title: "Your day", source: .calendar)
+            let block = leaving ?? Self.dayEndBlock(at: dayEnd)
             pilotOffer = PilotOffer(action: .end, block: block, dueAt: now)
             pilotLog.record(.pilotOffered(typeId: ""))
         case .start(let block), .switchTo(let block):
@@ -1568,10 +1581,13 @@ final class AppState {
         case .none:
             return ("", "", "")
         case .end:
-            let title = offer.block.eventKind?.isAway == true
-                ? "Time to leave for “\(offer.block.title)”" : "Your day is done"
+            if offer.block.id == Self.dayEndId {
+                let detail = running.map { "\($0.name) keeps going until you end the day." }
+                    ?? "Wrap up whenever you’re ready."
+                return ("Your day is done", detail, "End my day")
+            }
             let detail = running.map { "\($0.name) keeps going until you end it." } ?? ""
-            return (title, detail, "End session")
+            return ("Time to leave for “\(offer.block.title)”", detail, "End session")
         case .start(let block), .switchTo(let block):
             let name = block.title
             let title: String
@@ -1619,11 +1635,79 @@ final class AppState {
             selectPreset(max(5, Int((block.end.timeIntervalSince(now) / 60).rounded())))
             startSession(via: .autopilot, asksAboutOutgoing: false)
         case .end:
+            if offer.block.id == Self.dayEndId {
+                endDay(now: now)
+                return
+            }
             guard let session = activeSession else { return }
             recordSession(session: session, elapsed: session.elapsed, via: .autopilot)
             cleanupSession()
             syncService.push()
         }
+    }
+
+    // MARK: - Ending the day
+
+    static let dayEndId = "day-end"
+
+    private static func dayEndBlock(at dayEnd: Date) -> PlannedBlock {
+        PlannedBlock(id: dayEndId, start: dayEnd, end: dayEnd, typeId: nil,
+                     title: "Your day", source: .calendar)
+    }
+
+    var isDayEnded: Bool { todayContext.endedAt != nil }
+
+    /// "End my day": whatever's running is logged and stopped, the rest of
+    /// the plan goes, and Cadence is quiet until tomorrow — then the wrap-up.
+    /// What didn't happen just didn't happen; nothing is marked as missed.
+    func endDay(now: Date = Date()) {
+        if let session = activeSession {
+            recordSession(session: session, elapsed: session.elapsed, via: .end)
+            cleanupSession()
+            syncService.push()
+        }
+        pilotOffer = nil
+        posturePrompt = nil
+        awayReturn = nil
+        isIdleNudgeVisible = false
+        dayContextStore.markEnded(now, for: DayRows.key(for: now))
+        let plannedEnd = TimeOfDay.date(fromMinuteOfDay: template(for: todayContext.resolvedDayType).endMinute,
+                                        on: now)
+        pilotLog.record(.dayEnded(minutesEarly: Int(plannedEnd.timeIntervalSince(now) / 60)))
+        refreshPlan(now: now)
+        activePanel = .wrapUp
+        bringWindowToFront?()
+    }
+
+    /// Back on: the plan picks up from now, and prompts come back.
+    func resumeDay(now: Date = Date()) {
+        dayContextStore.markEnded(nil, for: DayRows.key(for: now))
+        pilotQuietUntil = nil
+        pilotLog.record(.dayResumed)
+        if activePanel == .wrapUp { activePanel = nil }
+        refreshPlan(now: now)
+    }
+
+    /// Today in a few facts, for the wrap-up: each type's time, longest first.
+    func todaysTotals() -> [(config: SessionTypeConfig, minutes: Int)] {
+        let stats = statsStore.today
+        return sessionTypeStore.orderedTypes
+            .map { ($0, stats.minutes(for: $0.id)) }
+            .filter { $0.1 > 0 }
+            .sorted { $0.1 > $1.1 }
+    }
+
+    /// The wrap-up's "How was today?", filed as an entry at the day's end.
+    func saveDayNote(_ text: String, now: Date = Date()) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        statsStore.recordNote(SessionReflection(notes: trimmed), at: now)
+        syncService.push()
+    }
+
+    /// The let-it-go button: at the day's end it's carrying on, not skipping.
+    func skipLabel(for offer: PilotOffer) -> String {
+        offer.block.id == Self.dayEndId ? "Keep going" : "Skip"
     }
 
     /// "+10m" asks again in ten minutes. "Skip" lets this one go: a planned
@@ -1634,6 +1718,10 @@ final class AppState {
         pilotOffer = nil
         if snooze {
             pilotQuietUntil = Date().addingTimeInterval(10 * 60)
+        } else if offer.block.id == Self.dayEndId {
+            // "Keep going": not asked again today.
+            pilotQuietUntil = Calendar.current.date(byAdding: .day, value: 1,
+                                                   to: Calendar.current.startOfDay(for: Date()))
         } else if offer.block.source == .anchor {
             skippedAnchors.insert(offer.block.id.replacingOccurrences(of: "anchor-", with: ""))
             refreshPlan()
@@ -1798,7 +1886,7 @@ final class AppState {
     /// point. Back after a while with nothing running, you're asked what the
     /// time was, so lunch gets logged without logging it.
     private func noteAway(now: Date, secondsSinceInput: TimeInterval) {
-        guard todayContext.startedAt != nil else {
+        guard todayContext.startedAt != nil, todayContext.endedAt == nil else {
             awaySince = nil
             return
         }

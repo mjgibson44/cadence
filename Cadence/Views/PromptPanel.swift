@@ -111,7 +111,7 @@ struct PromptPanelView: View {
                        title: text.title, detail: text.detail) {
                     ChipButton(label: text.action, prominent: true) { state.acceptPilotOffer() }
                     ChipButton(label: "+10m") { state.skipPilotOffer(snooze: true) }
-                    ChipButton(label: "Skip") { state.skipPilotOffer(snooze: false) }
+                    ChipButton(label: state.skipLabel(for: offer)) { state.skipPilotOffer(snooze: false) }
                 }
             }
         case .away(let away):

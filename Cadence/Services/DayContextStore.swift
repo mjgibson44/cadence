@@ -50,6 +50,13 @@ final class DayContextStore {
         set(context)
     }
 
+    /// Ended for the day, or — with nil — resumed.
+    func markEnded(_ date: Date?, for dateKey: String) {
+        var context = context(for: dateKey)
+        context.endedAt = date
+        set(context)
+    }
+
     func markMorningSkipped(for dateKey: String) {
         var context = context(for: dateKey)
         context.skippedMorning = true
