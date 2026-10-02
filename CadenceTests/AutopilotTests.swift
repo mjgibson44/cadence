@@ -313,3 +313,19 @@ extension AutopilotTests {
         XCTAssertTrue(state.statsStore.today.sessionLog.contains { $0.category == "media" })
     }
 }
+
+extension AutopilotTests {
+    /// The Music button flips the setting for this break and the next.
+    func testTheMusicButtonTurnsBreakMusicOnAndOff() {
+        let state = makeState(level: .suggest)
+        state.selectedTypeId = "break"
+        state.selectPreset(5)
+        state.startSession()
+        XCTAssertTrue(state.isOnNothingBreak)
+        XCTAssertTrue(state.preferences.breakPlaysMusic)
+        state.toggleBreakMusic()
+        XCTAssertFalse(state.preferences.breakPlaysMusic)
+        state.toggleBreakMusic()
+        XCTAssertTrue(state.preferences.breakPlaysMusic)
+    }
+}

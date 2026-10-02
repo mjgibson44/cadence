@@ -70,6 +70,7 @@
 		38500B6A01A8165BC8560423 /* CadenceSafariExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = CDA0084AD03A905A08D6D00E /* CadenceSafariExtension.appex */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		39190A93FFA484A0AE0E6BAE /* SessionTypeStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CC8D21DD2BDDC9A946871D3 /* SessionTypeStore.swift */; };
 		3989E389ADE1DA15DF4990CF /* SharedContainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 53B0961A8492C040931AA6BD /* SharedContainer.swift */; };
+		3A4F6C3B26B9C54CEEFCC4C5 /* BreakMusic.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9B4A47A58A8E026792A7D32 /* BreakMusic.swift */; };
 		3B6B70E36B7013A8B9D458A8 /* DayTemplateStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6972D0AF4E2C1FFC877624D0 /* DayTemplateStore.swift */; };
 		3B84C73909C6CCDDA16B7DE9 /* StatsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 238E7F9734A5CEA63749A373 /* StatsStore.swift */; };
 		3BDD8DE60175A86F3BB162B6 /* Autopilot.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4FF9907174D019864BD9835C /* Autopilot.swift */; };
@@ -126,6 +127,7 @@
 		87FA8A2D331E4369D3C9C003 /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C25CB93E016B89933EA36B6D /* OnboardingView.swift */; };
 		8A2FFC246E4DB299CA1BB1CF /* PeriodCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = F63E5996F1AC9F7690B9381F /* PeriodCard.swift */; };
 		8D17B452AAF2C05151CD1B6C /* Constants.swift in Sources */ = {isa = PBXBuildFile; fileRef = 035DC6258724DFA30E9C08DC /* Constants.swift */; };
+		8DB7F4EE61AA66785B30D116 /* BreakMusic.swift in Sources */ = {isa = PBXBuildFile; fileRef = B9B4A47A58A8E026792A7D32 /* BreakMusic.swift */; };
 		906DDC225781F9EEFAF926B2 /* TimerEngineTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CD9795C02A317516C7D092C1 /* TimerEngineTests.swift */; };
 		90D6330066B633299B6E5E4D /* DailyStats.swift in Sources */ = {isa = PBXBuildFile; fileRef = B524CDB3FE409EEF79857068 /* DailyStats.swift */; };
 		92C9E560FF673ECAFCF979B2 /* CalendarRolesList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A025D8000030BAE6BB1A692 /* CalendarRolesList.swift */; };
@@ -395,6 +397,7 @@
 		B32E2FB3ACF4788DC696E1F7 /* IconCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconCatalog.swift; sourceTree = "<group>"; };
 		B36998469E388B5F6C622407 /* TimeFormattingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeFormattingTests.swift; sourceTree = "<group>"; };
 		B524CDB3FE409EEF79857068 /* DailyStats.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyStats.swift; sourceTree = "<group>"; };
+		B9B4A47A58A8E026792A7D32 /* BreakMusic.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BreakMusic.swift; sourceTree = "<group>"; };
 		BC7C6D4EABC60CD305287681 /* HabitWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HabitWidgets.swift; sourceTree = "<group>"; };
 		BCD11A038136A50E0BF9F6E7 /* IdleNudger.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IdleNudger.swift; sourceTree = "<group>"; };
 		BD69CCCDC37992E1AB0BF907 /* MenuBarPopover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarPopover.swift; sourceTree = "<group>"; };
@@ -612,6 +615,7 @@
 		C44473C867EA22AD5CDA9820 /* Services */ = {
 			isa = PBXGroup;
 			children = (
+				B9B4A47A58A8E026792A7D32 /* BreakMusic.swift */,
 				0EC08D80DD8285CABA23E7B5 /* CalendarService.swift */,
 				B1C78135B3ECCF6686E7EC89 /* CloudKitTransport.swift */,
 				644382AD0480B715DD7B89A2 /* DayContextStore.swift */,
@@ -868,6 +872,7 @@
 				0EDD53322DA3A28D43C613A3 /* AppState.swift in Sources */,
 				3BDD8DE60175A86F3BB162B6 /* Autopilot.swift in Sources */,
 				3365F6263BE0BBA7F83D5015 /* AwayChoices.swift in Sources */,
+				8DB7F4EE61AA66785B30D116 /* BreakMusic.swift in Sources */,
 				C6BE02EA1060B7E5256BDF92 /* BreakOverlay.swift in Sources */,
 				F361147639679D8B17064F4F /* CadenceApp.swift in Sources */,
 				AEF31B9C1C9EE868D00EC3A3 /* CadenceDatePicker.swift in Sources */,
@@ -961,6 +966,7 @@
 				24B97CF5D8891CFD2A286642 /* AppState.swift in Sources */,
 				803E7FE5F702B58717DC6542 /* Autopilot.swift in Sources */,
 				BC054918AACB9A158E824732 /* AwayChoices.swift in Sources */,
+				3A4F6C3B26B9C54CEEFCC4C5 /* BreakMusic.swift in Sources */,
 				FEC4B01C05BBB738680F31D6 /* BreakOverlay.swift in Sources */,
 				5161BB1546CAA477C4F9FD1C /* CadenceApp.swift in Sources */,
 				D83945A34FD0F065D7256076 /* CadenceDatePicker.swift in Sources */,

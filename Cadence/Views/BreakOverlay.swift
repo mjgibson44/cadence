@@ -93,6 +93,9 @@ struct BreakOverlayView: View {
                     .font(.system(size: 20))
                     .foregroundStyle(Theme.textSecondary)
                 HStack(spacing: 12) {
+                    ChipButton(label: state.preferences.breakPlaysMusic ? "Music off" : "Music on") {
+                        state.toggleBreakMusic()
+                    }
                     if !state.breakOverlayHasDeferred {
                         ChipButton(label: "1 more minute") { state.deferBreakOverlay() }
                     }

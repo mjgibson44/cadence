@@ -270,6 +270,8 @@ final class AppState {
     // MARK: - Breaks state
     #if os(macOS)
     private let breakOverlay = BreakOverlay()
+    /// Music during a break; Settings reads it for the playlist picker.
+    let breakMusic = BreakMusic()
     #endif
     /// Hands went back to the keyboard during this break.
     private(set) var breakInterrupted = false
@@ -718,6 +720,7 @@ final class AppState {
         #endif
         breakInterrupted = false
         updateBreakOverlay()
+        updateBreakMusic()
         persistActiveSession()
         idleNudger.noteSessionActivity()
         isIdleNudgeVisible = false
@@ -1768,6 +1771,25 @@ final class AppState {
         #endif
     }
 
+    /// Music plays through a break that wants it, and stops when the break
+    /// does — whichever way it ends. Only music the break started is paused.
+    private func updateBreakMusic() {
+        #if os(macOS)
+        if isOnNothingBreak && preferences.breakPlaysMusic {
+            if !breakMusic.isPlayingForBreak { breakMusic.play(playlist: preferences.breakPlaylist) }
+        } else {
+            breakMusic.pauseIfStartedByBreak()
+        }
+        #endif
+    }
+
+    /// The Music button on the break overlay and the session bar: on or off
+    /// now, and for breaks after this one.
+    func toggleBreakMusic() {
+        preferences.breakPlaysMusic.toggle()
+        updateBreakMusic()
+    }
+
     /// "1 more minute": the overlay steps aside, once, then comes back.
     func deferBreakOverlay() {
         #if os(macOS)
@@ -2105,6 +2127,7 @@ final class AppState {
         websiteBlocker.deactivate()
         idleNudger.noteSessionActivity()
         updateBreakOverlay()
+        updateBreakMusic()
         refreshPlan()
     }
 

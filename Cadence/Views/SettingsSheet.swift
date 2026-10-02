@@ -48,6 +48,7 @@ struct SettingsContent: View {
     @State private var isAddingSite = false
     @State private var newBreakSiteText = ""
     @State private var weekReview: String?
+    @State private var musicPlaylists: [String] = []
     @State private var isWritingReview = false
     @State private var isAddingBreakSite = false
     @FocusState private var focusedHabitId: String?
@@ -623,6 +624,9 @@ struct SettingsContent: View {
                           isOn: Binding(get: { state.preferences.breakCoversScreen },
                                         set: { state.preferences.breakCoversScreen = $0 }))
             #endif
+            #if os(macOS)
+            breakMusicSettings
+            #endif
             SettingToggle(label: "Block these work sites during a break",
                           isOn: Binding(get: { state.preferences.breakBlocksWorkSites },
                                         set: { state.preferences.breakBlocksWorkSites = $0 }))
@@ -654,6 +658,47 @@ struct SettingsContent: View {
             }
         }
     }
+
+    #if os(macOS)
+    /// Music during a break: on or off, and which playlist — read from Music
+    /// when asked, so opening Settings doesn't raise the permission prompt.
+    @ViewBuilder
+    private var breakMusicSettings: some View {
+        SettingToggle(label: "Play music during a break",
+                      detail: "From the Music app, shuffled. Paused when the break ends; music you "
+                          + "were already playing is left alone.",
+                      isOn: Binding(get: { state.preferences.breakPlaysMusic },
+                                    set: { state.preferences.breakPlaysMusic = $0 }))
+        HStack(spacing: 10) {
+            Text("Playlist")
+                .font(.system(size: 18))
+                .foregroundStyle(state.preferences.breakPlaysMusic ? Theme.textPrimary : Theme.textTertiary)
+            Spacer(minLength: 8)
+            Menu {
+                Button("Whatever’s queued in Music") { state.preferences.breakPlaylist = "" }
+                if musicPlaylists.isEmpty {
+                    Button("Load playlists from Music") { musicPlaylists = state.breakMusic.playlists() }
+                } else {
+                    Divider()
+                    ForEach(musicPlaylists, id: \.self) { name in
+                        Button(name) { state.preferences.breakPlaylist = name }
+                    }
+                }
+            } label: {
+                MenuChipLabel(text: state.preferences.breakPlaylist.isEmpty
+                              ? "Whatever’s queued" : state.preferences.breakPlaylist)
+            }
+            .menuChipStyle()
+        }
+        .opacity(state.preferences.breakPlaysMusic ? 1 : 0.5)
+        if let problem = state.breakMusic.problem {
+            Text(problem)
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.statusWarn)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+    #endif
 
     private func commitNewBreakSite() {
         state.websiteBlocker.addBreakSite(newBreakSiteText)

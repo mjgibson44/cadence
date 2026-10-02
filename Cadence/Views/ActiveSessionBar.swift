@@ -378,6 +378,13 @@ func sessionClockText(state: AppState, session: Session) -> String {
 func sessionControlChips(state: AppState, config: SessionTypeConfig) -> some View {
     ChipButton(label: "-5m") { state.subtractFiveMinutes() }
     ChipButton(label: "+5m") { state.addFiveMinutes() }
+    #if os(macOS)
+    if state.isOnNothingBreak {
+        ChipButton(label: state.preferences.breakPlaysMusic ? "Music off" : "Music on") {
+            state.toggleBreakMusic()
+        }
+    }
+    #endif
     if config.sitStandEnabled, state.sitStandManager.isActive {
         ChipButton(label: state.sitStandManager.currentPhase.next == .stand ? "Stand up" : "Sit down") {
             state.acceptPostureSwitch()

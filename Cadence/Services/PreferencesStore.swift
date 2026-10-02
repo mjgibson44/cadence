@@ -35,6 +35,8 @@ final class PreferencesStore {
         static let autopilotLevel = Autopilot.Level.guide
         static let breakBlocksWorkSites = true
         static let breakCoversScreen = true
+        static let breakPlaysMusic = true
+        static let breakPlaylist = ""
         static let learnsFromDays = true
         static let writesMorningNote = true
     }
@@ -130,6 +132,15 @@ final class PreferencesStore {
     var breakCoversScreen: Bool {
         didSet { save() }
     }
+    /// During a Break, Music plays `breakPlaylist` (macOS) — the same switch
+    /// the overlay's and the bar's Music button flips.
+    var breakPlaysMusic: Bool {
+        didSet { save() }
+    }
+    /// Empty plays whatever's queued in Music.
+    var breakPlaylist: String {
+        didSet { save() }
+    }
 
     // MARK: - Learning
 
@@ -180,6 +191,8 @@ final class PreferencesStore {
         autopilotLevel = stored.autopilotLevel
         breakBlocksWorkSites = stored.breakBlocksWorkSites
         breakCoversScreen = stored.breakCoversScreen
+        breakPlaysMusic = stored.breakPlaysMusic
+        breakPlaylist = stored.breakPlaylist
         learnsFromDays = stored.learnsFromDays
         writesMorningNote = stored.writesMorningNote
         hasCompletedOnboarding = stored.hasCompletedOnboarding
@@ -203,6 +216,8 @@ final class PreferencesStore {
         autopilotLevel = fresh.autopilotLevel
         breakBlocksWorkSites = fresh.breakBlocksWorkSites
         breakCoversScreen = fresh.breakCoversScreen
+        breakPlaysMusic = fresh.breakPlaysMusic
+        breakPlaylist = fresh.breakPlaylist
         learnsFromDays = fresh.learnsFromDays
         writesMorningNote = fresh.writesMorningNote
         hasCompletedOnboarding = fresh.hasCompletedOnboarding
@@ -248,6 +263,8 @@ final class PreferencesStore {
         var autopilotLevel = Default.autopilotLevel
         var breakBlocksWorkSites = Default.breakBlocksWorkSites
         var breakCoversScreen = Default.breakCoversScreen
+        var breakPlaysMusic = Default.breakPlaysMusic
+        var breakPlaylist = Default.breakPlaylist
         var learnsFromDays = Default.learnsFromDays
         var writesMorningNote = Default.writesMorningNote
         var hasCompletedOnboarding = false
@@ -273,6 +290,8 @@ final class PreferencesStore {
             autopilotLevel = value(.autopilotLevel, Default.autopilotLevel)
             breakBlocksWorkSites = value(.breakBlocksWorkSites, Default.breakBlocksWorkSites)
             breakCoversScreen = value(.breakCoversScreen, Default.breakCoversScreen)
+            breakPlaysMusic = value(.breakPlaysMusic, Default.breakPlaysMusic)
+            breakPlaylist = value(.breakPlaylist, Default.breakPlaylist)
             learnsFromDays = value(.learnsFromDays, Default.learnsFromDays)
             writesMorningNote = value(.writesMorningNote, Default.writesMorningNote)
             hasCompletedOnboarding = value(.hasCompletedOnboarding, false)
@@ -297,6 +316,8 @@ final class PreferencesStore {
         stored.autopilotLevel = autopilotLevel
         stored.breakBlocksWorkSites = breakBlocksWorkSites
         stored.breakCoversScreen = breakCoversScreen
+        stored.breakPlaysMusic = breakPlaysMusic
+        stored.breakPlaylist = breakPlaylist
         stored.learnsFromDays = learnsFromDays
         stored.writesMorningNote = writesMorningNote
         stored.hasCompletedOnboarding = hasCompletedOnboarding
