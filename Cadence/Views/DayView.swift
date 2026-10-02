@@ -158,7 +158,8 @@ struct DayColumns: View {
             // Capped, then centred in whatever the timeline column left: the
             // rows keep their width on a wide window instead of stretching,
             // and the scroller still runs down the page's right edge.
-            let list = DayEntryList(state: state, day: day, dayKey: dayKey, stats: stats)
+            let list = DayEntryList(state: state, day: day, dayKey: dayKey, stats: stats,
+                                    planned: isToday ? (state.todayPlan?.blocks ?? []).filter { $0.end > now } : [])
                 .frame(maxWidth: DayLayout.maxListWidth, alignment: .leading)
                 .frame(maxWidth: .infinity)
             if scrolls {
@@ -302,10 +303,13 @@ struct DayEntryList: View {
     let day: Date
     let dayKey: String
     let stats: DailyStats?
+    /// Today's plan still to come, drawn at half strength among the day's
+    /// entries. Empty for any other day.
+    var planned: [PlannedBlock] = []
 
     var body: some View {
         let items = DaySummary.dayItems(entries: stats?.sessionLog ?? [],
-                                        wake: wakeDate, bed: bedDate)
+                                        wake: wakeDate, bed: bedDate, planned: planned)
         let habits = state.habitStore.enabledHabits
         VStack(alignment: .leading, spacing: 0) {
             if items.isEmpty {
@@ -318,6 +322,7 @@ struct DayEntryList: View {
                         switch item {
                         case .wakeup(let wake): wakeupRow(wake)
                         case .bedtime(let bed): bedtimeRow(bed)
+                        case .planned(let block): plannedRow(block)
                         case .entry(let entry): entryRow(entry)
                         }
                     }
@@ -403,6 +408,22 @@ struct DayEntryList: View {
                        name: kind.name, nameColor: kind.color,
                        details: notes.isEmpty ? [] : [notes])
             .opensEntry("Edit this entry") { state.editReflection(for: entry) }
+    }
+
+    /// A block still to come from today's plan, as the row it will be once
+    /// it's happened — the type's icon and colour, its times — at half
+    /// strength, so planned never reads as done.
+    private func plannedRow(_ block: PlannedBlock) -> some View {
+        let config = block.typeId.flatMap { state.sessionTypeStore.displayConfig(for: $0) }
+        let isAway = block.eventKind?.isAway ?? false
+        let color = config?.color ?? Theme.textSecondary
+        return listRow(icon: config?.icon ?? (isAway ? "mappin.and.ellipse" : "calendar"),
+                       iconColor: color,
+                       time: TimeFormatting.compactRange(from: block.start, to: block.end),
+                       name: isAway ? "\(block.title) · out" : block.title,
+                       nameColor: color)
+            .opacity(0.5)
+            .accessibilityLabel("Planned: \(block.title)")
     }
 
     /// The morning's wakeup, synthesized from the day's sleep entry, with what

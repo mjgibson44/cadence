@@ -27,12 +27,15 @@ enum DayListItem: Identifiable {
     case wakeup(Date)
     case bedtime(Date)
     case entry(SessionEntry)
+    /// Still to come today, from the plan — a placeholder, not a record.
+    case planned(PlannedBlock)
 
     var id: String {
         switch self {
         case .wakeup: "wakeup"
         case .bedtime: "bedtime"
         case .entry(let entry): entry.id.uuidString
+        case .planned(let block): "planned-\(block.id)"
         }
     }
 
@@ -41,6 +44,7 @@ enum DayListItem: Identifiable {
         case .wakeup(let date): date
         case .bedtime(let date): date
         case .entry(let entry): entry.startDate
+        case .planned(let block): block.start
         }
     }
 }
@@ -205,11 +209,18 @@ enum DaySummary {
     /// The day's list: every entry plus the night's two ends, in timestamp
     /// order — the wakeup at the top of the morning, the bedtime down where
     /// the evening closed.
-    static func dayItems(entries: [SessionEntry], wake: Date?, bed: Date? = nil) -> [DayListItem] {
+    static func dayItems(entries: [SessionEntry], wake: Date?, bed: Date? = nil,
+                         planned: [PlannedBlock] = []) -> [DayListItem] {
         var items: [DayListItem] = chronological(entries).map { .entry($0) }
         if let wake {
             let index = items.firstIndex { $0.sortDate > wake } ?? items.count
             items.insert(.wakeup(wake), at: index)
+        }
+        // The rest of today as planned, among what's already happened — so
+        // the list reads as the whole day, done and still to do.
+        for block in planned.sorted(by: { $0.start < $1.start }) {
+            let index = items.firstIndex { $0.sortDate > block.start } ?? items.count
+            items.insert(.planned(block), at: index)
         }
         if let bed {
             let index = items.firstIndex { $0.sortDate > bed } ?? items.count

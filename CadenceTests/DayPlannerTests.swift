@@ -244,3 +244,17 @@ extension DayPlannerTests {
         XCTAssertEqual(plan.blocks.first?.start, at(9, 50))
     }
 }
+
+extension DayPlannerTests {
+    /// The plan's blocks sit among the day's entries in time order.
+    func testPlannedBlocksSitAmongTheDaysEntries() {
+        let done = SessionEntry(id: UUID(), category: "focus", durationSeconds: 3000,
+                                startDate: at(8), endDate: at(8, 50))
+        let later = PlannedBlock(id: "focus-600", start: at(10), end: at(10, 50), typeId: "focus",
+                                 title: "Focus", source: .focus)
+        let sooner = PlannedBlock(id: "rest-590", start: at(9, 50), end: at(10), typeId: "break",
+                                  title: "Break", source: .rest)
+        let items = DaySummary.dayItems(entries: [done], wake: at(7), bed: nil, planned: [later, sooner])
+        XCTAssertEqual(items.map(\.id), ["wakeup", done.id.uuidString, "planned-rest-590", "planned-focus-600"])
+    }
+}
