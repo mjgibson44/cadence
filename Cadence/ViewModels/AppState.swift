@@ -340,12 +340,6 @@ final class AppState {
                                 statsStore: statsStore, sessionTypeStore: sessionTypeStore,
                                 dayContextStore: dayContextStore,
                                 dayTemplateStore: dayTemplateStore)
-        self.syncService.onRemoteLiveSession = { [weak self] session in
-            self?.adoptRemoteSession(session)
-        }
-        self.syncService.onRemotePosture = { [weak self] state in
-            self?.adoptRemotePosture(state)
-        }
         setupCallbacks()
         observeStoresForWidgets()
         // Anything ticked in a widget since this process last ran, before the
@@ -456,11 +450,11 @@ final class AppState {
     /// reboot: absolute start and target dates, so remaining time is recomputed
     /// rather than counted down from a stale number.
     private func persistActiveSession() {
-        // Every start, end, extend, switch and remote adoption comes through
-        // here, so this is the one place the widgets' copy of the running
-        // session has to be refreshed from.
+        // Every start, end, extend and switch comes through here, so this is
+        // the one place the widgets' copy of the running session has to be
+        // refreshed from. It stays on this device: each device runs its own
+        // session, and only what's logged syncs.
         defer { publishWidgetSnapshot() }
-        defer { syncService.pushLiveSession(activeSession) }
         guard let activeSession, let data = try? JSONEncoder().encode(activeSession) else {
             UserDefaults.standard.removeObject(forKey: Self.activeSessionKey)
             return
@@ -470,12 +464,11 @@ final class AppState {
 
     // MARK: - Posture persistence
 
-    /// Saves and publishes the sit/stand clock. Called on every change to it —
-    /// starting, switching, snoozing — but not on ticks, which invent nothing
-    /// the other devices can't derive from the anchor they already have.
+    /// Saves the sit/stand clock, so a relaunch resumes the phase rather than
+    /// restarting it. Called on every change to it — starting, switching,
+    /// snoozing — but not on ticks, which the anchor already accounts for.
     private func postureDidChange() {
         savePostureLocally()
-        syncService.pushPosture(sitStandManager.snapshot)
     }
 
     private func savePostureLocally() {
@@ -483,58 +476,11 @@ final class AppState {
         UserDefaults.standard.set(data, forKey: Self.postureKey)
     }
 
-    /// Takes the clock from another device. Saved locally too, so a relaunch
-    /// here starts from the adopted phase rather than the one we'd drifted to.
-    private func adoptRemotePosture(_ state: PostureState) {
-        sitStandManager.apply(state)
-        savePostureLocally()
-    }
-
     private func restorePosture() {
         guard let data = UserDefaults.standard.data(forKey: Self.postureKey),
               let state = try? JSONDecoder().decode(PostureState.self, from: data)
         else { return }
         sitStandManager.apply(state)
-    }
-
-    /// Applies a session change made on another device.
-    ///
-    /// Deliberately never records to the session log: the device that ended or
-    /// switched the session already logged it, and that log syncs by UUID. If
-    /// the adopting device logged it too, the same work would appear twice with
-    /// two different UUIDs and the merge couldn't tell they were duplicates.
-    private func adoptRemoteSession(_ session: Session?) {
-        guard session != activeSession else { return }
-
-        _ = sitStandManager.stop()
-        timerEngine.stop()
-        stopOvertime()
-
-        guard let session else {
-            // Ended elsewhere: clear silently.
-            activeSession = nil
-            UserDefaults.standard.removeObject(forKey: Self.activeSessionKey)
-            posturePrompt = nil
-            websiteBlocker.deactivate()
-            updateMenuBarTitle()
-            return
-        }
-
-        activeSession = session
-        meetingWarningFired = false
-        if let data = try? JSONEncoder().encode(session) {
-            UserDefaults.standard.set(data, forKey: Self.activeSessionKey)
-        }
-        if let config = sessionTypeStore.config(for: session.typeId), wantsSitStand(config) {
-            sitStandManager.start()
-        }
-        applyBlockerForSession(typeId: session.typeId)
-        if Date() < session.targetEndDate {
-            timerEngine.start(until: session.targetEndDate)
-        } else {
-            beginOvertime()
-        }
-        updateMenuBarTitle()
     }
 
     private func restoreActiveSession() {

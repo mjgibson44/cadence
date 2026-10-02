@@ -95,13 +95,17 @@ final class PilotTests: XCTestCase {
 
     private let activeSessionKey = "cadence.activeSession"
 
+    // The sit/stand clock saves itself as it changes; another test's clock
+    // left standing would otherwise be restored into this one's.
     override func setUp() {
         super.setUp()
         UserDefaults.standard.removeObject(forKey: activeSessionKey)
+        UserDefaults.standard.removeObject(forKey: AppState.postureKey)
     }
 
     override func tearDown() {
         UserDefaults.standard.removeObject(forKey: activeSessionKey)
+        UserDefaults.standard.removeObject(forKey: AppState.postureKey)
         super.tearDown()
     }
 

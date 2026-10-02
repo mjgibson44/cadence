@@ -228,9 +228,12 @@ final class SyncServiceTests: XCTestCase {
     }
 }
 
-/// Live active-session sync: the timer itself moving between devices.
+/// Each device runs its own session. Only what's logged — and habits, sleep,
+/// entries and the rest — crosses between them; the running timer and its
+/// sit/stand clock don't, since keeping two live timers agreeing proved more
+/// trouble than it was worth.
 @MainActor
-final class LiveSessionSyncTests: XCTestCase {
+final class SessionIndependenceTests: XCTestCase {
 
     private struct Device {
         let state: AppState
@@ -259,43 +262,7 @@ final class LiveSessionSyncTests: XCTestCase {
         super.tearDown()
     }
 
-    func testSessionStartedOnMacAppearsOnPhone() {
-        let macT = FakeTransport(), phoneT = FakeTransport()
-        let mac = Device(transport: macT), phone = Device(transport: phoneT)
-
-        mac.state.selectedTypeId = "focus"
-        mac.state.selectPreset(45)
-        mac.state.startSession()
-
-        phoneT.deliver(macT.storage)
-
-        XCTAssertNotNil(phone.state.activeSession)
-        XCTAssertEqual(phone.state.activeSession?.typeId, "focus")
-        // Absolute dates, so the phone computes the same remaining time.
-        XCTAssertEqual(phone.state.activeSession?.targetEndDate.timeIntervalSince1970 ?? 0,
-                       mac.state.activeSession?.targetEndDate.timeIntervalSince1970 ?? -1,
-                       accuracy: 0.5)
-    }
-
-    func testEndingOnPhoneClearsTheMac() {
-        let macT = FakeTransport(), phoneT = FakeTransport()
-        let mac = Device(transport: macT), phone = Device(transport: phoneT)
-
-        mac.state.selectedTypeId = "focus"
-        mac.state.selectPreset(45)
-        mac.state.startSession()
-        phoneT.deliver(macT.storage)
-        XCTAssertNotNil(phone.state.activeSession)
-
-        phone.state.endSession()
-        macT.deliver(phoneT.storage)
-
-        XCTAssertNil(mac.state.activeSession, "ending on one device must clear the other")
-    }
-
-    /// The duplicate-logging trap: only the device that ends a session records
-    /// it. The adopter must clear silently.
-    func testAdoptingAnEndDoesNotDoubleLogTheSession() {
+    func testASessionStartedOnOneDeviceStaysOnIt() {
         let macT = FakeTransport(), phoneT = FakeTransport()
         let mac = Device(transport: macT), phone = Device(transport: phoneT)
 
@@ -304,135 +271,42 @@ final class LiveSessionSyncTests: XCTestCase {
         mac.state.startSession()
         phoneT.deliver(macT.storage)
 
-        phone.state.endSession()           // phone logs it (too short to record here)
-        macT.deliver(phoneT.storage)       // mac must NOT log its own copy
-
-        let macLogged = mac.state.statsStore.today.sessionLog.count
-        XCTAssertEqual(macLogged, 0, "the adopting device must not create its own log entry")
+        XCTAssertNotNil(mac.state.activeSession)
+        XCTAssertNil(phone.state.activeSession)
+        XCTAssertNil(macT.storage["cadence.sync.liveSession"])
+        XCTAssertNil(macT.storage["cadence.sync.posture"])
     }
 
-    func testExtendingOnOneDeviceMovesTheOthersEndTime() {
+    /// What a session leaves behind still travels: the log entry.
+    func testAFinishedSessionStillReachesTheOtherDevice() {
         let macT = FakeTransport(), phoneT = FakeTransport()
         let mac = Device(transport: macT), phone = Device(transport: phoneT)
 
         mac.state.selectedTypeId = "focus"
         mac.state.selectPreset(45)
-        mac.state.startSession()
-        phoneT.deliver(macT.storage)
-        let before = phone.state.activeSession!.targetEndDate
-
-        mac.state.addFiveMinutes()
-        phoneT.deliver(macT.storage)
-
-        let after = phone.state.activeSession!.targetEndDate
-        XCTAssertEqual(after.timeIntervalSince(before), 300, accuracy: 1)
-    }
-
-    func testStaleRemoteRecordDoesNotOverrideNewerLocalChange() {
-        let transport = FakeTransport()
-        let device = Device(transport: transport)
-
-        device.state.selectedTypeId = "focus"
-        device.state.selectPreset(45)
-        device.state.startSession()
-        let stale = transport.storage          // snapshot of the original push
-
-        device.state.addFiveMinutes()          // newer local change
-        let extended = device.state.activeSession!.targetEndDate
-
-        transport.deliver(stale)               // stale echo arrives late
-
-        XCTAssertEqual(device.state.activeSession?.targetEndDate.timeIntervalSince1970 ?? 0,
-                       extended.timeIntervalSince1970, accuracy: 0.5,
-                       "a stale record must not roll back a newer local edit")
-    }
-
-    /// The reported bug: the two devices showed different times until stand.
-    /// The phone must adopt the Mac's anchor, not start its own phase.
-    func testPostureClockIsSharedNotRestarted() {
-        let macT = FakeTransport(), phoneT = FakeTransport()
-        let mac = Device(transport: macT), phone = Device(transport: phoneT)
-
-        mac.state.selectedTypeId = "focus"
-        mac.state.selectPreset(45)
-        mac.state.startSession()
-        phoneT.deliver(macT.storage)
-
-        XCTAssertTrue(phone.state.sitStandManager.isActive)
-        XCTAssertEqual(phone.state.sitStandManager.snapshot.anchor?.timeIntervalSince1970 ?? 0,
-                       mac.state.sitStandManager.snapshot.anchor?.timeIntervalSince1970 ?? -1,
-                       accuracy: 0.5, "both devices must count from the same instant")
-        XCTAssertEqual(phone.state.sitStandManager.phaseRemaining,
-                       mac.state.sitStandManager.phaseRemaining, accuracy: 1)
-    }
-
-    /// Joining a session that has been running for a while: the phone shows the
-    /// time that's actually left, not a fresh 50 minutes.
-    func testPhoneJoiningMidPhaseShowsTheRealRemainingTime() {
-        let macT = FakeTransport(), phoneT = FakeTransport()
-        let mac = Device(transport: macT), phone = Device(transport: phoneT)
-
-        mac.state.selectedTypeId = "focus"
-        mac.state.selectPreset(45)
-        mac.state.startSession()
-        phoneT.deliver(macT.storage)
-
-        // Wind the Mac's clock back 30 minutes and re-publish.
-        var aged = mac.state.sitStandManager.snapshot
-        aged.anchor = Date().addingTimeInterval(-30 * 60)
-        mac.sync.pushPosture(aged)
-        phoneT.deliver(macT.storage)
-
-        XCTAssertEqual(phone.state.sitStandManager.phaseRemaining, 20 * 60, accuracy: 2)
-    }
-
-    func testSwitchingPostureOnMacSwitchesThePhone() {
-        let macT = FakeTransport(), phoneT = FakeTransport()
-        let mac = Device(transport: macT), phone = Device(transport: phoneT)
-
-        mac.state.selectedTypeId = "focus"
-        mac.state.selectPreset(45)
-        mac.state.startSession()
-        phoneT.deliver(macT.storage)
-
-        mac.state.acceptPostureSwitch()
-        phoneT.deliver(macT.storage)
-
-        XCTAssertEqual(phone.state.sitStandManager.currentPhase, .stand)
-        XCTAssertEqual(phone.state.sitStandManager.phaseRemaining,
-                       Constants.SitStand.standDuration, accuracy: 2)
-    }
-
-    func testSnoozingOnMacSnoozesThePhone() {
-        let macT = FakeTransport(), phoneT = FakeTransport()
-        let mac = Device(transport: macT), phone = Device(transport: phoneT)
-
-        mac.state.selectedTypeId = "focus"
-        mac.state.selectPreset(45)
-        mac.state.startSession()
-        phoneT.deliver(macT.storage)
-
-        mac.state.dismissPosturePrompt()
-        phoneT.deliver(macT.storage)
-
-        XCTAssertEqual(phone.state.sitStandManager.phaseRemaining, 10 * 60, accuracy: 2,
-                       "a snooze on one device must not leave the other still counting down")
-    }
-
-    func testEndingASessionStopsThePhonesClockToo() {
-        let macT = FakeTransport(), phoneT = FakeTransport()
-        let mac = Device(transport: macT), phone = Device(transport: phoneT)
-
-        mac.state.selectedTypeId = "focus"
-        mac.state.selectPreset(45)
-        mac.state.startSession()
-        phoneT.deliver(macT.storage)
-
+        mac.state.startSession(startingAt: Date().addingTimeInterval(-20 * 60))
         mac.state.endSession()
         phoneT.deliver(macT.storage)
 
-        XCTAssertFalse(phone.state.sitStandManager.isActive)
-        XCTAssertNil(phone.state.sitStandManager.snapshot.anchor)
+        XCTAssertTrue(phone.state.statsStore.today.sessionLog.contains { $0.category == "focus" })
+        XCTAssertNil(phone.state.activeSession)
+    }
+
+    /// An older build still writing a live session doesn't put one on this
+    /// device.
+    func testAnOlderBuildsLiveSessionIsIgnored() throws {
+        let transport = FakeTransport()
+        let device = Device(transport: transport)
+        let session = Session(typeId: "focus", mode: .focus, durationSeconds: 45 * 60)
+        transport.deliver(["cadence.sync.liveSession": try JSONEncoder().encode(Mergeable(session))])
+        XCTAssertNil(device.state.activeSession)
+    }
+
+    func testTheRunningSessionIsNotATrackedKey() {
+        let transport = FakeTransport()
+        _ = Device(transport: transport)
+        XCTAssertFalse(transport.trackedKeys.contains("cadence.sync.liveSession"))
+        XCTAssertFalse(transport.trackedKeys.contains("cadence.sync.posture"))
     }
 
     /// iOS suspends the app far more readily than macOS does, so the relaunch
@@ -455,30 +329,6 @@ final class LiveSessionSyncTests: XCTestCase {
         XCTAssertTrue(device.state.sitStandManager.isActive)
         XCTAssertEqual(device.state.sitStandManager.phaseRemaining, 20 * 60, accuracy: 2,
                        "relaunching must resume the phase, not restart it")
-    }
-
-    func testPostureIsOneOfTheTrackedKeys() {
-        let transport = FakeTransport()
-        _ = Device(transport: transport)
-        XCTAssertTrue(transport.trackedKeys.contains(SyncService.Key.posture),
-                      "CloudKit fetches by record id, so an untracked key never arrives")
-    }
-
-    func testSwitchingTypeOnOneDevicePropagates() {
-        let macT = FakeTransport(), phoneT = FakeTransport()
-        let mac = Device(transport: macT), phone = Device(transport: phoneT)
-
-        mac.state.selectedTypeId = "focus"
-        mac.state.selectPreset(45)
-        mac.state.startSession()
-        phoneT.deliver(macT.storage)
-
-        mac.state.selectedTypeId = "break"
-        mac.state.selectPreset(15)
-        mac.state.startSession()               // switch
-        phoneT.deliver(macT.storage)
-
-        XCTAssertEqual(phone.state.activeSession?.typeId, "break")
     }
 }
 

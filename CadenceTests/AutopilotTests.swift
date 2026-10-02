@@ -57,6 +57,7 @@ final class AutopilotTests: XCTestCase {
 
     private func makeState(level: Autopilot.Level = .guide) -> AppState {
         UserDefaults.standard.removeObject(forKey: "cadence.activeSession")
+        UserDefaults.standard.removeObject(forKey: AppState.postureKey)
         let preferences = PreferencesStore(persisted: false)
         preferences.hasCompletedOnboarding = true
         preferences.workdayWeekdaysOnly = false

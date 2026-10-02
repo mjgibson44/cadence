@@ -1,5 +1,13 @@
 # iOS + Mac sync — activation and remaining work
 
+> **2026-10-02: the running session no longer syncs.** Each device runs its
+> own session and sit/stand clock; the `liveSession` and `posture` keys are
+> gone from what's tracked, and anything an older build still writes there is
+> ignored. Keeping two live timers agreeing proved unreliable in use (the phone
+> showing Focus while the Mac ran Eat), and wasn't worth much. Everything a
+> session leaves behind — the log entry, its write-up — still syncs, as do
+> habits, sleep, session types, day records and the ideal day.
+
 Notes on cross-device Cadence: how sync works, the traps in it, and what's
 left. Sync is **live** as of 2026-08-24.
 
