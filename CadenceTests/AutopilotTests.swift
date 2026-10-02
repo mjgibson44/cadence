@@ -295,3 +295,21 @@ extension AutopilotTests {
         XCTAssertEqual(PreferencesStore.Default.autopilotLevel, .guide)
     }
 }
+
+extension AutopilotTests {
+    /// Time away can be filed as any type, not only the likely ones.
+    func testTimeAwayCanBeAnyType() throws {
+        let state = makeState(level: .suggest)
+        let now = Date()
+        state.pilotTick(now: now, secondsSinceInput: 11 * 60)
+        state.pilotTick(now: now.addingTimeInterval(30 * 60), secondsSinceInput: 2)
+        let away = try XCTUnwrap(state.awayReturn)
+        let others = state.awayOtherTypes(away).map(\.id)
+        XCTAssertTrue(others.contains("media"))
+        XCTAssertTrue(Set(others).isDisjoint(with: away.typeIds))
+        XCTAssertEqual(Set(others + away.typeIds), Set(state.sessionTypeStore.orderedTypes.map(\.id)))
+
+        state.answerAway(typeId: "media")
+        XCTAssertTrue(state.statsStore.today.sessionLog.contains { $0.category == "media" })
+    }
+}

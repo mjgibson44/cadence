@@ -112,12 +112,7 @@ struct PromptPanelView: View {
             layout(typeId: nil, icon: "figure.walk",
                    title: "Away \(TimeFormatting.compactRange(from: away.from, to: away.to))",
                    detail: "Was that…") {
-                ForEach(away.typeIds, id: \.self) { typeId in
-                    if let config = state.sessionTypeStore.config(for: typeId) {
-                        ChipButton(label: config.name) { state.answerAway(typeId: typeId) }
-                    }
-                }
-                ChipButton(label: "Neither") { state.answerAway(typeId: nil) }
+                AwayChoices(state: state, away: away)
             }
         case .posture(let phase):
             layout(typeId: nil, icon: phase.icon,

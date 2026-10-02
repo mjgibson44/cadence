@@ -1836,6 +1836,11 @@ final class AppState {
         return ids.filter { seen.insert($0).inserted && sessionTypeStore.config(for: $0) != nil }
     }
 
+    /// Every other type, for when it was none of the likely ones.
+    func awayOtherTypes(_ away: AwaySpan) -> [SessionTypeConfig] {
+        sessionTypeStore.orderedTypes.filter { !away.typeIds.contains($0.id) }
+    }
+
     /// Files the time away as a session of the chosen type, or as nothing.
     func answerAway(typeId: String?) {
         guard let away = awayReturn else { return }
