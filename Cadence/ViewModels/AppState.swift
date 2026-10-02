@@ -1,22 +1,22 @@
 import SwiftUI
 
 /// The top-level views: the day being lived, then the same days summed over
-/// the last ten, the last thirty, and everything on record. The summaries are
+/// the last fourteen, the last thirty, and everything on record. The summaries are
 /// rolling windows ending today rather than calendar weeks and months — which
 /// is why only the Day page has a date bar to step through. The habit grid is
 /// still here but no longer offered a tab.
 enum AppMode: String, CaseIterable, Identifiable {
-    case day, tenDay, thirtyDay, allTime, habit
+    case day, fourteenDay, thirtyDay, allTime, habit
 
     /// The modes the header offers, in order.
-    static let tabs: [AppMode] = [.day, .tenDay, .thirtyDay, .allTime]
+    static let tabs: [AppMode] = [.day, .fourteenDay, .thirtyDay, .allTime]
 
     var id: String { rawValue }
 
     var label: String {
         switch self {
         case .day: "Day"
-        case .tenDay: "10d"
+        case .fourteenDay: "14d"
         case .thirtyDay: "30d"
         case .allTime: "All"
         case .habit: "Habit"

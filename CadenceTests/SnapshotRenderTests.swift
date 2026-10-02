@@ -300,7 +300,7 @@ final class SnapshotRenderTests: XCTestCase {
         render(RootView(state: state), name: "1g-day-phone",
                canvas: CGSize(width: 393, height: 852))
 
-        state.mode = .tenDay
+        state.mode = .fourteenDay
         render(RootView(state: state), name: "2-ten-day")
         render(RootView(state: state), name: "2a-ten-day-phone",
                canvas: CGSize(width: 393, height: 852))
@@ -361,20 +361,20 @@ final class SnapshotRenderTests: XCTestCase {
                name: "1j-day-columns-past", canvas: CGSize(width: 700, height: 900))
 
         // The 10d card: ten day rows, habit cells, the session table.
-        let tenDay = TrailingRows.row(days: 10)
+        let fourteenDay = TrailingRows.row(days: 14)
         let statsByDay = state.statsByDay
         // Tall canvases: a stacked (single-column) card is much taller than a
         // paired one, and a canvas it overflows compresses the text rather
         // than spilling — the titles render a size small.
-        render(PeriodCard(state: state, kind: .tenDay, period: tenDay, statsByDay: statsByDay,
+        render(PeriodCard(state: state, kind: .fourteenDay, period: fourteenDay, statsByDay: statsByDay,
                           pageWidth: size.width),
-               name: "2d-ten-day-card", canvas: CGSize(width: 480, height: 1100))
-        render(PeriodCard(state: state, kind: .tenDay, period: tenDay, statsByDay: statsByDay,
+               name: "2d-fourteen-day-card", canvas: CGSize(width: 480, height: 1100))
+        render(PeriodCard(state: state, kind: .fourteenDay, period: fourteenDay, statsByDay: statsByDay,
                           pageWidth: 393),
-               name: "2e-ten-day-card-phone", canvas: CGSize(width: 393, height: 1100))
-        render(PeriodCard(state: state, kind: .tenDay, period: tenDay, statsByDay: statsByDay,
+               name: "2e-fourteen-day-card-phone", canvas: CGSize(width: 393, height: 1100))
+        render(PeriodCard(state: state, kind: .fourteenDay, period: fourteenDay, statsByDay: statsByDay,
                           pageWidth: 1000),
-               name: "2f-ten-day-card-wide", canvas: CGSize(width: 1000, height: 800))
+               name: "2f-fourteen-day-card-wide", canvas: CGSize(width: 1000, height: 800))
 
         // The 30d card: the same again over thirty days — the cells close up,
         // and the day rows break into weeks.

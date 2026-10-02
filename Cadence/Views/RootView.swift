@@ -13,7 +13,7 @@ struct RootView: View {
             Group {
                 switch state.mode {
                 case .day: DayView(state: state)
-                case .tenDay: SummaryView(state: state, kind: .tenDay, trailingDays: 10)
+                case .fourteenDay: SummaryView(state: state, kind: .fourteenDay, trailingDays: 14)
                 case .thirtyDay: SummaryView(state: state, kind: .thirtyDay, trailingDays: 30)
                 case .allTime: SummaryView(state: state, kind: .allTime, trailingDays: nil)
                 case .habit: HabitView(state: state)
