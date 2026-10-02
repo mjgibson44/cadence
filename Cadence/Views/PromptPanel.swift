@@ -90,6 +90,12 @@ struct PromptPanelView: View {
         .padding(16)
         .frame(width: PromptPanel.width, alignment: .leading)
         .background(Theme.surface)
+        // Anywhere but a button opens Cadence, where the same prompt sits in
+        // the bar with the day around it. The panel steps aside as the app
+        // comes to the front.
+        .contentShape(Rectangle())
+        .onTapGesture { state.bringWindowToFront?() }
+        .help("Open Cadence")
         .overlay(RoundedRectangle(cornerRadius: Theme.radius).stroke(Theme.divider, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
         .preferredColorScheme(.dark)

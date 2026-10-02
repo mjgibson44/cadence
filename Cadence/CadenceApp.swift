@@ -28,14 +28,7 @@ struct CadenceApp: App {
         Window("Cadence", id: "main") {
             RootView(state: appState)
                 .preferredColorScheme(.dark)
-                .onAppear {
-                    appState.bringWindowToFront = {
-                        for window in NSApp.windows where window.title == "Cadence" {
-                            window.makeKeyAndOrderFront(nil)
-                        }
-                        NSApp.activate(ignoringOtherApps: true)
-                    }
-                }
+                .modifier(WindowOpener(state: appState))
         }
         .windowStyle(.titleBar)
         .defaultSize(width: Constants.UI.defaultWindowWidth, height: Constants.UI.defaultWindowHeight)
@@ -72,3 +65,27 @@ struct CadenceApp: App {
 
     #endif
 }
+
+#if os(macOS)
+/// Gives the app state a way to put the main window in front — reopening it
+/// if it's been closed, which bringing forward alone can't do: a closed
+/// window is gone, not hidden. The prompt panel and the menu bar both use it.
+private struct WindowOpener: ViewModifier {
+    let state: AppState
+    @Environment(\.openWindow) private var openWindow
+
+    func body(content: Content) -> some View {
+        content.onAppear {
+            state.bringWindowToFront = { [openWindow] in
+                let windows = NSApp.windows.filter { $0.title == "Cadence" }
+                if windows.isEmpty {
+                    openWindow(id: "main")
+                } else {
+                    windows.forEach { $0.makeKeyAndOrderFront(nil) }
+                }
+                NSApp.activate(ignoringOtherApps: true)
+            }
+        }
+    }
+}
+#endif
