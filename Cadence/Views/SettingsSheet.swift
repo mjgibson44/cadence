@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 /// selection, and the way back to the first-run flow.
 /// Settings in four groups, so no one page has to hold all of it.
 enum SettingsTab: String, CaseIterable, Identifiable {
-    case day, sessions, focus, general
+    case day, sessions, habits, focus, general
 
     var id: String { rawValue }
 
@@ -15,6 +15,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         switch self {
         case .day: "Day"
         case .sessions: "Sessions"
+        case .habits: "Habits"
         case .focus: "Focus & breaks"
         case .general: "General"
         }
@@ -155,12 +156,15 @@ struct SettingsContent: View {
             switch tab {
             case .day: daySections
             case .sessions: sessionSections
+            case .habits: habitsSection
             case .focus: focusSections
             case .general: generalSections
             case nil:
                 daySections
                 sectionDivider
                 sessionSections
+                sectionDivider
+                habitsSection
                 sectionDivider
                 focusSections
                 sectionDivider
@@ -212,11 +216,9 @@ struct SettingsContent: View {
         weekSection
     }
 
-    /// What a session can be, and the habits beside them.
+    /// What a session can be, and how it runs.
     @ViewBuilder private var sessionSections: some View {
         sessionTypesSection
-        sectionDivider
-        habitsSection
         sectionDivider
         postureSection
         sectionDivider
