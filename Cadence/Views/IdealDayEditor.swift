@@ -60,7 +60,7 @@ struct IdealDayEditor: View {
 
             Text("Focus fills everything else, in blocks the length set under Recommendations "
                  + "with a break between each, and the plan works around your calendar.")
-                .font(.system(size: 14))
+                .font(SettingsFont.detail)
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -115,7 +115,7 @@ struct IdealDayEditor: View {
                         .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
                         .accessibilityLabel("Describe your \(dayType.label.lowercased())")
                     Text("Like: “I start at 8, work out around 11, lunch after, and wrap up by 4:30.”")
-                        .font(.system(size: 14))
+                        .font(SettingsFont.detail)
                         .foregroundStyle(Theme.textTertiary)
                     HStack(spacing: 8) {
                         ChipButton(label: isReading ? "Reading…" : "Fill in", prominent: true) { fill() }
@@ -131,7 +131,7 @@ struct IdealDayEditor: View {
                 if let lastFill {
                     Text("Filled in from your description."
                          + (lastFill.unused.isEmpty ? "" : " Couldn’t use: " + lastFill.unused.joined(separator: "; ") + "."))
-                        .font(.system(size: 14))
+                        .font(SettingsFont.detail)
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     ChipButton(label: "Undo") {
@@ -141,7 +141,7 @@ struct IdealDayEditor: View {
                 }
                 if let readError {
                     Text(readError)
-                        .font(.system(size: 14))
+                        .font(SettingsFont.detail)
                         .foregroundStyle(Theme.statusWarn)
                 }
             }
@@ -260,7 +260,7 @@ struct IdealDayEditor: View {
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.accent)
                 Text(text)
-                    .font(.system(size: 14))
+                    .font(SettingsFont.detail)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -299,7 +299,7 @@ struct IdealDayEditor: View {
                     set: { var edited = anchor; edited.name = $0; update(edited) }
                 ))
                 .textFieldStyle(.plain)
-                .font(.system(size: 18))
+                .font(SettingsFont.label)
                 .foregroundStyle(Theme.textPrimary)
                 Spacer(minLength: 8)
                 IconButton(symbol: "xmark", size: 14, box: 24) { remove(anchor) }

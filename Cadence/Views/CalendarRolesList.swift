@@ -23,12 +23,12 @@ struct CalendarRolesList: View {
                 .frame(width: 10, height: 10)
             VStack(alignment: .leading, spacing: 3) {
                 Text(calendar.title)
-                    .font(.system(size: 18))
+                    .font(SettingsFont.label)
                     .foregroundStyle(Theme.textPrimary)
                 // Two accounts often both have a calendar called "Calendar".
                 if let account = calendar.source?.title, !account.isEmpty {
                     Text(account)
-                        .font(.system(size: 14))
+                        .font(SettingsFont.detail)
                         .foregroundStyle(Theme.textSecondary)
                 }
             }

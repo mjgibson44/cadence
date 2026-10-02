@@ -42,7 +42,7 @@ struct SettingsSheet: View {
                 // Cancels the hover box's slack so the X stays on the gutter.
                 .padding(.trailing, -5)
             }
-            .padding(.horizontal, 24)
+            .settingsColumn()
             .padding(.top, 20)
             .padding(.bottom, 12)
 
@@ -52,14 +52,15 @@ struct SettingsSheet: View {
                 tabRow
                 ScrollView(.horizontal, showsIndicators: false) { tabRow }
             }
+            .settingsColumn()
             .padding(.bottom, 12)
 
             Rectangle().fill(Theme.divider).frame(height: 1)
 
+            // Unpadded, so the rules between sections run the full width of
+            // the page; each section keeps to the measure itself.
             ScrollView {
                 SettingsContent(state: state, tab: tab)
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 20)
             }
             // A new tab opens at its top, not wherever the last one was left.
             .id(tab)
@@ -75,7 +76,9 @@ struct SettingsSheet: View {
                 }
             }
         }
-        .padding(.horizontal, 24 - SettingsTabButton.horizontalPadding)
+        // Pulled back out by the chip's own padding, so the first tab's text
+        // sits on the gutter the title and the sections keep.
+        .padding(.horizontal, -SettingsTabButton.horizontalPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -156,7 +159,7 @@ struct SettingsContent: View {
             switch tab {
             case .day: daySections
             case .sessions: sessionSections
-            case .habits: habitsSection
+            case .habits: habitsSection.settingsSection()
             case .focus: focusSections
             case .general: generalSections
             case nil:
@@ -164,7 +167,7 @@ struct SettingsContent: View {
                 sectionDivider
                 sessionSections
                 sectionDivider
-                habitsSection
+                habitsSection.settingsSection()
                 sectionDivider
                 focusSections
                 sectionDivider
@@ -207,52 +210,54 @@ struct SettingsContent: View {
     /// How the day goes: its shape, how much runs itself, the calendar it's
     /// planned around, and how the week went.
     @ViewBuilder private var daySections: some View {
-        idealDaySection
+        idealDaySection.settingsSection()
         sectionDivider
-        autopilotSection
+        autopilotSection.settingsSection()
         sectionDivider
-        calendarSection
+        calendarSection.settingsSection()
         sectionDivider
-        weekSection
+        weekSection.settingsSection()
     }
 
     /// What a session can be, and how it runs.
     @ViewBuilder private var sessionSections: some View {
-        sessionTypesSection
+        sessionTypesSection.settingsSection()
         sectionDivider
-        postureSection
+        postureSection.settingsSection()
         sectionDivider
-        recommendationsSection
+        recommendationsSection.settingsSection()
     }
 
     /// Keeping work work and breaks breaks.
     @ViewBuilder private var focusSections: some View {
         #if os(macOS)
-        remindersSection
+        remindersSection.settingsSection()
         sectionDivider
         #endif
-        websitesSection
+        websitesSection.settingsSection()
         sectionDivider
-        breaksSection
+        breaksSection.settingsSection()
     }
 
     @ViewBuilder private var generalSections: some View {
-        syncSection
+        syncSection.settingsSection()
         sectionDivider
-        resetSection
+        resetSection.settingsSection()
     }
 
+    /// Edge to edge: the sections keep to the measure, the rules between
+    /// them don't.
     private var sectionDivider: some View {
         Rectangle()
             .fill(Theme.divider)
             .frame(height: 1)
-            .padding(.vertical, 28)
+            .frame(maxWidth: .infinity)
     }
 
     private func sectionHeader(_ title: String, buttonLabel: String, action: @escaping () -> Void) -> some View {
         HStack {
             Text(title)
-                .font(.system(size: 18, weight: .bold))
+                .font(SettingsFont.sectionTitle)
                 .foregroundStyle(Theme.textPrimary)
                 .scalableTitle()
             Spacer(minLength: 8)
@@ -285,7 +290,7 @@ struct SettingsContent: View {
             ), range: PreferencesStore.Limits.phaseMinutes)
 
             Text(postureRatioSummary)
-                .font(.system(size: 14))
+                .font(SettingsFont.detail)
                 .foregroundStyle(Theme.textSecondary)
         }
     }
@@ -403,14 +408,14 @@ struct SettingsContent: View {
     private var resetSection: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Reset")
-                .font(.system(size: 18, weight: .bold))
+                .font(SettingsFont.sectionTitle)
                 .foregroundStyle(Theme.textPrimary)
                 .scalableTitle()
                 .padding(.bottom, 16)
 
             HStack {
                 Text("Run the setup walkthrough again")
-                    .font(.system(size: 18))
+                    .font(SettingsFont.label)
                     .foregroundStyle(Theme.textPrimary)
                 Spacer(minLength: 8)
                 ChipButton(label: "Set Up…") {
@@ -424,7 +429,7 @@ struct SettingsContent: View {
 
             HStack {
                 Text("Erase all sessions, habits and sleep")
-                    .font(.system(size: 18))
+                    .font(SettingsFont.label)
                     .foregroundStyle(Theme.textPrimary)
                 Spacer(minLength: 8)
                 ChipButton(label: "Reset…") { isConfirmingReset = true }
@@ -451,34 +456,34 @@ struct SettingsContent: View {
     private var syncSection: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Sync")
-                .font(.system(size: 18, weight: .bold))
+                .font(SettingsFont.sectionTitle)
                 .foregroundStyle(Theme.textPrimary)
                 .scalableTitle()
                 .padding(.bottom, 16)
 
             HStack {
                 Text(state.syncService.backendName)
-                    .font(.system(size: 18))
+                    .font(SettingsFont.label)
                     .foregroundStyle(Theme.textPrimary)
                 Spacer(minLength: 8)
                 Text(syncStatus)
-                    .font(.system(size: 15))
+                    .font(SettingsFont.body)
                     .foregroundStyle(Theme.textSecondary)
                     .scalableTitle()
             }
             if let status = state.syncService.lastStatus {
                 Text(status)
-                    .font(.system(size: 14))
+                    .font(SettingsFont.detail)
                     .foregroundStyle(Theme.textSecondary)
             }
             if let error = state.syncService.lastError {
                 Text(error)
-                    .font(.system(size: 14))
+                    .font(SettingsFont.detail)
                     .foregroundStyle(Theme.typeRed)
             }
             if state.syncService.isNearCapacity {
                 Text("Synced history is approaching iCloud's size limit.")
-                    .font(.system(size: 14))
+                    .font(SettingsFont.detail)
                     .foregroundStyle(Theme.typeRed)
             }
         }
@@ -525,7 +530,7 @@ struct SettingsContent: View {
                 }
             ))
             .textFieldStyle(.plain)
-            .font(.system(size: 18))
+            .font(SettingsFont.label)
             .foregroundStyle(Theme.textPrimary)
             .focused($focusedHabitId, equals: habit.id)
             .onSubmit { submitHabit(habit) }
@@ -576,14 +581,14 @@ struct SettingsContent: View {
 
             Text("Summary asks how the session went when it ends. Turning it off "
                  + "only stops the prompt — you can still write one up from the day's list.")
-                .font(.system(size: 14))
+                .font(SettingsFont.detail)
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, 2)
 
             HStack {
                 Text("Type")
-                    .font(.system(size: 15))
+                    .font(SettingsFont.body)
                     .foregroundStyle(Theme.textSecondary)
                 Spacer()
                 columnHeader("Sit/Stand")
@@ -603,7 +608,7 @@ struct SettingsContent: View {
     /// would push the table's rows out of line with them.
     private func columnHeader(_ title: String) -> some View {
         Text(title)
-            .font(.system(size: 15))
+            .font(SettingsFont.body)
             .foregroundStyle(Theme.textSecondary)
             .scalableTitle(minScale: 0.7)
             .frame(width: toggleColumnWidth)
@@ -626,7 +631,7 @@ struct SettingsContent: View {
                 }
             ))
             .textFieldStyle(.plain)
-            .font(.system(size: 18))
+            .font(SettingsFont.label)
             .foregroundStyle(Theme.textPrimary)
             Spacer()
             CheckBox(isOn: Binding(
@@ -670,7 +675,7 @@ struct SettingsContent: View {
                 HStack {
                     TextField("example.com", text: $newSiteText)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 18))
+                        .font(SettingsFont.label)
                         .foregroundStyle(Theme.textPrimary)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
@@ -684,7 +689,7 @@ struct SettingsContent: View {
             ForEach(state.websiteBlocker.blockedSites, id: \.self) { site in
                 HStack {
                     Text(site)
-                        .font(.system(size: 18))
+                        .font(SettingsFont.label)
                         .foregroundStyle(Theme.textPrimary)
                     Spacer()
                     CheckBox(isOn: Binding(
@@ -706,7 +711,7 @@ struct SettingsContent: View {
             }
             Text("A Break is a few minutes of doing nothing — the plan puts one after every "
                  + "focus block. These keep it that way.")
-                .font(.system(size: 15))
+                .font(SettingsFont.body)
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             #if os(macOS)
@@ -726,7 +731,7 @@ struct SettingsContent: View {
                 HStack {
                     TextField("example.com", text: $newBreakSiteText)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 18))
+                        .font(SettingsFont.label)
                         .foregroundStyle(Theme.textPrimary)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
@@ -740,7 +745,7 @@ struct SettingsContent: View {
             ForEach(state.websiteBlocker.breakSites, id: \.self) { site in
                 HStack {
                     Text(site)
-                        .font(.system(size: 18))
+                        .font(SettingsFont.label)
                         .foregroundStyle(state.preferences.breakBlocksWorkSites
                                          ? Theme.textPrimary : Theme.textTertiary)
                     Spacer()
@@ -762,7 +767,7 @@ struct SettingsContent: View {
                                     set: { state.preferences.breakPlaysMusic = $0 }))
         HStack(spacing: 10) {
             Text("Playlist")
-                .font(.system(size: 18))
+                .font(SettingsFont.label)
                 .foregroundStyle(state.preferences.breakPlaysMusic ? Theme.textPrimary : Theme.textTertiary)
             Spacer(minLength: 8)
             Menu {
@@ -799,7 +804,7 @@ struct SettingsContent: View {
         }
         if let problem = state.breakMusic.problem {
             Text(problem)
-                .font(.system(size: 14))
+                .font(SettingsFont.detail)
                 .foregroundStyle(Theme.statusWarn)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -822,12 +827,12 @@ struct SettingsContent: View {
         case .disabled, .notFound:
             HStack(spacing: 10) {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 14))
+                    .font(SettingsFont.detail)
                     .foregroundStyle(Theme.statusWarn)
                 Text(state.websiteBlocker.safariExtension == .disabled
                      ? "Safari isn’t blocking: turn on the Cadence extension in Safari."
                      : "Safari can’t see the Cadence extension. Keep Cadence in your Applications folder.")
-                    .font(.system(size: 15))
+                    .font(SettingsFont.body)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
@@ -855,17 +860,17 @@ struct SettingsContent: View {
         let rules = state.calendarService.titleRules.sorted { $0.key < $1.key }
         if !rules.isEmpty {
             Text("Events you’ve taught it")
-                .font(.system(size: 15))
+                .font(SettingsFont.body)
                 .foregroundStyle(Theme.textSecondary)
                 .padding(.top, 6)
             ForEach(rules, id: \.key) { key, kind in
                 HStack {
                     Text(key.capitalized)
-                        .font(.system(size: 18))
+                        .font(SettingsFont.label)
                         .foregroundStyle(Theme.textPrimary)
                     Spacer()
                     Text(kind.label)
-                        .font(.system(size: 15))
+                        .font(SettingsFont.body)
                         .foregroundStyle(Theme.textSecondary)
                     IconButton(symbol: "xmark", size: 14, box: 24) {
                         state.calendarService.forgetRule(key)
@@ -899,7 +904,7 @@ struct SettingsContent: View {
             SettingsSectionTitle(title: "Your week", detail: "The last seven days, counted.")
             if digest.facts.isEmpty {
                 Text("Nothing to count yet.")
-                    .font(.system(size: 15))
+                    .font(SettingsFont.body)
                     .foregroundStyle(Theme.textSecondary)
             }
             ForEach(digest.facts, id: \.self) { fact in
@@ -961,19 +966,19 @@ struct SettingsContent: View {
                 }
             }
             Text(state.preferences.autopilotLevel.detail)
-                .font(.system(size: 15))
+                .font(SettingsFont.body)
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             #if os(macOS)
             Text("When you step away mid-session, the session ends at your last keystroke, "
                  + "and coming back after a while asks what the time was.")
-                .font(.system(size: 14))
+                .font(SettingsFont.detail)
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
             #else
             Text("Sessions only start themselves on the Mac, which can tell when you’re at it; "
                  + "here the plan shows what’s next.")
-                .font(.system(size: 14))
+                .font(SettingsFont.detail)
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
             #endif
@@ -992,14 +997,14 @@ struct SettingsContent: View {
 
             if state.calendarService.hasAccess {
                 Text(CalendarRole.explanation)
-                    .font(.system(size: 15))
+                    .font(SettingsFont.body)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 CalendarRolesList(state: state)
                 taughtEvents
             } else {
                 Text("Cadence needs calendar access to plan sessions around your events. Click Configure to grant it.")
-                    .font(.system(size: 15))
+                    .font(SettingsFont.body)
                     .foregroundStyle(Theme.textSecondary)
             }
         }

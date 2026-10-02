@@ -23,7 +23,7 @@ struct LaunchAtLoginToggle: View {
             if status == .requiresApproval {
                 HStack(spacing: 10) {
                     Text("macOS is waiting for you to allow it in Login Items.")
-                        .font(.system(size: 14))
+                        .font(SettingsFont.detail)
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 8)
@@ -34,7 +34,7 @@ struct LaunchAtLoginToggle: View {
             }
             if let failure {
                 Text(failure)
-                    .font(.system(size: 14))
+                    .font(SettingsFont.detail)
                     .foregroundStyle(Theme.statusWarn)
                     .fixedSize(horizontal: false, vertical: true)
             }
