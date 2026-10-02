@@ -116,7 +116,8 @@ struct MenuBarPopover: View {
     /// `ActiveSessionBar.idleRow`'s content: what it says, what it suggests,
     /// and the way in.
     private var idle: some View {
-        let suggestion = state.suggestedNextSession()
+        // Quiet while the plan is prompting: the prompt already says it.
+        let suggestion = state.showsSuggestions ? state.suggestedNextSession() : nil
         return VStack(alignment: .leading, spacing: 9) {
             Text("No Session Active")
                 .font(.system(size: 17, weight: .bold))

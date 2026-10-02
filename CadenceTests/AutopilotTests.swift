@@ -329,3 +329,32 @@ extension AutopilotTests {
         XCTAssertTrue(state.preferences.breakPlaysMusic)
     }
 }
+
+extension AutopilotTests {
+    /// Ending early puts what's next to you straight away — after the
+    /// write-up, when the type asks for one — rather than going quiet.
+    func testEndingEarlyPromptsWhatsNext() throws {
+        let state = makeState()
+        var template = state.template(for: .home)
+        template.anchors = []
+        state.updateTemplate(template)
+        state.selectedTypeId = "focus"
+        state.selectPreset(50)
+        state.startSession(startingAt: Date().addingTimeInterval(-10 * 60))
+        state.endSession()
+        XCTAssertNotNil(state.pendingReflection)
+        XCTAssertNil(state.pilotOffer, "not over the write-up")
+
+        state.dismissReflection()
+        let offer = try XCTUnwrap(state.pilotOffer)
+        XCTAssertEqual(offer.block.source, .rest, "after focus, a break")
+        XCTAssertEqual(state.promptText(for: offer, at: Date().addingTimeInterval(60)).title, "Time for a break")
+    }
+
+    /// One or the other: the bar's recommendation stays quiet while the plan
+    /// is prompting, and speaks when it isn't.
+    func testSuggestionsGiveWayToPrompts() {
+        XCTAssertFalse(makeState(level: .guide).showsSuggestions)
+        XCTAssertTrue(makeState(level: .suggest).showsSuggestions)
+    }
+}

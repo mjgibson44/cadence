@@ -748,16 +748,16 @@ final class AppState {
     }
 
     /// "End" — record the session, ask how it went, and drop back to idle.
+    /// With the plan guiding the day, what's next is put to you straight
+    /// away — after the write-up, if this type asks for one.
     func endSession() {
-        // Ending it yourself means you're doing something else for now; the
-        // autopilot gives that a few minutes before offering what's next.
-        pilotQuietUntil = Date().addingTimeInterval(5 * 60)
         if let session = activeSession,
            let entry = recordSession(session: session, elapsed: session.elapsed, via: .end) {
             promptForReflection(entry)
         }
         cleanupSession()
         syncService.push()
+        promptWhatsNext()
     }
 
     func addFiveMinutes() {
@@ -1533,6 +1533,10 @@ final class AppState {
         #endif
     }
 
+    /// The bar's "Recommend next" and the plan's prompts say the same thing;
+    /// only one of them speaks. While the plan is prompting, it's the prompt.
+    var showsSuggestions: Bool { !isPiloting }
+
     func isPilotPaused(at now: Date = Date()) -> Bool {
         pilotPausedUntil.map { now < $0 } ?? false
     }
@@ -1800,6 +1804,15 @@ final class AppState {
         updateBreakMusic()
     }
 
+    /// Puts the plan's next step to you now rather than at the next tick —
+    /// after a session ends early, or the write-up that followed it closes.
+    private func promptWhatsNext() {
+        #if os(macOS)
+        // Ending it, or closing the write-up, was a click: you're here.
+        pilotTick(now: Date(), secondsSinceInput: 0)
+        #endif
+    }
+
     /// "1 more minute": the overlay steps aside, once, then comes back.
     func deferBreakOverlay() {
         #if os(macOS)
@@ -1814,6 +1827,7 @@ final class AppState {
         recordSession(session: session, elapsed: session.elapsed, via: .end)
         cleanupSession()
         syncService.push()
+        promptWhatsNext()
     }
 
     /// Typing through a break is the break not happening. Noted once per
@@ -2107,10 +2121,12 @@ final class AppState {
             }
         }
         pendingReflection = nil
+        promptWhatsNext()
     }
 
     func dismissReflection() {
         pendingReflection = nil
+        promptWhatsNext()
     }
 
     /// Deletes the logged entry behind the open reflection form — the

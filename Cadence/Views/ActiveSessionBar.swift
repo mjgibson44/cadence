@@ -117,7 +117,7 @@ struct ActiveSessionBar: View {
     /// switched off, rather than leaving a label introducing nothing.
     @ViewBuilder
     private func recommendation(_ style: IdleStyle) -> some View {
-        if let suggestion = state.suggestedNextSession() {
+        if state.showsSuggestions, let suggestion = state.suggestedNextSession() {
             HStack(spacing: style.labelGap) {
                 if let label = style.recommend {
                     Text(label)
