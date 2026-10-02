@@ -436,7 +436,11 @@ final class SnapshotRenderTests: XCTestCase {
         #endif
         render(HabitChecklist(state: state, date: Date()).padding(24), name: "5d-habit-checklist",
                canvas: CGSize(width: 480, height: 400))
-        render(SleepEntryContent(state: state, date: Date(), availableWidth: size.width - 48).padding(24),
+        let sleepKey = DayRows.key(for: Date())
+        render(SleepEntryContent(state: state, date: Date(),
+                                 draft: .constant(state.sleepStore.entry(for: sleepKey)
+                                     ?? SleepEntry(dateKey: sleepKey, bedMinutes: nil, wakeMinutes: nil)),
+                                 availableWidth: size.width - 48).padding(24),
                name: "4b-sleep-entry-content", canvas: CGSize(width: 480, height: 420))
         render(SettingsContent(state: state), name: "6b-settings-content")
         render(SettingsSheet(state: state), name: "6c-settings-tabs", canvas: CGSize(width: 480, height: 200))
