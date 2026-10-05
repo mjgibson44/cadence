@@ -237,9 +237,10 @@ final class AppState {
     private(set) var pilotOffer: PilotOffer? {
         didSet { updatePromptPanel() }
     }
-    /// Anchors skipped for the rest of today — Skip on a workout means not
-    /// today, not "ask again in a minute".
-    private var skippedAnchors: Set<String> = []
+    /// Anchors skipped for the rest of the day, by the day they were
+    /// skipped on — Skip on a workout means not today, not "ask again in a
+    /// minute", and not tomorrow either: the app stays open overnight.
+    private var skippedAnchors: (dayKey: String, ids: Set<String>)?
     /// Skip and +10m hold the autopilot off until then.
     private var pilotQuietUntil: Date?
     private(set) var pilotPausedUntil: Date?
@@ -1116,7 +1117,6 @@ final class AppState {
         if todayPlanDayKey != key {
             todayPlan = nil
             pinnedAnchors = [:]
-            skippedAnchors = []
             planChange = nil
         }
         let input = planInput(for: context.resolvedDayType, different: context.isUnusual, now: now)
@@ -1163,8 +1163,9 @@ final class AppState {
         }
         // A different day follows the calendar and nothing else; and an
         // anchor whose session type has been deleted has nothing to run.
+        let skipped = skippedAnchors?.dayKey == DayRows.key(for: now) ? skippedAnchors?.ids ?? [] : []
         template.anchors = different ? [] : template.anchors.filter {
-            sessionTypeStore.config(for: $0.typeId) != nil && !skippedAnchors.contains($0.id)
+            sessionTypeStore.config(for: $0.typeId) != nil && !skipped.contains($0.id)
         }
 
         let events = calendarService.eventsToday.map { event in
@@ -1723,7 +1724,10 @@ final class AppState {
             pilotQuietUntil = Calendar.current.date(byAdding: .day, value: 1,
                                                    to: Calendar.current.startOfDay(for: Date()))
         } else if offer.block.source == .anchor {
-            skippedAnchors.insert(offer.block.id.replacingOccurrences(of: "anchor-", with: ""))
+            let today = DayRows.key(for: Date())
+            var ids = skippedAnchors?.dayKey == today ? skippedAnchors?.ids ?? [] : []
+            ids.insert(offer.block.id.replacingOccurrences(of: "anchor-", with: ""))
+            skippedAnchors = (today, ids)
             refreshPlan()
         } else {
             pilotQuietUntil = max(offer.block.end, Date().addingTimeInterval(60))

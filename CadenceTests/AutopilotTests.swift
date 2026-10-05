@@ -248,6 +248,9 @@ extension AutopilotTests {
         state.skipPilotOffer(snooze: false)
         XCTAssertNil(state.pilotOffer)
         XCTAssertFalse(state.todayPlan?.blocks.contains { $0.id == "anchor-workout" } ?? true)
+        // Only today: the app left open overnight plans tomorrow with it.
+        let tomorrow = Date().addingTimeInterval(24 * 60 * 60)
+        XCTAssertTrue(state.previewPlan(for: .home, now: tomorrow).blocks.contains { $0.id == "anchor-workout" })
     }
 
     /// One thing at a time: a block about to start comes before standing up.
