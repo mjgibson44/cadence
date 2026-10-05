@@ -1,22 +1,22 @@
 import SwiftUI
 
 /// The top-level views: the day being lived, then the same days summed over
-/// the last ten, the last thirty, and everything on record. The summaries are
+/// the last fourteen, the last thirty, and everything on record. The summaries are
 /// rolling windows ending today rather than calendar weeks and months — which
 /// is why only the Day page has a date bar to step through. The habit grid is
 /// still here but no longer offered a tab.
 enum AppMode: String, CaseIterable, Identifiable {
-    case day, tenDay, thirtyDay, allTime, habit
+    case day, fourteenDay, thirtyDay, allTime, habit
 
     /// The modes the header offers, in order.
-    static let tabs: [AppMode] = [.day, .tenDay, .thirtyDay, .allTime]
+    static let tabs: [AppMode] = [.day, .fourteenDay, .thirtyDay, .allTime]
 
     var id: String { rawValue }
 
     var label: String {
         switch self {
         case .day: "Day"
-        case .tenDay: "10d"
+        case .fourteenDay: "14d"
         case .thirtyDay: "30d"
         case .allTime: "All"
         case .habit: "Habit"
@@ -34,6 +34,10 @@ enum ActivePanel {
     case activeSession
     /// The search over every day's entries.
     case search
+    /// The morning: what kind of day it is, and the plan for it.
+    case morning
+    /// The day's end: what happened, and a line about it.
+    case wrapUp
 }
 
 /// A session being reflected on after completion or reopened from a summary.
@@ -94,14 +98,29 @@ final class AppState {
     /// today is the end of it. Not persisted: where you had paged to is a
     /// property of this sitting with the app, not of the data.
     private(set) var selectedDay: Date = Calendar.current.startOfDay(for: Date())
+    /// The day it was when `selectedDay` was last chosen. A new day since
+    /// means a new sitting: the page goes back to today.
+    private var selectedOn: Date = Calendar.current.startOfDay(for: Date())
 
     var isSelectedDayToday: Bool {
         selectedDay == Calendar.current.startOfDay(for: Date())
     }
 
-    func selectDay(_ date: Date) {
+    func selectDay(_ date: Date, now: Date = Date()) {
         let calendar = Calendar.current
-        selectedDay = min(calendar.startOfDay(for: date), calendar.startOfDay(for: Date()))
+        let today = calendar.startOfDay(for: now)
+        selectedDay = min(calendar.startOfDay(for: date), today)
+        selectedOn = today
+    }
+
+    /// Opening the app the next morning — or leaving it open past midnight —
+    /// lands on the new today, not on yesterday still labelled "Today".
+    /// Nothing observed changes at midnight by itself, so this is asked on
+    /// coming to the front and on the plan's minute tick.
+    func catchUpToToday(now: Date = Date()) {
+        let today = Calendar.current.startOfDay(for: now)
+        guard selectedOn != today else { return }
+        selectDay(today, now: now)
     }
 
     func stepDay(by days: Int) {
@@ -157,8 +176,14 @@ final class AppState {
     /// The session waiting to be reflected on. Non-nil puts the prompt up.
     var pendingReflection: PendingReflection?
 
+    /// The phone's + menu, open under the header. The Mac hangs it off the
+    /// button as a popover instead.
+    var isAddMenuOpen = false
+
     // MARK: - Posture prompt (inline banner in the Day bottom bar)
-    var posturePrompt: PosturePhase?
+    var posturePrompt: PosturePhase? {
+        didSet { updatePromptPanel() }
+    }
 
     // MARK: - Idle nudge (inline banner in the Day bottom bar)
     private(set) var isIdleNudgeVisible = false
@@ -189,6 +214,97 @@ final class AppState {
     let sleepStore: SleepStore
     let idleNudger = IdleNudger()
     let syncService: SyncService
+    /// What each day was — home or office, usual or not.
+    let dayContextStore: DayContextStore
+    /// What Cadence offered and what you did about it, for learning from.
+    let pilotLog: PilotLog
+    /// The ideal day, one per day type.
+    let dayTemplateStore: DayTemplateStore
+
+    // MARK: - The day's plan
+    /// Today's plan, once the day has been started. Never edited: recomputed
+    /// from scratch whenever anything it depends on changes — see
+    /// `refreshPlan`.
+    private(set) var todayPlan: DayPlan?
+    private var todayPlanDayKey: String?
+    private var planTimer: Timer?
+    /// Closing the morning sheet without answering holds it off for a while,
+    /// not for the day.
+    private var morningDeferredUntil: Date?
+    /// The last time a replan moved something you'd already seen, until it's
+    /// acknowledged or undone.
+    private(set) var planChange: PlanChange?
+    /// Anchors put back with Undo, for the rest of the day.
+    private var pinnedAnchors: [String: Date] = [:]
+
+    // MARK: - Autopilot state
+    /// What the plan says to do next, put to you: counting down to its time,
+    /// then waiting there. Nothing changes until you answer it — a session
+    /// you don't switch out of carries on as what it is, into overtime.
+    struct PilotOffer: Equatable {
+        let action: Autopilot.Action
+        /// The block it's about: what to switch to, the appointment to leave
+        /// for, or the day's end.
+        let block: PlannedBlock
+        /// When it's time — the countdown runs to here, then the prompt waits.
+        let dueAt: Date
+    }
+    private(set) var pilotOffer: PilotOffer? {
+        didSet { updatePromptPanel() }
+    }
+    /// Anchors skipped for the rest of the day, by the day they were
+    /// skipped on — Skip on a workout means not today, not "ask again in a
+    /// minute", and not tomorrow either: the app stays open overnight.
+    private var skippedAnchors: (dayKey: String, ids: Set<String>)?
+    /// Skip and +10m hold the autopilot off until then.
+    private var pilotQuietUntil: Date?
+    private(set) var pilotPausedUntil: Date?
+    private var pilotTimer: Timer?
+    /// Back after a stretch away with nothing running: what was it?
+    struct AwaySpan: Equatable {
+        let from: Date
+        let to: Date
+        /// The types it's most likely to have been, likeliest first.
+        let typeIds: [String]
+    }
+    private(set) var awayReturn: AwaySpan? {
+        didSet { updatePromptPanel() }
+    }
+    /// When input stopped, while it's still stopped.
+    private var awaySince: Date?
+
+    // MARK: - Learning state
+    /// Learning reads the whole pilot log, so it's worked out at most every
+    /// few minutes rather than on every view update.
+    @ObservationIgnored private var learningCache: [DayType: (at: Date, learning: Learning)] = [:]
+    /// Your answers to what was learned: values you chose to keep your own
+    /// over, and suggestions put away for a while.
+    struct LearningChoices: Codable {
+        var kept: [String: Int] = [:]
+        var hiddenUntil: [String: Date] = [:]
+    }
+    private(set) var learningChoices: LearningChoices = {
+        guard let data = UserDefaults.standard.data(forKey: "cadence.learningChoices"),
+              let choices = try? JSONDecoder().decode(LearningChoices.self, from: data) else { return LearningChoices() }
+        return choices
+    }()
+
+    // MARK: - Breaks state
+    #if os(macOS)
+    private let breakOverlay = BreakOverlay()
+    /// Music during a break; Settings reads it for the playlist picker.
+    let breakMusic = BreakMusic()
+    #endif
+    /// Hands went back to the keyboard during this break.
+    private(set) var breakInterrupted = false
+
+    // MARK: - Prompt panel state
+    #if os(macOS)
+    private let promptPanel = PromptPanel()
+    #endif
+    /// What the panel last put up, so a sound plays for something new and
+    /// not for every tick of a countdown.
+    @ObservationIgnored private var shownInterruptionKey: String?
     private let notificationService = NotificationService.shared
 
     // MARK: - Menu bar
@@ -222,22 +338,26 @@ final class AppState {
         sleepStore: SleepStore = SleepStore(),
         sessionTypeStore: SessionTypeStore = SessionTypeStore(),
         preferences: PreferencesStore = PreferencesStore(),
-        syncService: SyncService? = nil
+        syncService: SyncService? = nil,
+        // In memory under tests, like sync: a test that reached these would
+        // write its fixtures into the real files.
+        dayContextStore: DayContextStore = DayContextStore(persisted: !SyncService.isRunningTests),
+        pilotLog: PilotLog = PilotLog(fileURL: SyncService.isRunningTests ? nil : PilotLog.defaultURL),
+        dayTemplateStore: DayTemplateStore = DayTemplateStore(persisted: !SyncService.isRunningTests)
     ) {
         self.preferences = preferences
+        self.dayContextStore = dayContextStore
+        self.pilotLog = pilotLog
+        self.dayTemplateStore = dayTemplateStore
         self.statsStore = statsStore
         self.habitStore = habitStore
         self.sleepStore = sleepStore
         self.sessionTypeStore = sessionTypeStore
         self.syncService = syncService ?? SyncService.makeDefault()
         self.syncService.attach(habitStore: habitStore, sleepStore: sleepStore,
-                                statsStore: statsStore, sessionTypeStore: sessionTypeStore)
-        self.syncService.onRemoteLiveSession = { [weak self] session in
-            self?.adoptRemoteSession(session)
-        }
-        self.syncService.onRemotePosture = { [weak self] state in
-            self?.adoptRemotePosture(state)
-        }
+                                statsStore: statsStore, sessionTypeStore: sessionTypeStore,
+                                dayContextStore: dayContextStore,
+                                dayTemplateStore: dayTemplateStore)
         setupCallbacks()
         observeStoresForWidgets()
         // Anything ticked in a widget since this process last ran, before the
@@ -260,7 +380,36 @@ final class AppState {
         preferences.onChange = { [weak self] in
             guard let self else { return }
             self.sitStandManager.setLimits(self.preferences.postureLimits)
+            // Block lengths and the home day's hours both shape the plan.
+            self.refreshPlan()
         }
+        calendarService.onTodayEventsChanged = { [weak self] in self?.refreshPlan() }
+        // The plan starts from "now", so it has to keep up with it.
+        let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
+            self?.catchUpToToday()
+            self?.refreshPlan()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        planTimer = timer
+        #if os(macOS)
+        // In front of Cadence's own window its bar says it all; behind it,
+        // the panel does.
+        promptPanel.onActivationChange = { [weak self] in self?.updatePromptPanel() }
+        #endif
+        refreshPlan()
+        #if os(macOS)
+        // Often enough that a countdown lands on its boundary, cheap enough
+        // not to matter: a plan lookup and one read of the input clock. Not
+        // under tests, which drive `pilotTick` themselves — a real one firing
+        // mid-test would start sessions from the real keyboard.
+        if !SyncService.isRunningTests {
+        let pilot = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
+            self?.pilotTick(secondsSinceInput: IdleNudger.secondsSinceLastInput())
+        }
+        RunLoop.main.add(pilot, forMode: .common)
+        pilotTimer = pilot
+        }
+        #endif
     }
 
     // MARK: - Widgets
@@ -322,11 +471,11 @@ final class AppState {
     /// reboot: absolute start and target dates, so remaining time is recomputed
     /// rather than counted down from a stale number.
     private func persistActiveSession() {
-        // Every start, end, extend, switch and remote adoption comes through
-        // here, so this is the one place the widgets' copy of the running
-        // session has to be refreshed from.
+        // Every start, end, extend and switch comes through here, so this is
+        // the one place the widgets' copy of the running session has to be
+        // refreshed from. It stays on this device: each device runs its own
+        // session, and only what's logged syncs.
         defer { publishWidgetSnapshot() }
-        defer { syncService.pushLiveSession(activeSession) }
         guard let activeSession, let data = try? JSONEncoder().encode(activeSession) else {
             UserDefaults.standard.removeObject(forKey: Self.activeSessionKey)
             return
@@ -336,12 +485,11 @@ final class AppState {
 
     // MARK: - Posture persistence
 
-    /// Saves and publishes the sit/stand clock. Called on every change to it —
-    /// starting, switching, snoozing — but not on ticks, which invent nothing
-    /// the other devices can't derive from the anchor they already have.
+    /// Saves the sit/stand clock, so a relaunch resumes the phase rather than
+    /// restarting it. Called on every change to it — starting, switching,
+    /// snoozing — but not on ticks, which the anchor already accounts for.
     private func postureDidChange() {
         savePostureLocally()
-        syncService.pushPosture(sitStandManager.snapshot)
     }
 
     private func savePostureLocally() {
@@ -349,58 +497,11 @@ final class AppState {
         UserDefaults.standard.set(data, forKey: Self.postureKey)
     }
 
-    /// Takes the clock from another device. Saved locally too, so a relaunch
-    /// here starts from the adopted phase rather than the one we'd drifted to.
-    private func adoptRemotePosture(_ state: PostureState) {
-        sitStandManager.apply(state)
-        savePostureLocally()
-    }
-
     private func restorePosture() {
         guard let data = UserDefaults.standard.data(forKey: Self.postureKey),
               let state = try? JSONDecoder().decode(PostureState.self, from: data)
         else { return }
         sitStandManager.apply(state)
-    }
-
-    /// Applies a session change made on another device.
-    ///
-    /// Deliberately never records to the session log: the device that ended or
-    /// switched the session already logged it, and that log syncs by UUID. If
-    /// the adopting device logged it too, the same work would appear twice with
-    /// two different UUIDs and the merge couldn't tell they were duplicates.
-    private func adoptRemoteSession(_ session: Session?) {
-        guard session != activeSession else { return }
-
-        _ = sitStandManager.stop()
-        timerEngine.stop()
-        stopOvertime()
-
-        guard let session else {
-            // Ended elsewhere: clear silently.
-            activeSession = nil
-            UserDefaults.standard.removeObject(forKey: Self.activeSessionKey)
-            posturePrompt = nil
-            websiteBlocker.deactivate()
-            updateMenuBarTitle()
-            return
-        }
-
-        activeSession = session
-        meetingWarningFired = false
-        if let data = try? JSONEncoder().encode(session) {
-            UserDefaults.standard.set(data, forKey: Self.activeSessionKey)
-        }
-        if let config = sessionTypeStore.config(for: session.typeId), config.sitStandEnabled {
-            sitStandManager.start()
-        }
-        applyBlockerForSession(typeId: session.typeId)
-        if Date() < session.targetEndDate {
-            timerEngine.start(until: session.targetEndDate)
-        } else {
-            beginOvertime()
-        }
-        updateMenuBarTitle()
     }
 
     private func restoreActiveSession() {
@@ -413,12 +514,12 @@ final class AppState {
         // up to its planned end and start fresh.
         if now > session.targetEndDate.addingTimeInterval(Self.restoreGrace) {
             let planned = Session(retiming: session, newEnd: session.targetEndDate)
-            recordSession(session: planned, elapsed: planned.totalDuration)
+            recordSession(session: planned, elapsed: planned.totalDuration, via: .expiredWhileClosed)
             return
         }
 
         activeSession = session
-        if let config = sessionTypeStore.config(for: session.typeId), config.sitStandEnabled {
+        if let config = sessionTypeStore.config(for: session.typeId), wantsSitStand(config) {
             sitStandManager.start()
         }
         applyBlockerForSession(typeId: session.typeId)
@@ -461,6 +562,8 @@ final class AppState {
         sleepStore.clearAll()
         statsStore.clearAll()
         sessionTypeStore.clearAll()
+        dayContextStore.clearAll()
+        dayTemplateStore.clearAll()
         preferences.resetToDefaults()
         // Held back until the relaunch the alert asks for: the swept defaults
         // below give a genuine first run next launch, and putting the flow up
@@ -505,6 +608,7 @@ final class AppState {
         // nothing, and the last step says what they're for.
         guard !isOnboarding else { return }
         requestSystemPermissions()
+        presentMorningIfDue()
     }
 
     /// Asks for the two grants Cadence needs to do its job: the calendar, so a
@@ -536,47 +640,74 @@ final class AppState {
         preferences.hasCompletedOnboarding = true
         habitStore.pruneEmptyNames()
         requestSystemPermissions()
+        presentMorningIfDue()
     }
 
     // MARK: - Session Control
 
     /// Starts a session from the New Session panel. When a session is already
     /// running this acts as a switch: the current session is recorded first.
-    func startSession() {
+    func startSession(via source: PilotEvent.StartSource = .newSession, asksAboutOutgoing: Bool = true,
+                      startingAt start: Date? = nil) {
         let duration = resolvedDuration()
         guard duration > 0 else { return }
         guard let config = sessionTypeStore.config(for: selectedTypeId) else { return }
+        // What was being recommended at the moment of choosing, before the
+        // choice changes it — so the log says whether it was taken.
+        let suggestion = suggestedNextSession()
 
         // Switching ends the outgoing session as surely as End does, so it
         // gets the same prompt — otherwise sessions you switch away from
         // could never be reflected on.
         if let session = activeSession {
-            let entry = recordSession(session: session, elapsed: session.elapsed)
+            // Backdated, the outgoing session ends where the new one begins.
+            let endedAt = start ?? Date()
+            let entry = recordSession(session: session,
+                                      elapsed: max(0, endedAt.timeIntervalSince(session.startDate)),
+                                      via: .switched)
             _ = sitStandManager.stop()
             timerEngine.stop()
-            if let entry { promptForReflection(entry) }
+            // Not when the autopilot moves you on: a prompt at every block
+            // boundary would be the opposite of help. The day's list still
+            // opens it for anything worth writing up.
+            if let entry, asksAboutOutgoing { promptForReflection(entry) }
         }
         stopOvertime()
 
-        let session = Session(typeId: config.id, mode: config.mode, durationSeconds: duration)
+        let begins = start ?? Date()
+        let session = Session(typeId: config.id, mode: config.mode, totalDuration: duration,
+                              startDate: begins, targetEndDate: begins.addingTimeInterval(duration))
         activeSession = session
         meetingWarningFired = false
-        timerEngine.start(duration: duration)
+        timerEngine.start(until: session.targetEndDate)
 
-        if config.sitStandEnabled {
+        if wantsSitStand(config) {
             sitStandManager.start()
         }
 
         applyBlockerForSession(typeId: config.id)
+        #if os(macOS)
+        breakOverlay.reset()
+        #endif
+        breakInterrupted = false
+        updateBreakOverlay()
+        updateBreakMusic()
         persistActiveSession()
         idleNudger.noteSessionActivity()
         isIdleNudgeVisible = false
         activePanel = nil
         updateMenuBarTitle()
+        pilotLog.record(.sessionStarted(typeId: config.id, plannedSeconds: Int(duration), via: source,
+                                        suggestedTypeId: suggestion?.config.id,
+                                        suggestedSeconds: suggestion.map { $0.minutes * 60 }))
+        refreshPlan()
     }
 
     private func applyBlockerForSession(typeId: String) {
-        if !websiteBlocker.activeSites.isEmpty && websiteBlocker.shouldBlock(typeId: typeId) {
+        if typeId == nothingBreakTypeId, preferences.breakBlocksWorkSites,
+           !websiteBlocker.breakSites.isEmpty {
+            websiteBlocker.activateBreak()
+        } else if !websiteBlocker.activeSites.isEmpty && websiteBlocker.shouldBlock(typeId: typeId) {
             websiteBlocker.activate()
         } else {
             websiteBlocker.deactivate()
@@ -584,24 +715,29 @@ final class AppState {
     }
 
     /// "End" — record the session, ask how it went, and drop back to idle.
+    /// With the plan guiding the day, what's next is put to you straight
+    /// away — after the write-up, if this type asks for one.
     func endSession() {
         if let session = activeSession,
-           let entry = recordSession(session: session, elapsed: session.elapsed) {
+           let entry = recordSession(session: session, elapsed: session.elapsed, via: .end) {
             promptForReflection(entry)
         }
         cleanupSession()
         syncService.push()
+        promptWhatsNext()
     }
 
     func addFiveMinutes() {
         guard let session = activeSession else { return }
         let newSession = Session(extending: session, additionalSeconds: 5 * 60)
+        pilotLog.record(.sessionRetimed(typeId: session.typeId, bySeconds: 5 * 60))
         activeSession = newSession
         isInOvertime = false
         stopOvertime()
         timerEngine.start(until: newSession.targetEndDate)
         persistActiveSession()
         updateMenuBarTitle()
+        refreshPlan()
     }
 
     /// Pull the end time in by five minutes; ends the session if less than a
@@ -614,10 +750,12 @@ final class AppState {
             return
         }
         let newSession = Session(retiming: session, newEnd: newEnd)
+        pilotLog.record(.sessionRetimed(typeId: session.typeId, bySeconds: -5 * 60))
         activeSession = newSession
         timerEngine.start(until: newEnd)
         persistActiveSession()
         updateMenuBarTitle()
+        refreshPlan()
     }
 
     /// The morning the Sleep Entry panel opens on — today from the + menu, or
@@ -634,7 +772,7 @@ final class AppState {
     /// somewhere else — and opens the New Session screen.
     func beginSessionFromMenu() {
         if let session = activeSession {
-            recordSession(session: session, elapsed: session.elapsed)
+            recordSession(session: session, elapsed: session.elapsed, via: .menu)
             cleanupSession()
             syncService.push()
         }
@@ -764,28 +902,51 @@ final class AppState {
         // active session already covers is looked past, not re-recommended.
         let reference = activeSession?.targetEndDate ?? now
 
-        // A meeting is in progress at, or starts within a few minutes of, the
-        // reference point: recommend a Meeting session running until it ends,
-        // rather than a timed block that would overrun it. A meeting the
+        // An event is in progress at, or starts within a few minutes of, the
+        // reference point: recommend the session it runs as — a Meeting for a
+        // meeting, Focus for a focus hold, Move for a workout — until it ends,
+        // rather than a timed block that would overrun it. An event the
         // active session already covers ends at ~reference, so it's excluded via
         // `coveredTolerance` — otherwise back-to-back meetings would re-surface
-        // the one just finishing instead of the next one.
+        // the one just finishing instead of the next one. Appointments and
+        // travel have no session type: you're away, so there's nothing to run.
         let coveredTolerance: TimeInterval = 2 * 60
         let imminentWindow: TimeInterval = 5 * 60
         if preferences.suggestionsFollowCalendar,
-           let meeting = calendarService.timedEventsToday
+           let match = calendarService.eventsToday
             .sorted(by: { $0.startDate < $1.startDate })
-            .first(where: { $0.endDate > reference + coveredTolerance
-                && $0.startDate.timeIntervalSince(reference) < imminentWindow }),
-           let meetingType = types.first(where: { $0.id == "meeting" })
-               ?? types.first(where: { $0.mode == .focus }) {
-            let seconds = meeting.endDate.timeIntervalSince(reference)
-            let title = meeting.title
+            .filter({ $0.endDate > reference + coveredTolerance
+                && $0.startDate.timeIntervalSince(reference) < imminentWindow })
+            .lazy
+            .compactMap({ event in self.sessionType(for: event.kind).map { (event: event, config: $0) } })
+            .first {
+            let seconds = match.event.endDate.timeIntervalSince(reference)
+            let fallback = match.event.kind == .meeting ? "Until your meeting ends" : "Until it ends"
             return SessionSuggestion(
-                config: meetingType,
+                config: match.config,
                 minutes: max(1, Int((seconds / 60).rounded())),
-                reason: title.map { "Until “\($0)” ends" } ?? "Until your meeting ends"
+                reason: match.event.title.map { "Until “\($0)” ends" } ?? fallback
             )
+        }
+
+        // With the day started, the plan says what's next: the block under
+        // way at the reference point, for what's left of it.
+        if let plan = todayPlan,
+           let block = plan.blocks.first(where: { $0.source != .calendar
+               && $0.end > reference + coveredTolerance
+               && $0.start.timeIntervalSince(reference) < imminentWindow }),
+           let typeId = block.typeId, let config = sessionTypeStore.config(for: typeId) {
+            let until = block.end.formatted(date: .omitted, time: .shortened)
+            let reason: String
+            switch block.source {
+            case .anchor: reason = "\(block.title), planned until \(until)"
+            case .rest: reason = "Planned break until \(until)"
+            case .focus, .calendar: reason = "Planned until \(until)"
+            }
+            let start = max(reference, block.start)
+            return SessionSuggestion(config: config,
+                                     minutes: max(1, Int((block.end.timeIntervalSince(start) / 60).rounded())),
+                                     reason: reason)
         }
 
         // The session this suggestion follows: the active one, or when idle
@@ -836,6 +997,36 @@ final class AppState {
         return nil
     }
 
+    /// The session type a calendar event of this kind runs as. Nil for time
+    /// away — an appointment, a journey — which there's nothing to run for,
+    /// and for a kind whose usual type has been deleted.
+    func sessionType(for kind: CalendarEventKind) -> SessionTypeConfig? {
+        let types = sessionTypeStore.orderedTypes
+        func type(_ id: String) -> SessionTypeConfig? { types.first { $0.id == id } }
+        switch kind {
+        case .meeting: return type("meeting") ?? types.first { $0.mode == .focus }
+        case .focusHold: return type("focus") ?? types.first { $0.mode == .focus && $0.id != "meeting" }
+        case .workout: return type("move")
+        case .meal: return mealTypeId.flatMap(type)
+        case .appointment, .travel, .ignored: return nil
+        }
+    }
+
+    /// The type meals run as: one you've named for eating — "Eat", "Lunch",
+    /// "Food" — when there is one, so a meal on the plan and the session you
+    /// actually start for it are the same thing. Needs otherwise, the type
+    /// the shipped plan uses.
+    var mealTypeId: String? {
+        let types = sessionTypeStore.orderedTypes
+        return types.first { Self.isMealName($0.name) }?.id ?? types.first { $0.id == "needs" }?.id
+    }
+
+    static func isMealName(_ name: String) -> Bool {
+        let words = EventClassifier.normalized(name)
+        return ["eat", "eating", "lunch", "meal", "meals", "food", "breakfast", "dinner"]
+            .contains { words.contains(" \($0) ") }
+    }
+
     /// "It’s been 47 min since your last break" — measured from the end of
     /// the last break-mode session today, or from the day's first session
     /// when no break has been taken yet.
@@ -868,17 +1059,926 @@ final class AppState {
         guard let suggestion = suggestedNextSession() else { return }
         selectedTypeId = suggestion.config.id
         selectPreset(suggestion.minutes)
-        startSession()
+        startSession(via: .suggestion)
+    }
+
+    // MARK: - The ideal day and its plan
+
+    /// The ideal day for a day type. The home day's hours are the working
+    /// hours in preferences — the window the idle reminder keeps — so the two
+    /// can never disagree.
+    func template(for dayType: DayType) -> DayTemplate {
+        var template = dayTemplateStore.template(for: dayType)
+        if dayType == .home {
+            template.startMinute = preferences.workdayStartMinute
+            template.endMinute = preferences.workdayEndMinute
+        }
+        // A meal still on the shipped Needs type runs as your meal type, so
+        // "Lunch" is satisfied by an Eat session, starts one when you step
+        // away, and is what time away is offered as. An anchor you've put on
+        // some other type yourself is left as you set it.
+        if let meal = mealTypeId, meal != "needs" {
+            for index in template.anchors.indices
+            where template.anchors[index].typeId == "needs" && Self.isMealName(template.anchors[index].name) {
+                template.anchors[index].typeId = meal
+            }
+        }
+        return template
+    }
+
+    func updateTemplate(_ template: DayTemplate) {
+        if template.dayType == .home {
+            preferences.workdayStartMinute = template.startMinute
+            preferences.workdayEndMinute = template.endMinute
+        }
+        dayTemplateStore.update(template)
+        refreshPlan()
+    }
+
+    var todayContext: DayContext {
+        dayContextStore.context(for: DayRows.key(for: Date()))
+    }
+
+    /// Sit/stand runs for a type that wants it, on a day that has a standing
+    /// desk. The day type decides rather than the machine: a laptop is the
+    /// same machine at home and in the office.
+    private func wantsSitStand(_ config: SessionTypeConfig) -> Bool {
+        config.sitStandEnabled && template(for: todayContext.resolvedDayType).sitStand
+    }
+
+    /// Today's calendar read again, fresh from its accounts, and the plan
+    /// remade around it.
+    func refreshCalendar() {
+        calendarService.refreshFromSources()
+        refreshPlan()
+    }
+
+    /// What the plan would be for a choice on the morning sheet, before it's
+    /// made.
+    func previewPlan(for choice: MorningChoice, now: Date = Date()) -> DayPlan {
+        DayPlanner.plan(planInput(for: choice.dayType, different: choice == .different, now: now))
+    }
+
+    /// Replans the rest of today from scratch. Pure and cheap, so it runs
+    /// whenever anything the plan depends on may have moved — a session
+    /// starting or ending, the calendar, a setting, and every minute, since
+    /// the plan starts from now.
+    func refreshPlan(now: Date = Date()) {
+        let key = DayRows.key(for: now)
+        let context = dayContextStore.context(for: key)
+        guard context.startedAt != nil, context.endedAt == nil,
+              preferences.autopilotLevel != .off else {
+            todayPlan = nil
+            todayPlanDayKey = nil
+            return
+        }
+        if todayPlanDayKey != key {
+            todayPlan = nil
+            pinnedAnchors = [:]
+            planChange = nil
+        }
+        let input = planInput(for: context.resolvedDayType, different: context.isUnusual, now: now)
+        let plan = DayPlanner.plan(input)
+        if let previous = todayPlan, plan != previous,
+           let change = DayPlanner.change(from: previous, to: plan, now: now,
+                                                busyUntil: input.busyUntil, satisfied: input.satisfied) {
+            planChange = change
+            pilotLog.record(.planChanged(anchorId: change.anchorId,
+                                         fromMinute: TimeFormatting.minutesFromMidnight(of: change.from),
+                                         toMinute: change.to.map(TimeFormatting.minutesFromMidnight(of:))))
+        }
+        if plan != todayPlan { todayPlan = plan }
+        todayPlanDayKey = key
+    }
+
+    /// Puts a moved anchor back where it was, and holds it there for the day.
+    func undoPlanChange() {
+        guard let change = planChange else { return }
+        pinnedAnchors[change.anchorId] = change.from
+        planChange = nil
+        pilotLog.record(.planChangeUndone(anchorId: change.anchorId))
+        refreshPlan()
+    }
+
+    func dismissPlanChange() {
+        planChange = nil
+    }
+
+    private func planInput(for dayType: DayType, different: Bool, now: Date) -> DayPlanner.Input {
+        var template = template(for: dayType)
+        let types = sessionTypeStore.orderedTypes
+        let focusTypeId = sessionType(for: .focusHold)?.id ?? "focus"
+        // What your days have shown, where you haven't said to keep your own.
+        let learned = preferences.learnsFromDays && !different ? learning(for: dayType, now: now) : nil
+        template.anchors = template.anchors.map { anchor in
+            guard case .at = anchor.timing, let finding = learned?.anchorMinutes[anchor.id],
+                  !isKept(Self.anchorKey(dayType, anchor.id), finding.value) else { return anchor }
+            var adjusted = anchor
+            adjusted.timing = .at(minute: finding.value)
+            return adjusted
+        }
+        let learnedFocus = learned?.focusMinutes.flatMap {
+            isKept(Self.focusKey(dayType), nil) ? nil : $0.value
+        }
+        // A different day follows the calendar and nothing else; and an
+        // anchor whose session type has been deleted has nothing to run.
+        let skipped = skippedAnchors?.dayKey == DayRows.key(for: now) ? skippedAnchors?.ids ?? [] : []
+        template.anchors = different ? [] : template.anchors.filter {
+            sessionTypeStore.config(for: $0.typeId) != nil && !skipped.contains($0.id)
+        }
+
+        let events = calendarService.eventsToday.map { event in
+            DayPlanner.Event(id: event.event.eventIdentifier ?? "\(event.startDate.timeIntervalSince1970)",
+                             title: event.title ?? "Event", start: event.startDate, end: event.endDate,
+                             kind: event.kind, typeId: sessionType(for: event.kind)?.id)
+        }
+
+        var satisfied: [String: Date] = [:]
+        func satisfy(_ typeId: String, until end: Date) {
+            satisfied[typeId] = max(satisfied[typeId] ?? .distantPast, end)
+        }
+        // A workout or a lunch on the calendar is that anchor, already placed.
+        for event in events where event.kind == .workout || event.kind == .meal {
+            if let typeId = event.typeId { satisfy(typeId, until: event.end) }
+        }
+        // One already done today counts, if it ran long enough to be the real
+        // thing rather than a short break of the same type. Never the focus
+        // type: focus is what everything else is filled with.
+        for anchor in template.anchors where anchor.typeId != focusTypeId {
+            for entry in statsStore.today.sessionLog
+            where !entry.isNote && entry.category == anchor.typeId
+                && entry.durationSeconds >= Double(anchor.minMinutes) * 60 {
+                satisfy(anchor.typeId, until: entry.endDate)
+            }
+        }
+        var busyUntil: Date?
+        var precedingFocusUntil: Date?
+        if let session = activeSession {
+            // Only while it's inside its planned time: a session running over
+            // has had its turn, and the plan takes the time back from now.
+            if session.targetEndDate > now { busyUntil = session.targetEndDate }
+            if session.typeId != focusTypeId,
+               template.anchors.contains(where: { $0.typeId == session.typeId }) {
+                satisfy(session.typeId, until: session.targetEndDate)
+            }
+            if session.typeId == focusTypeId { precedingFocusUntil = max(now, session.targetEndDate) }
+        } else if let last = statsStore.today.sessionLog.filter({ !$0.isNote }).max(by: { $0.endDate < $1.endDate }),
+                  last.category == focusTypeId, now.timeIntervalSince(last.endDate) < 5 * 60 {
+            precedingFocusUntil = now
+        }
+
+        return DayPlanner.Input(
+            template: template, day: now, now: now, events: events,
+            satisfied: satisfied, busyUntil: busyUntil,
+            precedingFocusUntil: precedingFocusUntil,
+            focusTypeId: focusTypeId,
+            breakTypeId: types.first { $0.id == "break" }?.id ?? types.first { $0.mode == .break }?.id,
+            focusMinutes: learnedFocus ?? preferences.focusBlockMinutes,
+            breakMinutes: preferences.breakBlockMinutes,
+            previous: todayPlan,
+            fillsGaps: !different,
+            pins: pinnedAnchors)
+    }
+
+    // MARK: - Learning
+
+    /// What this kind of day has shown so far.
+    func learning(for dayType: DayType, now: Date = Date()) -> Learning {
+        if let cached = learningCache[dayType], now.timeIntervalSince(cached.at) < 10 * 60,
+           Calendar.current.isDate(cached.at, inSameDayAs: now) {
+            return cached.learning
+        }
+        let learning = Learner.learn(Learner.Input(
+            dayType: dayType, template: template(for: dayType),
+            events: pilotLog.events(), contexts: dayContextStore.contexts,
+            days: statsStore.allDays,
+            focusTypeId: sessionType(for: .focusHold)?.id ?? "focus",
+            breakTypeId: nothingBreakTypeId,
+            currentFocusMinutes: preferences.focusBlockMinutes,
+            currentBreakMinutes: preferences.breakBlockMinutes,
+            currentSitMinutes: preferences.sitMinutes,
+            today: now))
+        learningCache[dayType] = (now, learning)
+        return learning
+    }
+
+    static func anchorKey(_ dayType: DayType, _ anchorId: String) -> String { "\(dayType.rawValue).anchor.\(anchorId)" }
+    static func focusKey(_ dayType: DayType) -> String { "\(dayType.rawValue).focus" }
+
+    /// You said to keep your own over this — for anchors, over this learned
+    /// value (a different one later is news again); for focus, altogether.
+    func isKept(_ key: String, _ value: Int?) -> Bool {
+        guard let kept = learningChoices.kept[key] else { return false }
+        guard let value else { return true }
+        return abs(kept - value) < 10
+    }
+
+    func keepMine(_ key: String, over value: Int) {
+        learningChoices.kept[key] = value
+        saveLearningChoices()
+    }
+
+    func stopKeeping(_ key: String) {
+        learningChoices.kept[key] = nil
+        saveLearningChoices()
+    }
+
+    /// Suggestions already acted on or waved away stay out of sight for two
+    /// weeks, so the evidence behind them has time to change.
+    func isHidden(_ key: String, now: Date = Date()) -> Bool {
+        learningChoices.hiddenUntil[key].map { now < $0 } ?? false
+    }
+
+    func hideSuggestion(_ key: String) {
+        learningChoices.hiddenUntil[key] = Date().addingTimeInterval(14 * 24 * 60 * 60)
+        saveLearningChoices()
+    }
+
+    private func saveLearningChoices() {
+        if !SyncService.isRunningTests,
+           let data = try? JSONEncoder().encode(learningChoices) {
+            UserDefaults.standard.set(data, forKey: "cadence.learningChoices")
+        }
+        refreshPlan()
+    }
+
+    // MARK: - Noticing an odd day
+
+    /// Yesterday, if it was started as a normal day but went well off the
+    /// usual path — hardly any focus for the hours it had, or the autopilot
+    /// waved off again and again — and hasn't been asked about. You often only
+    /// know a day was unusual once it's over; this asks so you don't have to
+    /// remember to say.
+    func oddYesterday(now: Date = Date()) -> String? {
+        guard let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: now) else { return nil }
+        let key = DayRows.key(for: yesterday)
+        guard let context = dayContextStore.contexts[key], context.startedAt != nil, !context.isUnusual,
+              !isHidden("unusual.\(key)", now: now) else { return nil }
+        let template = template(for: context.resolvedDayType)
+        let hours = max(60, template.endMinute - template.startMinute)
+        let focus = statsStore.allDays.first { $0.date == key }?
+            .minutes(for: sessionType(for: .focusHold)?.id ?? "focus") ?? 0
+        let wavedOff = pilotLog.events().filter { event in
+            guard DayRows.key(for: event.at) == key else { return false }
+            switch event.kind {
+            case .pilotSkipped, .pilotPaused: return true
+            default: return false
+            }
+        }.count
+        return focus * 4 < hours || wavedOff >= 3 ? key : nil
+    }
+
+    /// The answer to `oddYesterday`: leave it out of learning, or not — either
+    /// way, not asked again.
+    func answerOddDay(_ dateKey: String, leaveOut: Bool) {
+        if leaveOut { dayContextStore.setUnusual(true, for: dateKey) }
+        learningCache = [:]
+        hideSuggestion("unusual.\(dateKey)")
+    }
+
+    // MARK: - Words
+
+    /// Today's shape in plain facts, for the morning note. Worked out here so
+    /// the model only has to say them, never find them.
+    func morningFacts(for choice: MorningChoice, plan: DayPlan, now: Date = Date()) -> String {
+        func clock(_ date: Date) -> String { TimeFormatting.compactClock(of: date) }
+        var lines: [String] = []
+        let template = template(for: choice.dayType)
+        if choice == .different {
+            lines.append("Today is off the usual path: only the calendar is planned.")
+        } else {
+            lines.append("Today is \(choice == .home ? "a home" : "an office") day, "
+                         + TimeFormatting.compactClock(minutesFromMidnight: template.startMinute) + "–"
+                         + TimeFormatting.compactClock(minutesFromMidnight: template.endMinute)
+                         + (template.sitStand ? ", at a standing desk." : ", without a standing desk."))
+        }
+        let anchors = plan.blocks.filter { $0.source == .anchor }
+        if !anchors.isEmpty {
+            lines.append("Planned: " + anchors.map { "\($0.title) at \(clock($0.start))" }.joined(separator: ", ") + ".")
+        }
+        let meetings = plan.blocks.filter { $0.eventKind == .meeting }
+        if let first = meetings.first {
+            lines.append("\(meetings.count) meeting\(meetings.count == 1 ? "" : "s"), the first at \(clock(first.start)).")
+        } else {
+            lines.append("No meetings.")
+        }
+        for away in plan.blocks where away.eventKind?.isAway == true {
+            lines.append("Out for “\(away.title)” \(TimeFormatting.compactRange(from: away.start, to: away.end)).")
+        }
+        let focus = plan.blocks.filter { $0.source == .focus }.reduce(0) { $0 + $1.minutes }
+        if focus > 0 { lines.append("About \(TimeFormatting.durationLabel(minutes: focus)) of focus planned.") }
+        lines += plan.notes.map(\.text)
+        if let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: now),
+           let stats = statsStore.allDays.first(where: { $0.date == DayRows.key(for: yesterday) }) {
+            let minutes = stats.minutes(for: sessionType(for: .focusHold)?.id ?? "focus")
+            if minutes > 0 { lines.append("Yesterday: \(TimeFormatting.durationLabel(minutes: minutes)) of focus.") }
+        }
+        return lines.joined(separator: "\n")
+    }
+
+    /// The last seven days, counted.
+    func weekDigest(now: Date = Date()) -> WeekDigest {
+        let today = statsStore.today
+        let days = statsStore.allDays.filter { $0.date != today.date } + [today]
+        return WeekDigest.make(days: days, contexts: dayContextStore.contexts, events: pilotLog.events(),
+                               focusTypeId: sessionType(for: .focusHold)?.id ?? "focus",
+                               breakTypeId: nothingBreakTypeId,
+                               workoutTypeId: sessionType(for: .workout)?.id, today: now)
+    }
+
+    // MARK: - Morning
+
+    /// The morning sheet's three answers. "Different" is a day off the usual
+    /// path: planned around the calendar only, and left out of learning.
+    enum MorningChoice: String, CaseIterable, Identifiable {
+        case home, office, different
+
+        var id: String { rawValue }
+
+        var label: String {
+            switch self {
+            case .home: "Home day"
+            case .office: "Office day"
+            case .different: "Different day"
+            }
+        }
+
+        var dayType: DayType { self == .office ? .office : .home }
+
+        init(_ dayType: DayType) {
+            self = dayType == .office ? .office : .home
+        }
+    }
+
+    /// What today probably is, and why.
+    func dayTypeGuess(now: Date = Date()) -> DayTypeInference.Guess {
+        let meetings = calendarService.eventsToday.filter { $0.kind == .meeting }
+        return DayTypeInference.guess(
+            allDayTitles: calendarService.allDayEventsToday.compactMap(\.title),
+            meetings: meetings.count,
+            meetingsWithRoom: meetings.filter(\.hasRoom).count,
+            history: dayContextStore.startedDays(),
+            today: now)
+    }
+
+    /// The morning hasn't been answered, and it's a working day that isn't
+    /// over.
+    func isMorningDue(at now: Date = Date()) -> Bool {
+        guard !isOnboarding, activeSession == nil, preferences.autopilotLevel != .off,
+              !dayContextStore.context(for: DayRows.key(for: now)).isMorningHandled else { return false }
+        if let until = morningDeferredUntil, now < until { return false }
+        let weekday = Calendar.current.component(.weekday, from: now) // 1 = Sun
+        if preferences.workdayWeekdaysOnly, !(2...6).contains(weekday) { return false }
+        let minute = TimeFormatting.minutesFromMidnight(of: now)
+        let latestEnd = DayType.allCases.map { template(for: $0).endMinute }.max() ?? 24 * 60
+        return minute >= DayStartDetector.earliestHour * 60 && minute < latestEnd
+    }
+
+    /// Puts the morning sheet up when it's due — the app's first page of the
+    /// day. Asked on launch, on coming to the front, and when the Mac notices
+    /// you've sat down.
+    func presentMorningIfDue(now: Date = Date()) {
+        guard activePanel == nil, pendingReflection == nil, isMorningDue(at: now) else { return }
+        activePanel = .morning
+        bringWindowToFront?()
+        pilotLog.record(.morningShown)
+    }
+
+    /// Opens the sheet on demand — to look at the plan, or change the day.
+    func openMorningSheet() {
+        activePanel = .morning
+    }
+
+    /// "Start my day": the day becomes what was chosen, the plan is made, and
+    /// its first block starts if it's due now.
+    func startDay(as choice: MorningChoice, now: Date = Date()) {
+        let guess = dayTypeGuess(now: now)
+        dayContextStore.markStarted(choice.dayType, isUnusual: choice == .different,
+                                    at: now, for: DayRows.key(for: now))
+        // A new kind of day is a new plan, not a replan of the old one.
+        todayPlan = nil
+        pinnedAnchors = [:]
+        planChange = nil
+        pilotLog.record(.morningAnswered(guessed: guess.dayType.rawValue, answer: choice.rawValue))
+        activePanel = nil
+        refreshPlan(now: now)
+        startPlannedBlockIfDue(now: now)
+    }
+
+    /// "Not today": no plan, and no asking again until tomorrow.
+    func skipMorning(now: Date = Date()) {
+        dayContextStore.markMorningSkipped(for: DayRows.key(for: now))
+        pilotLog.record(.morningAnswered(guessed: dayTypeGuess(now: now).dayType.rawValue,
+                                         answer: "skipped"))
+        activePanel = nil
+    }
+
+    /// Closed without an answer: ask again in a while.
+    func deferMorning(now: Date = Date()) {
+        morningDeferredUntil = now.addingTimeInterval(30 * 60)
+        activePanel = nil
+    }
+
+    private func startPlannedBlockIfDue(now: Date) {
+        guard activeSession == nil, let block = todayPlan?.block(at: now),
+              block.source != .calendar, block.start <= now.addingTimeInterval(5 * 60),
+              let typeId = block.typeId, sessionTypeStore.config(for: typeId) != nil else { return }
+        let minutes = Int((block.end.timeIntervalSince(now) / 60).rounded())
+        guard minutes >= 5 else { return }
+        selectedTypeId = typeId
+        selectPreset(minutes)
+        startSession(via: .plan)
+    }
+
+    // MARK: - Autopilot
+
+    /// The plan is guiding the day here: the Mac, prompts on, a started day,
+    /// and not paused.
+    var isPiloting: Bool {
+        #if os(macOS)
+        return preferences.autopilotLevel.prompts && todayPlan != nil && !isPilotPaused()
+        #else
+        return false
+        #endif
+    }
+
+    /// The bar's "Recommend next" and the plan's prompts say the same thing;
+    /// only one of them speaks. While the plan is prompting, it's the prompt.
+    var showsSuggestions: Bool { !isPiloting }
+
+    func isPilotPaused(at now: Date = Date()) -> Bool {
+        pilotPausedUntil.map { now < $0 } ?? false
+    }
+
+    /// One look at the day, every few seconds on the Mac: is someone away,
+    /// and is it nearly time for something else? If so, say so — and leave
+    /// the doing to you.
+    func pilotTick(now: Date = Date(), secondsSinceInput: TimeInterval) {
+        noteAway(now: now, secondsSinceInput: secondsSinceInput)
+        noteBreakInput(now: now, secondsSinceInput: secondsSinceInput)
+        guard preferences.autopilotLevel.prompts, let plan = todayPlan,
+              !isPilotPaused(at: now) else {
+            if pilotOffer != nil { pilotOffer = nil }
+            return
+        }
+        let dayEnd = TimeOfDay.date(fromMinuteOfDay: template(for: todayContext.resolvedDayType).endMinute,
+                                    on: now)
+        // Asked as if you're here: a prompt already up shouldn't vanish
+        // because you stepped away for a minute — it'll be there when you're
+        // back. Presence only decides whether a new one is raised.
+        let decision = Autopilot.decide(Autopilot.Situation(
+            now: now, plan: plan, sessionTypeId: activeSession?.typeId,
+            sessionEnd: activeSession?.targetEndDate,
+            userPresent: true, dayEnd: dayEnd))
+
+        // A prompt already up stays until it's answered — or until it no
+        // longer stands: a session switched by hand, a meeting moved.
+        if let offer = pilotOffer {
+            // "Your day is done" stands whatever's running: it's about the
+            // day, not the session.
+            let isDayEnd = offer.block.id == Self.dayEndId && now >= dayEnd
+            if !isDayEnd, !Self.sameIntent(offer.action, decision) { pilotOffer = nil }
+            return
+        }
+        if let quiet = pilotQuietUntil, now < quiet { return }
+        // Nobody to tell: raise it when they're back.
+        guard secondsSinceInput < 120 else { return }
+        // Not over an open panel or an unanswered question.
+        guard activePanel == nil, pendingReflection == nil else { return }
+
+        // Past the planned end of the day: offer to end it, whatever else
+        // the plan would say.
+        if now >= dayEnd {
+            pilotOffer = PilotOffer(action: .end, block: Self.dayEndBlock(at: dayEnd), dueAt: dayEnd)
+            pilotLog.record(.pilotOffered(typeId: ""))
+            return
+        }
+
+        switch decision {
+        case .none:
+            return
+        case .end:
+            let leaving = plan.blocks.first {
+                $0.eventKind?.isAway == true
+                    && $0.start.addingTimeInterval(-DayPlanner.travelBuffer) <= now && $0.end > now
+            }
+            let block = leaving ?? Self.dayEndBlock(at: dayEnd)
+            pilotOffer = PilotOffer(action: .end, block: block, dueAt: now)
+            pilotLog.record(.pilotOffered(typeId: ""))
+        case .start(let block), .switchTo(let block):
+            guard let typeId = block.typeId, sessionTypeStore.config(for: typeId) != nil else { return }
+            // Counting down to when it's time: a calendar event's start, your
+            // session's own time being up, or — with nothing running — the
+            // block's start. Already past, the prompt says it's time.
+            let dueAt: Date
+            if block.source == .calendar {
+                dueAt = block.start
+            } else {
+                dueAt = activeSession?.targetEndDate ?? block.start
+            }
+            pilotOffer = PilotOffer(action: decision, block: block, dueAt: dueAt)
+            pilotLog.record(.pilotOffered(typeId: typeId))
+        }
+    }
+
+    /// Something you leave the desk for: a workout or lunch, from the plan or
+    /// the calendar — any block that isn't focus and isn't the short break
+    /// between focus blocks. Its prompt says it's due rather than counting
+    /// you into it.
+    func isDeparture(_ block: PlannedBlock) -> Bool {
+        guard block.source != .rest, let typeId = block.typeId,
+              let config = sessionTypeStore.config(for: typeId) else { return false }
+        return config.mode == .break
+    }
+
+    /// What a prompt says at a given moment: counting down to its time, then
+    /// what it's time for, and what the button does.
+    func promptText(for offer: PilotOffer, at date: Date) -> (title: String, detail: String, action: String) {
+        let left = Int(offer.dueAt.timeIntervalSince(date).rounded(.up))
+        let countdown = left > 0 ? "\(left / 60):\(String(format: "%02d", left % 60))" : nil
+        let running = activeSession.flatMap { sessionTypeStore.displayConfig(for: $0.typeId) }
+        switch offer.action {
+        case .none:
+            return ("", "", "")
+        case .end:
+            if offer.block.id == Self.dayEndId {
+                let detail = running.map { "\($0.name) keeps going until you end the day." }
+                    ?? "Wrap up whenever you’re ready."
+                return ("Your day is done", detail, "End my day")
+            }
+            let detail = running.map { "\($0.name) keeps going until you end it." } ?? ""
+            return ("Time to leave for “\(offer.block.title)”", detail, "End session")
+        case .start(let block), .switchTo(let block):
+            let name = block.title
+            let title: String
+            if isDeparture(block) {
+                title = countdown.map { "\(name) in \($0)" } ?? "\(name) is due"
+            } else if block.source == .rest {
+                title = countdown.map { "Break in \($0)" } ?? "Time for a break"
+            } else if block.source == .calendar {
+                title = countdown.map { "\(name) in \($0)" } ?? "\(name) is starting"
+            } else {
+                title = countdown.map { "\(name) in \($0)" } ?? "Time for \(name.lowercased())"
+            }
+            let until = TimeFormatting.compactClock(of: block.end)
+            let detail: String
+            if let running {
+                detail = "\(running.name) keeps going until you switch."
+            } else if isDeparture(block) {
+                detail = "Go when you’re ready."
+            } else {
+                detail = "\(name) until \(until), as planned."
+            }
+            return (title, detail, running == nil ? "Start" : "Switch now")
+        }
+    }
+
+    private static func sameIntent(_ a: Autopilot.Action, _ b: Autopilot.Action) -> Bool {
+        switch (a, b) {
+        case (.start(let x), .start(let y)), (.switchTo(let x), .switchTo(let y)): x.typeId == y.typeId
+        case (.end, .end): true
+        default: false
+        }
+    }
+
+    /// The prompt's button: switch, start, or end — your call, made.
+    func acceptPilotOffer() {
+        guard let offer = pilotOffer else { return }
+        pilotOffer = nil
+        let now = Date()
+        switch offer.action {
+        case .none:
+            return
+        case .start(let block), .switchTo(let block):
+            guard let typeId = block.typeId, sessionTypeStore.config(for: typeId) != nil else { return }
+            selectedTypeId = typeId
+            selectPreset(max(5, Int((block.end.timeIntervalSince(now) / 60).rounded())))
+            startSession(via: .autopilot, asksAboutOutgoing: false)
+        case .end:
+            if offer.block.id == Self.dayEndId {
+                endDay(now: now)
+                return
+            }
+            guard let session = activeSession else { return }
+            recordSession(session: session, elapsed: session.elapsed, via: .autopilot)
+            cleanupSession()
+            syncService.push()
+        }
+    }
+
+    // MARK: - Ending the day
+
+    static let dayEndId = "day-end"
+
+    private static func dayEndBlock(at dayEnd: Date) -> PlannedBlock {
+        PlannedBlock(id: dayEndId, start: dayEnd, end: dayEnd, typeId: nil,
+                     title: "Your day", source: .calendar)
+    }
+
+    var isDayEnded: Bool { todayContext.endedAt != nil }
+
+    /// "End my day": whatever's running is logged and stopped, the rest of
+    /// the plan goes, and Cadence is quiet until tomorrow — then the wrap-up.
+    /// What didn't happen just didn't happen; nothing is marked as missed.
+    func endDay(now: Date = Date()) {
+        if let session = activeSession {
+            recordSession(session: session, elapsed: session.elapsed, via: .end)
+            cleanupSession()
+            syncService.push()
+        }
+        pilotOffer = nil
+        posturePrompt = nil
+        awayReturn = nil
+        isIdleNudgeVisible = false
+        dayContextStore.markEnded(now, for: DayRows.key(for: now))
+        let plannedEnd = TimeOfDay.date(fromMinuteOfDay: template(for: todayContext.resolvedDayType).endMinute,
+                                        on: now)
+        pilotLog.record(.dayEnded(minutesEarly: Int(plannedEnd.timeIntervalSince(now) / 60)))
+        refreshPlan(now: now)
+        activePanel = .wrapUp
+        bringWindowToFront?()
+    }
+
+    /// Back on: the plan picks up from now, and prompts come back.
+    func resumeDay(now: Date = Date()) {
+        dayContextStore.markEnded(nil, for: DayRows.key(for: now))
+        pilotQuietUntil = nil
+        pilotLog.record(.dayResumed)
+        if activePanel == .wrapUp { activePanel = nil }
+        refreshPlan(now: now)
+    }
+
+    /// Today in a few facts, for the wrap-up: each type's time, longest first.
+    func todaysTotals() -> [(config: SessionTypeConfig, minutes: Int)] {
+        let stats = statsStore.today
+        return sessionTypeStore.orderedTypes
+            .map { ($0, stats.minutes(for: $0.id)) }
+            .filter { $0.1 > 0 }
+            .sorted { $0.1 > $1.1 }
+    }
+
+    /// The wrap-up's "How was today?", filed as an entry at the day's end.
+    func saveDayNote(_ text: String, now: Date = Date()) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        statsStore.recordNote(SessionReflection(notes: trimmed), at: now)
+        syncService.push()
+    }
+
+    /// The let-it-go button: at the day's end it's carrying on, not skipping.
+    func skipLabel(for offer: PilotOffer) -> String {
+        offer.block.id == Self.dayEndId ? "Keep going" : "Skip"
+    }
+
+    /// "+10m" asks again in ten minutes. "Skip" lets this one go: a planned
+    /// anchor comes out of today's plan, anything else is left alone until
+    /// it's over.
+    func skipPilotOffer(snooze: Bool) {
+        guard let offer = pilotOffer else { return }
+        pilotOffer = nil
+        if snooze {
+            pilotQuietUntil = Date().addingTimeInterval(10 * 60)
+        } else if offer.block.id == Self.dayEndId {
+            // "Keep going": not asked again today.
+            pilotQuietUntil = Calendar.current.date(byAdding: .day, value: 1,
+                                                   to: Calendar.current.startOfDay(for: Date()))
+        } else if offer.block.source == .anchor {
+            let today = DayRows.key(for: Date())
+            var ids = skippedAnchors?.dayKey == today ? skippedAnchors?.ids ?? [] : []
+            ids.insert(offer.block.id.replacingOccurrences(of: "anchor-", with: ""))
+            skippedAnchors = (today, ids)
+            refreshPlan()
+        } else {
+            pilotQuietUntil = max(offer.block.end, Date().addingTimeInterval(60))
+        }
+        pilotLog.record(.pilotSkipped(typeId: offer.block.typeId ?? "", snoozed: snooze))
+    }
+
+    // MARK: - Interruptions
+
+    /// The one thing that needs you now, if anything — most pressing first.
+    /// One at a time: a stand-up prompt waits behind what's next.
+    enum Interruption: Equatable {
+        case offer(PilotOffer)
+        case away(AwaySpan)
+        case posture(PosturePhase)
+
+        /// Stays the same while it's the same question, however its countdown
+        /// ticks.
+        var key: String {
+            switch self {
+            case .offer(let offer): "offer-\(offer.block.id)"
+            case .away(let away): "away-\(away.from.timeIntervalSince1970)"
+            case .posture(let phase): "posture-\(phase.rawValue)"
+            }
+        }
+    }
+
+    var interruption: Interruption? {
+        if let pilotOffer { return .offer(pilotOffer) }
+        if let awayReturn { return .away(awayReturn) }
+        if let posturePrompt { return .posture(posturePrompt) }
+        return nil
+    }
+
+    /// Puts the interruption in front of whatever you're working in, with a
+    /// sound when it's something new.
+    private func updatePromptPanel() {
+        #if os(macOS)
+        guard !SyncService.isRunningTests else { return }
+        let current = interruption
+        if let key = current?.key, key != shownInterruptionKey {
+            notificationService.playPromptSound()
+        }
+        shownInterruptionKey = current?.key
+        promptPanel.update(isNeeded: current != nil, state: self)
+        #endif
+    }
+
+    /// Hands the day back to you until `date` — no prompts until then.
+    func pausePilot(until date: Date) {
+        pilotPausedUntil = date
+        pilotOffer = nil
+        pilotLog.record(.pilotPaused(untilMinute: TimeFormatting.minutesFromMidnight(of: date)))
+    }
+
+    func resumePilot() {
+        pilotPausedUntil = nil
+        pilotQuietUntil = nil
+    }
+
+    // MARK: - Breaks
+
+    /// The type a break of doing nothing runs as — the one the plan puts
+    /// between focus blocks.
+    var nothingBreakTypeId: String? {
+        let types = sessionTypeStore.orderedTypes
+        return types.first { $0.id == "break" }?.id ?? types.first { $0.mode == .break }?.id
+    }
+
+    var isOnNothingBreak: Bool {
+        guard let session = activeSession else { return false }
+        return session.typeId == nothingBreakTypeId
+    }
+
+    var breakOverlayHasDeferred: Bool {
+        #if os(macOS)
+        return breakOverlay.hasDeferred
+        #else
+        return true
+        #endif
+    }
+
+    /// Covers the screen for a break still under way, when asked to, and
+    /// takes the cover away otherwise.
+    private func updateBreakOverlay() {
+        #if os(macOS)
+        if isOnNothingBreak, !isInOvertime, preferences.breakCoversScreen {
+            breakOverlay.show(state: self)
+        } else {
+            breakOverlay.hide()
+            if !isOnNothingBreak { breakInterrupted = false }
+        }
+        #endif
+    }
+
+    /// Music plays through a break that wants it, and stops when the break
+    /// does — whichever way it ends. Only music the break started is paused.
+    private func updateBreakMusic() {
+        #if os(macOS)
+        if isOnNothingBreak && preferences.breakPlaysMusic {
+            if !breakMusic.isPlayingForBreak { breakMusic.play(playlist: preferences.breakPlaylist) }
+        } else {
+            breakMusic.pauseIfStartedByBreak()
+        }
+        #endif
+    }
+
+    /// The Music button on the break overlay and the session bar: on or off
+    /// now, and for breaks after this one.
+    func toggleBreakMusic() {
+        preferences.breakPlaysMusic.toggle()
+        updateBreakMusic()
+    }
+
+    /// Puts the plan's next step to you now rather than at the next tick —
+    /// after a session ends early, or the write-up that followed it closes.
+    private func promptWhatsNext() {
+        #if os(macOS)
+        // Ending it, or closing the write-up, was a click: you're here.
+        pilotTick(now: Date(), secondsSinceInput: 0)
+        #endif
+    }
+
+    /// "1 more minute": the overlay steps aside, once, then comes back.
+    func deferBreakOverlay() {
+        #if os(macOS)
+        breakOverlay.deferOneMinute(state: self)
+        #endif
+    }
+
+    /// "End break": over now, and on to whatever's next. No questions — a
+    /// break cut short is its own answer.
+    func endBreakEarly() {
+        guard let session = activeSession, isOnNothingBreak else { return }
+        recordSession(session: session, elapsed: session.elapsed, via: .end)
+        cleanupSession()
+        syncService.push()
+        promptWhatsNext()
+    }
+
+    /// Typing through a break is the break not happening. Noted once per
+    /// break, after a grace for finishing the click that started it.
+    private func noteBreakInput(now: Date, secondsSinceInput: TimeInterval) {
+        guard isOnNothingBreak, !isInOvertime, !breakInterrupted,
+              let session = activeSession, now.timeIntervalSince(session.startDate) > 20,
+              secondsSinceInput < 3 else { return }
+        breakInterrupted = true
+        pilotLog.record(.breakInterrupted)
+    }
+
+    // MARK: - Away
+
+    /// A stretch this long with no input counts as having gone.
+    static let awayAfter: TimeInterval = 10 * 60
+
+    /// Notices you leaving and coming back. A focus session doesn't carry on
+    /// without you — it ends at your last keystroke, so an hour away isn't
+    /// logged as an hour's work. Calls are exempt, since you can be on one
+    /// without touching anything, and so are breaks, where being away is the
+    /// point. Back after a while with nothing running, you're asked what the
+    /// time was, so lunch gets logged without logging it.
+    private func noteAway(now: Date, secondsSinceInput: TimeInterval) {
+        guard todayContext.startedAt != nil, todayContext.endedAt == nil else {
+            awaySince = nil
+            return
+        }
+        let lastInput = now.addingTimeInterval(-secondsSinceInput)
+        if secondsSinceInput >= Self.awayAfter {
+            if awaySince == nil { awaySince = lastInput }
+            if let session = activeSession,
+               let config = sessionTypeStore.config(for: session.typeId),
+               config.mode == .focus, session.typeId != sessionType(for: .meeting)?.id {
+                recordSession(session: session, elapsed: max(0, lastInput.timeIntervalSince(session.startDate)),
+                              via: .away)
+                cleanupSession()
+                syncService.push()
+            }
+            return
+        }
+        guard let since = awaySince else { return }
+        awaySince = nil
+        guard activeSession == nil, lastInput.timeIntervalSince(since) >= 15 * 60 else { return }
+        awayReturn = AwaySpan(from: since, to: lastInput, typeIds: awayChoices())
+    }
+
+    /// The anchors still to happen today (lunch, a workout), then a plain
+    /// break — what time away most likely was.
+    private func awayChoices() -> [String] {
+        let template = template(for: todayContext.resolvedDayType)
+        let focusTypeId = sessionType(for: .focusHold)?.id
+        let done = Set(statsStore.today.sessionLog.map(\.category))
+        var ids = template.anchors.map(\.typeId).filter { $0 != focusTypeId && !done.contains($0) }
+        if let breakType = sessionTypeStore.orderedTypes.first(where: { $0.id == "break" })?.id {
+            ids.append(breakType)
+        }
+        var seen = Set<String>()
+        return ids.filter { seen.insert($0).inserted && sessionTypeStore.config(for: $0) != nil }
+    }
+
+    /// Every other type, for when it was none of the likely ones.
+    func awayOtherTypes(_ away: AwaySpan) -> [SessionTypeConfig] {
+        sessionTypeStore.orderedTypes.filter { !away.typeIds.contains($0.id) }
+    }
+
+    /// Files the time away as a session of the chosen type, or as nothing.
+    func answerAway(typeId: String?) {
+        guard let away = awayReturn else { return }
+        awayReturn = nil
+        let minutes = Int(away.to.timeIntervalSince(away.from) / 60)
+        pilotLog.record(.awayAnswered(typeId: typeId, minutes: minutes))
+        guard let typeId, let config = sessionTypeStore.config(for: typeId) else { return }
+        let duration = away.to.timeIntervalSince(away.from)
+        let session = Session(typeId: typeId, mode: config.mode, totalDuration: duration,
+                              startDate: away.from, targetEndDate: away.to)
+        recordSession(session: session, elapsed: duration, via: .away)
+        syncService.push()
+        refreshPlan()
     }
 
     // MARK: - Posture
 
+    /// Switches posture — answering the prompt, or from the session bar's
+    /// own Stand up / Sit down before one was due.
     func acceptPostureSwitch() {
+        let prompted = posturePrompt != nil
         sitStandManager.toggle()
         posturePrompt = nil
+        pilotLog.record(.postureSwitched(to: sitStandManager.currentPhase, prompted: prompted))
     }
 
     func dismissPosturePrompt() {
+        pilotLog.record(.postureSnoozed(phase: sitStandManager.currentPhase))
         sitStandManager.dismissPrompt()
         posturePrompt = nil
     }
@@ -892,11 +1992,25 @@ final class AppState {
         mode = .day
         isIdleNudgeVisible = true
         bringWindowToFront?()
+        pilotLog.record(.idleNudgeShown)
     }
 
-    func dismissIdleNudge() {
+    /// `startingSession` when it's closed by its own Start Session button,
+    /// which is the nudge working rather than being waved away.
+    func dismissIdleNudge(startingSession: Bool = false) {
+        if isIdleNudgeVisible {
+            pilotLog.record(.idleNudgeClosed(startingSession: startingSession))
+        }
         isIdleNudgeVisible = false
         idleNudger.noteSessionActivity()
+    }
+
+    // MARK: - Day start
+
+    /// Called by IdleNudger the first time a day's sustained use is seen.
+    func noteDayStarted(_ start: DayStartDetector.DayStart) {
+        pilotLog.record(.dayStarted(restObserved: start.restObserved), at: start.at)
+        presentMorningIfDue()
     }
 
     // MARK: - Private
@@ -911,7 +2025,14 @@ final class AppState {
 
         timerEngine.onComplete = { [weak self] in
             guard let self, let session = self.activeSession else { return }
-            self.notificationService.sendSessionComplete(mode: session.mode)
+            // Under the autopilot the end of a block is the start of the
+            // next, and its countdown already says so — one notification,
+            // not two.
+            if self.isPiloting {
+                self.notificationService.playSessionEndSound()
+            } else {
+                self.notificationService.sendSessionComplete(mode: session.mode)
+            }
             self.beginOvertime()
         }
 
@@ -921,9 +2042,15 @@ final class AppState {
 
         sitStandManager.onPromptSwitch = { [weak self] suggestedPhase in
             guard let self else { return }
+            self.pilotLog.record(.posturePrompted(to: suggestedPhase))
             self.posturePrompt = suggestedPhase
+            #if os(macOS)
+            // The prompt panel puts it in front of whatever you're working
+            // in — no notification on top, and no window leaping forward.
+            #else
             self.notificationService.sendPostureSwitch(to: suggestedPhase)
             self.bringWindowToFront?()
+            #endif
         }
     }
 
@@ -931,7 +2058,11 @@ final class AppState {
     /// moves on — matching the old completion-screen overtime behavior.
     private func beginOvertime() {
         isInOvertime = true
-        bringWindowToFront?()
+        // The break is over; the overlay goes with it.
+        updateBreakOverlay()
+        // Every fifty minutes the window leaping forward would be the
+        // autopilot's opposite; its banner and notification are enough.
+        if !isPiloting { bringWindowToFront?() }
         overtimeTimer?.invalidate()
         overtimeTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             guard let self else { return }
@@ -950,9 +2081,15 @@ final class AppState {
     /// Logs the session and returns its entry, or nil when it was too short
     /// to keep — which is also the signal not to ask how it went.
     @discardableResult
-    private func recordSession(session: Session, elapsed: TimeInterval) -> SessionEntry? {
+    private func recordSession(session: Session, elapsed: TimeInterval,
+                               via source: PilotEvent.EndSource) -> SessionEntry? {
+        // Every end goes in the pilot log, the ones too short to keep
+        // included: a session abandoned in its first minute says something.
+        let kept = elapsed > 120
+        pilotLog.record(.sessionEnded(typeId: session.typeId, plannedSeconds: Int(session.totalDuration),
+                                      elapsedSeconds: Int(elapsed), via: source, kept: kept))
         // Drop trivially short sessions so they don't clutter the day's log.
-        guard elapsed > 120 else { return nil }
+        guard kept else { return nil }
         switch session.mode {
         case .focus:
             // The sit/stand timer is shared across focus-mode sessions, so
@@ -1041,10 +2178,12 @@ final class AppState {
             }
         }
         pendingReflection = nil
+        promptWhatsNext()
     }
 
     func dismissReflection() {
         pendingReflection = nil
+        promptWhatsNext()
     }
 
     /// Deletes the logged entry behind the open reflection form — the
@@ -1070,6 +2209,9 @@ final class AppState {
         calendarService.refreshNextEvent()
         websiteBlocker.deactivate()
         idleNudger.noteSessionActivity()
+        updateBreakOverlay()
+        updateBreakMusic()
+        refreshPlan()
     }
 
     private func updateMenuBarTitle() {
@@ -1089,8 +2231,10 @@ final class AppState {
     }
 
     private func checkMeetingWarning() {
+        // Time you've held for your own work isn't worth an interruption.
         guard !meetingWarningFired,
               let event = calendarService.nextEvent,
+              event.kind != .focusHold,
               timerEngine.isRunning
         else { return }
 
@@ -1098,6 +2242,7 @@ final class AppState {
         if secondsUntil <= Constants.Notification.meetingWarningLeadTime && secondsUntil > 0 {
             meetingWarningFired = true
             notificationService.sendMeetingWarning(
+                heading: event.kind == .meeting ? "Meeting Soon" : "Coming Up",
                 eventTitle: event.title ?? "Upcoming event",
                 minutesAway: max(1, Int(secondsUntil / 60))
             )

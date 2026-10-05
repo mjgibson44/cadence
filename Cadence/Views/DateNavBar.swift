@@ -126,19 +126,85 @@ private struct CalendarPickerButton: View {
 
 /// The + menu: a dropdown of the things worth adding, each coloured the way
 /// it appears in the day list.
+/// One thing the + menu offers.
+struct AddMenuItem: Identifiable {
+    let verb: String
+    let name: String
+    let icon: String
+    let color: Color
+    let action: () -> Void
+
+    var id: String { verb + name }
+
+    static func all(_ state: AppState) -> [AddMenuItem] {
+        day(state) + [
+            AddMenuItem(verb: "Add Entry", name: "Sleep", icon: "moon", color: Theme.nightBright) {
+                state.openSleepEntry()
+            },
+            AddMenuItem(verb: "Add Entry", name: "Habit", icon: "face.smiling", color: Theme.typePurple) {
+                state.activePanel = .habitEntry
+            },
+            AddMenuItem(verb: "Start", name: "Session", icon: "cursorarrow", color: Theme.accent) {
+                state.beginSessionFromMenu()
+            },
+            AddMenuItem(verb: "Add Entry", name: "Entry", icon: "heart", color: Theme.mood) {
+                state.beginNewEntry()
+            },
+        ]
+    }
+
+    /// The day's own items: plan it, then end it once it's going — or, once
+    /// it's ended, pick it back up.
+    private static func day(_ state: AppState) -> [AddMenuItem] {
+        if state.isDayEnded {
+            return [AddMenuItem(verb: "Resume", name: "My Day", icon: "sunrise", color: Theme.accent) {
+                state.resumeDay()
+            }]
+        }
+        var items = [AddMenuItem(verb: "Plan", name: "My Day", icon: "sunrise", color: Theme.accent) {
+            state.openMorningSheet()
+        }]
+        if state.todayContext.startedAt != nil {
+            items.append(AddMenuItem(verb: "End", name: "My Day", icon: "sunset", color: Theme.nightBright) {
+                state.endDay()
+            })
+        }
+        return items
+    }
+}
+
 struct AddMenuButton: View {
     let state: AppState
     @State private var isOpen = false
     @State private var isHovered = false
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    #endif
+
+    /// A phone opens its own menu under the header — big buttons near the
+    /// thumb that pressed +, rather than a sheet at the far end of the screen
+    /// with rows sized for a pointer.
+    private var opensUnderHeader: Bool {
+        #if os(iOS)
+        return sizeClass == .compact
+        #else
+        return false
+        #endif
+    }
 
     var body: some View {
+        let isShowing = isOpen || state.isAddMenuOpen
         Button {
-            isOpen.toggle()
+            if opensUnderHeader {
+                state.isAddMenuOpen.toggle()
+            } else {
+                isOpen.toggle()
+            }
         } label: {
             TypeIcon(symbol: "plus", size: DateNavBar.iconSize)
-                .foregroundStyle(isHovered || isOpen ? Theme.textPrimary : Theme.textSecondary)
+                .foregroundStyle(isHovered || isShowing ? Theme.textPrimary : Theme.textSecondary)
                 .frame(width: DateNavBar.buttonBox, height: DateNavBar.buttonBox)
-                .background(isHovered || isOpen ? Theme.chip : .clear)
+                .background(isHovered || isShowing ? Theme.chip : .clear)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
                 .frame(height: DateNavBar.buttonHit)
                 .contentShape(Rectangle())
@@ -148,17 +214,11 @@ struct AddMenuButton: View {
         .help("Add an entry")
         .cadenceDropdown(isPresented: $isOpen, sheetHeight: Self.panelHeight) {
             VStack(alignment: .leading, spacing: 2) {
-                row(verb: "Add Entry", name: "Sleep", icon: "moon", color: Theme.nightBright) {
-                    state.openSleepEntry()
-                }
-                row(verb: "Add Entry", name: "Habit", icon: "face.smiling", color: Theme.typePurple) {
-                    state.activePanel = .habitEntry
-                }
-                row(verb: "Start", name: "Session", icon: "cursorarrow", color: Theme.accent) {
-                    state.beginSessionFromMenu()
-                }
-                row(verb: "Add Entry", name: "Entry", icon: "heart", color: Theme.mood) {
-                    state.beginNewEntry()
+                ForEach(AddMenuItem.all(state)) { item in
+                    MenuRow(verb: item.verb, name: item.name, icon: item.icon, color: item.color) {
+                        isOpen = false
+                        item.action()
+                    }
                 }
             }
             .padding(8)
@@ -166,15 +226,54 @@ struct AddMenuButton: View {
         }
     }
 
-    /// Four rows and the padding around them — what the phone's sheet needs
-    /// to show the menu without a scroll.
-    private static let panelHeight: CGFloat = 4 * 33 + 16
+    /// Five rows and the padding around them.
+    private static let panelHeight: CGFloat = 5 * 33 + 16
+}
 
-    private func row(verb: String, name: String, icon: String, color: Color,
-                     action: @escaping () -> Void) -> some View {
-        MenuRow(verb: verb, name: name, icon: icon, color: color) {
-            isOpen = false
-            action()
+/// The phone's + menu: a card dropped from under the header, each choice a
+/// full-width button big enough for a thumb, over a dimmed page that closes
+/// it when tapped.
+struct AddMenuDropdown: View {
+    let state: AppState
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Color.black.opacity(0.45)
+                .ignoresSafeArea()
+                .onTapGesture { state.isAddMenuOpen = false }
+            VStack(spacing: 8) {
+                ForEach(AddMenuItem.all(state)) { item in
+                    Button {
+                        state.isAddMenuOpen = false
+                        item.action()
+                    } label: {
+                        HStack(spacing: 12) {
+                            TypeIcon(symbol: item.icon, size: 20)
+                                .foregroundStyle(item.color)
+                                .frame(width: 24)
+                            Text(item.name)
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundStyle(Theme.textPrimary)
+                            Spacer(minLength: 8)
+                            Text(item.verb)
+                                .font(.system(size: 14))
+                                .foregroundStyle(Theme.textSecondary)
+                        }
+                        .padding(.horizontal, 16)
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .background(Theme.chip)
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(item.verb) \(item.name)")
+                }
+            }
+            .padding(12)
+            .background(Theme.background)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+            .padding(.horizontal, 12)
+            .padding(.top, DateNavBar.height + 4)
         }
     }
 }

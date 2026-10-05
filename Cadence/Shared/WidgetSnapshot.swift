@@ -14,7 +14,8 @@ import SwiftUI
 /// widget renders with `Text(timerInterval:)` and
 /// `ProgressView(timerInterval:)` and ticks on its own — no timeline entry per
 /// second, and "+5m" costs one publish rather than one every second after it.
-/// `SyncService.pushPosture` already follows this rule, for the same reason.
+/// The sit/stand clock (`PostureState`) follows the same rule, for the same
+/// reason.
 struct WidgetSnapshot: Codable, Equatable {
 
     /// Bumped when a field the widgets rely on changes meaning. A snapshot

@@ -69,7 +69,9 @@ final class CloudKeyValueTransport: SyncTransport {
     }
 }
 
-/// Keeps the three history stores in step across devices.
+/// Keeps what's been recorded in step across devices: the session log, habits,
+/// sleep, session types, and the day's plan and ideal day. Not the session
+/// that's running — each device runs its own, and what it logs is what syncs.
 ///
 /// The flow is deliberately simple because the stores do the hard part: every
 /// record is timestamped, so "merge whatever the other device has, then
@@ -83,10 +85,14 @@ final class SyncService {
         /// Session type definitions — synced because session records reference
         /// them by id, so a type missing on one device renders as unknown.
         static let sessionTypes = "cadence.sync.sessionTypes"
-        /// The single in-flight session (or a tombstone when idle).
-        static let liveSession = "cadence.sync.liveSession"
-        /// The sit/stand clock that goes with it.
-        static let posture = "cadence.sync.posture"
+        /// What each day was: home or office, usual or not.
+        static let dayContexts = "cadence.sync.dayContexts"
+        /// The ideal day, one per day type.
+        static let dayTemplates = "cadence.sync.dayTemplates"
+
+        /// Every key. The running session and its sit/stand clock aren't
+        /// among them: each device runs its own, and only what it logs syncs.
+        static let all = [habits, sleep, sessions, sessionTypes, dayContexts, dayTemplates]
     }
 
     /// KVS caps at 1MB across all keys; warn well before that.
@@ -102,16 +108,6 @@ final class SyncService {
     /// can't disguise a read that's still broken.
     private(set) var lastError: String?
 
-    /// Called when another device starts, changes, or ends the live session.
-    /// `nil` means "no session running there now".
-    var onRemoteLiveSession: ((Session?) -> Void)?
-    /// The live-session record this device last wrote or accepted, so an
-    /// incoming copy can be compared without re-reading the transport.
-    private var liveSessionRecord: Mergeable<Session>?
-    /// Called when the sit/stand clock changes on another device.
-    var onRemotePosture: ((PostureState) -> Void)?
-    private var postureRecord: Mergeable<PostureState>?
-
     /// Mutable because a CloudKit transport that can't reach the server is
     /// swapped for key-value storage mid-launch — see `noteCloudKitFailure`.
     private var transport: SyncTransport
@@ -119,6 +115,8 @@ final class SyncService {
     private weak var sleepStore: SleepStore?
     private weak var statsStore: StatsStore?
     private weak var sessionTypeStore: SessionTypeStore?
+    private weak var dayContextStore: DayContextStore?
+    private weak var dayTemplateStore: DayTemplateStore?
     /// Guards against the upload we just made bouncing back as a "change".
     private var isApplyingRemote = false
     /// Coalesces bursts of edits (dragging across sleep cells, ticking several
@@ -151,14 +149,17 @@ final class SyncService {
         habitStore: HabitStore,
         sleepStore: SleepStore,
         statsStore: StatsStore,
-        sessionTypeStore: SessionTypeStore? = nil
+        sessionTypeStore: SessionTypeStore? = nil,
+        dayContextStore: DayContextStore? = nil,
+        dayTemplateStore: DayTemplateStore? = nil
     ) {
         self.habitStore = habitStore
         self.sleepStore = sleepStore
         self.statsStore = statsStore
         self.sessionTypeStore = sessionTypeStore
-        transport.trackedKeys = [Key.habits, Key.sleep, Key.sessions,
-                                 Key.sessionTypes, Key.liveSession, Key.posture]
+        self.dayContextStore = dayContextStore
+        self.dayTemplateStore = dayTemplateStore
+        transport.trackedKeys = Key.all
         transport.onExternalChange = { [weak self] keys in
             self?.pullRemoteChanges(keys: keys)
         }
@@ -171,6 +172,8 @@ final class SyncService {
         sleepStore.onChange = announce
         statsStore.onChange = announce
         sessionTypeStore?.onChange = announce
+        dayContextStore?.onChange = announce
+        dayTemplateStore?.onChange = announce
     }
 
     /// Sync that can't read is worse than no sync — it looks fine on whichever
@@ -258,61 +261,8 @@ final class SyncService {
         // Ask the server for anything new; the merge runs from the transport's
         // completion callback, since a fetch can't be synchronous.
         transport.refresh()
-        pullRemoteChanges(keys: [Key.habits, Key.sleep, Key.sessions,
-                                 Key.sessionTypes, Key.liveSession, Key.posture])
+        pullRemoteChanges(keys: Key.all)
         push()
-    }
-
-    // MARK: - Live session
-
-    /// Publishes the running session (or a tombstone when it ends). Stored as
-    /// absolute dates, so each device computes its own remaining time and no
-    /// countdown drift accumulates between them.
-    func pushLiveSession(_ session: Session?) {
-        guard !isApplyingRemote else { return }
-        let record = session.map { Mergeable($0) } ?? Mergeable<Session>.tombstone()
-        liveSessionRecord = record
-        guard let data = try? JSONEncoder().encode(record) else { return }
-        transport.set(data, forKey: Key.liveSession)
-        transport.synchronize()
-    }
-
-    /// Adopts the other device's session when its record is strictly newer.
-    /// Ties and older records are ignored, so this can't fight with a local
-    /// change made at the same moment.
-    private func pullLiveSession() {
-        guard let data = transport.data(forKey: Key.liveSession),
-              let remote = try? JSONDecoder().decode(Mergeable<Session>.self, from: data)
-        else { return }
-        if let mine = liveSessionRecord, remote.modified <= mine.modified { return }
-        liveSessionRecord = remote
-        onRemoteLiveSession?(remote.resolved)
-    }
-
-    // MARK: - Posture
-
-    /// Publishes the sit/stand clock. Stored as an anchor instant plus banked
-    /// totals — never a countdown — so a device reading this record later
-    /// arrives at the same remaining time instead of restarting the phase.
-    func pushPosture(_ state: PostureState) {
-        guard !isApplyingRemote, !isDisabled else { return }
-        let record = Mergeable(state)
-        postureRecord = record
-        guard let data = try? JSONEncoder().encode(record) else { return }
-        transport.set(data, forKey: Key.posture)
-        transport.synchronize()
-    }
-
-    /// Adopts the other device's clock when its record is strictly newer, on
-    /// the same terms as the live session it belongs to.
-    private func pullPosture() {
-        guard let data = transport.data(forKey: Key.posture),
-              let remote = try? JSONDecoder().decode(Mergeable<PostureState>.self, from: data),
-              let state = remote.resolved
-        else { return }
-        if let mine = postureRecord, remote.modified <= mine.modified { return }
-        postureRecord = remote
-        onRemotePosture?(state)
     }
 
     /// Uploads this device's records. Called after local edits and on sync.
@@ -333,6 +283,14 @@ final class SyncService {
         }
         if let data = sessionTypeStore?.syncPayload() {
             transport.set(data, forKey: Key.sessionTypes)
+            total += data.count
+        }
+        if let data = dayContextStore?.syncPayload() {
+            transport.set(data, forKey: Key.dayContexts)
+            total += data.count
+        }
+        if let data = dayTemplateStore?.syncPayload() {
+            transport.set(data, forKey: Key.dayTemplates)
             total += data.count
         }
         transport.synchronize()
@@ -364,13 +322,11 @@ final class SyncService {
         if keys.contains(Key.sessionTypes), let data = transport.data(forKey: Key.sessionTypes) {
             sessionTypeStore?.merge(remoteData: data)
         }
-        if keys.contains(Key.liveSession) {
-            pullLiveSession()
+        if keys.contains(Key.dayContexts), let data = transport.data(forKey: Key.dayContexts) {
+            dayContextStore?.merge(remoteData: data)
         }
-        // After the session: adopting a session starts the clock, and this
-        // then hands it the phase it's really at on the other device.
-        if keys.contains(Key.posture) {
-            pullPosture()
+        if keys.contains(Key.dayTemplates), let data = transport.data(forKey: Key.dayTemplates) {
+            dayTemplateStore?.merge(remoteData: data)
         }
         lastSyncedAt = Date()
         isApplyingRemote = false

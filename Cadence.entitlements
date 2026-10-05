@@ -27,5 +27,19 @@
     <array>
         <string>iCloud.com.mjgibson44.cadence</string>
     </array>
+    <!-- BreakMusic plays a playlist during a break. Scoped to the two
+         access groups Music declares for exactly this — playing, and reading
+         playlist names for the picker — rather than the blanket Apple Events
+         exception that was removed in #15. -->
+    <key>com.apple.security.scripting-targets</key>
+    <dict>
+        <key>com.apple.Music</key>
+        <array>
+            <string>com.apple.Music.playback</string>
+            <string>com.apple.Music.library.read</string>
+        </array>
+    </dict>
+    <key>com.apple.security.automation.apple-events</key>
+    <true/>
 </dict>
 </plist>

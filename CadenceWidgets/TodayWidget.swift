@@ -73,7 +73,7 @@ struct TodayView: View {
                      : "until \(active.targetEndDate.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute()))")
                     .font(.system(size: 11))
                     .foregroundStyle(active.isOvertime(at: entry.date)
-                                     ? Theme.statusWarn : Theme.textSecondary)
+                                     ? type.color : Theme.textSecondary)
                     .lineLimit(1)
                     .padding(.top, 7)
             } else if let suggestion = snapshot.suggestion,

@@ -185,3 +185,22 @@ final class SettingStepperTests: XCTestCase {
         XCTAssertEqual(stepper(5, range: 5...180, step: 5).neighbour(up: false), 5)
     }
 }
+
+extension PreferencesTests {
+    /// Breaks default to five minutes now. A file still on the old ten-minute
+    /// default moves to five once; a length chosen since is kept.
+    func testTheOldTenMinuteBreakDefaultMovesToFive() throws {
+        XCTAssertEqual(PreferencesStore.Default.breakBlockMinutes, 5)
+        let old = try JSONDecoder().decode(PreferencesStore.Stored.self,
+                                           from: Data(#"{"breakBlockMinutes":10}"#.utf8))
+        XCTAssertEqual(PreferencesStore.migrated(old).breakBlockMinutes, 5)
+
+        let chosen = try JSONDecoder().decode(PreferencesStore.Stored.self,
+                                              from: Data(#"{"breakBlockMinutes":15}"#.utf8))
+        XCTAssertEqual(PreferencesStore.migrated(chosen).breakBlockMinutes, 15)
+
+        let current = try JSONDecoder().decode(PreferencesStore.Stored.self,
+                                               from: Data(#"{"breakBlockMinutes":10,"breakDefaultRevision":1}"#.utf8))
+        XCTAssertEqual(PreferencesStore.migrated(current).breakBlockMinutes, 10)
+    }
+}

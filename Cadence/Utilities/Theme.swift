@@ -115,6 +115,9 @@ struct CheckBox: View {
 struct ChipButton: View {
     let label: String
     var prominent: Bool = false
+    /// A prominent chip's fill — a prompt passes the colour of the session
+    /// it's about.
+    var tint: Color = Theme.accent
     let action: () -> Void
     @State private var isHovered = false
 
@@ -127,11 +130,45 @@ struct ChipButton: View {
                 .foregroundStyle(prominent ? Theme.onFill : Theme.textPrimary)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(prominent ? Theme.accent : (isHovered ? Theme.chipPressed : Theme.chip))
+                .background(prominent ? tint : (isHovered ? Theme.chipPressed : Theme.chip))
                 .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
+    }
+}
+
+/// A chip that opens a menu: its current value and an up-down chevron, in
+/// the same chip as `ChipButton` so the two read as one family.
+struct MenuChipLabel: View {
+    let text: String
+    /// Quieter text, for a value that means "nothing chosen".
+    var isDimmed: Bool = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(text)
+                .lineLimit(1)
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.system(size: 10, weight: .semibold))
+        }
+        .font(.system(size: 14, weight: .semibold))
+        .foregroundStyle(isDimmed ? Theme.textSecondary : Theme.textPrimary)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(Theme.chip)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+    }
+}
+
+extension View {
+    /// The `Menu` settings that let a `MenuChipLabel` draw as itself rather
+    /// than as a system pop-up button.
+    func menuChipStyle() -> some View {
+        menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
     }
 }
 

@@ -62,7 +62,7 @@ struct ActiveSessionScreen: View {
             Text(sessionClockText(state: state, session: session))
                 .font(.system(size: 84, weight: .bold))
                 .monospacedDigit()
-                .foregroundStyle(state.isInOvertime ? Theme.statusWarn : Theme.textPrimary)
+                .foregroundStyle(state.isInOvertime ? config.color : Theme.textPrimary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.4)
                 .padding(.top, 24)
@@ -76,7 +76,7 @@ struct ActiveSessionScreen: View {
 
             SessionProgressBar(
                 fraction: state.isInOvertime ? 1 : session.progress,
-                color: state.isInOvertime ? Theme.statusWarn : config.color,
+                color: config.color,
                 height: 18
             )
             .padding(.top, 28)

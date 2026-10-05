@@ -47,7 +47,8 @@ enum Constants {
     /// suggestion engine reads `PreferencesStore`, not these.
     enum Suggestions {
         static let focusBlockMinutes: Int = 50    // matches sit duration
-        static let breakMinutes: Int = 10
+        /// A few minutes of nothing between focus blocks.
+        static let breakMinutes: Int = 5
     }
 }
 

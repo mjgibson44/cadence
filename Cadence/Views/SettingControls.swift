@@ -3,6 +3,41 @@ import SwiftUI
 /// The controls the settings sections and the first-run flow share, so a
 /// choice looks the same wherever you are asked to make it.
 
+/// Settings' type scale, in one place so every section reads alike: section
+/// titles at the page title's size, rows smaller, their explanations smaller
+/// still.
+enum SettingsFont {
+    static let sectionTitle = Font.system(size: 22, weight: .bold)
+    static let label = Font.system(size: 15)
+    static let detail = Font.system(size: 13)
+    /// A paragraph explaining a section or a list.
+    static let body = Font.system(size: 14)
+}
+
+/// Settings' measure: text-heavy, so it never needs to run wide, and a
+/// section reads as one block with room above and below it.
+enum SettingsLayout {
+    static let maxWidth: CGFloat = 640
+    static let gutter: CGFloat = 24
+    static let sectionPadding: CGFloat = 36
+}
+
+extension View {
+    /// Caps to the settings measure, centred, inside the page's gutters.
+    func settingsColumn() -> some View {
+        frame(maxWidth: SettingsLayout.maxWidth, alignment: .leading)
+            .padding(.horizontal, SettingsLayout.gutter)
+            .frame(maxWidth: .infinity)
+    }
+
+    /// One settings section: the measure, with room above and below so where
+    /// one ends and the next begins shows at a glance.
+    func settingsSection() -> some View {
+        padding(.vertical, SettingsLayout.sectionPadding)
+            .settingsColumn()
+    }
+}
+
 /// A labelled number with a minus and a plus — for the lengths (a posture
 /// phase, a recommended block, how long you can go without a session) that
 /// want a range rather than a handful of presets.
@@ -29,12 +64,12 @@ struct SettingStepper: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(label)
-                    .font(.system(size: 18))
+                    .font(SettingsFont.label)
                     .foregroundStyle(isEnabled ? Theme.textPrimary : Theme.textTertiary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let detail {
                     Text(detail)
-                        .font(.system(size: 14))
+                        .font(SettingsFont.detail)
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -102,11 +137,11 @@ struct SettingTimeRange: View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(label)
-                    .font(.system(size: 18))
+                    .font(SettingsFont.label)
                     .foregroundStyle(isEnabled ? Theme.textPrimary : Theme.textTertiary)
                 if let detail {
                     Text(detail)
-                        .font(.system(size: 14))
+                        .font(SettingsFont.detail)
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -122,13 +157,26 @@ struct SettingTimeRange: View {
     }
 
     private func timeField(_ caption: String, minute: Binding<Int>) -> some View {
+        TimeOfDayField(caption: caption, minute: minute)
+            .accessibilityLabel("\(label) \(caption.lowercased())")
+    }
+}
+
+/// A wall-clock time on a chip, optionally captioned — "From 8:00".
+struct TimeOfDayField: View {
+    var caption: String? = nil
+    @Binding var minute: Int
+
+    var body: some View {
         HStack(spacing: 8) {
-            Text(caption)
-                .font(.system(size: 15))
-                .foregroundStyle(Theme.textSecondary)
+            if let caption {
+                Text(caption)
+                    .font(SettingsFont.body)
+                    .foregroundStyle(Theme.textSecondary)
+            }
             DatePicker("", selection: Binding(
-                get: { TimeOfDay.date(fromMinuteOfDay: minute.wrappedValue) },
-                set: { minute.wrappedValue = TimeOfDay.minuteOfDay(from: $0) }
+                get: { TimeOfDay.date(fromMinuteOfDay: minute) },
+                set: { minute = TimeOfDay.minuteOfDay(from: $0) }
             ), displayedComponents: .hourAndMinute)
                 .labelsHidden()
                 #if os(macOS)
@@ -142,7 +190,6 @@ struct SettingTimeRange: View {
         .padding(.vertical, 6)
         .background(Theme.chip)
         .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
-        .accessibilityLabel("\(label) \(caption.lowercased())")
     }
 }
 
@@ -178,12 +225,12 @@ struct SettingToggle: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(label)
-                    .font(.system(size: 18))
+                    .font(SettingsFont.label)
                     .foregroundStyle(Theme.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let detail {
                     Text(detail)
-                        .font(.system(size: 14))
+                        .font(SettingsFont.detail)
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -203,12 +250,12 @@ struct SettingsSectionTitle: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title)
-                .font(.system(size: 18, weight: .bold))
+                .font(SettingsFont.sectionTitle)
                 .foregroundStyle(Theme.textPrimary)
                 .scalableTitle()
             if let detail {
                 Text(detail)
-                    .font(.system(size: 14))
+                    .font(SettingsFont.body)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

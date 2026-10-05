@@ -5,8 +5,26 @@ import UniformTypeIdentifiers
 /// blocking per type), the sit/stand ratio, what Cadence recommends next, the
 /// idle reminder and the hours it keeps, blocked websites, sync, calendar
 /// selection, and the way back to the first-run flow.
+/// Settings in four groups, so no one page has to hold all of it.
+enum SettingsTab: String, CaseIterable, Identifiable {
+    case day, sessions, habits, focus, general
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .day: "Day"
+        case .sessions: "Sessions"
+        case .habits: "Habits"
+        case .focus: "Focus & breaks"
+        case .general: "General"
+        }
+    }
+}
+
 struct SettingsSheet: View {
     @Bindable var state: AppState
+    @State private var tab: SettingsTab = .day
 
     var body: some View {
         VStack(spacing: 0) {
@@ -24,28 +42,89 @@ struct SettingsSheet: View {
                 // Cancels the hover box's slack so the X stays on the gutter.
                 .padding(.trailing, -5)
             }
-            .padding(.horizontal, 24)
+            .settingsColumn()
             .padding(.top, 20)
-            .padding(.bottom, 20)
+            .padding(.bottom, 12)
+
+            // One line under the title: as it is when it fits, scrolling
+            // sideways on a window too narrow for it rather than wrapping.
+            ViewThatFits(in: .horizontal) {
+                tabRow
+                ScrollView(.horizontal, showsIndicators: false) { tabRow }
+            }
+            .settingsColumn()
+            .padding(.bottom, 12)
 
             Rectangle().fill(Theme.divider).frame(height: 1)
 
+            // Unpadded, so the rules between sections run the full width of
+            // the page; each section keeps to the measure itself.
             ScrollView {
-                SettingsContent(state: state)
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 20)
+                SettingsContent(state: state, tab: tab)
             }
+            // A new tab opens at its top, not wherever the last one was left.
+            .id(tab)
         }
         .background(Theme.background)
+    }
+
+    private var tabRow: some View {
+        HStack(spacing: 2) {
+            ForEach(SettingsTab.allCases) { option in
+                SettingsTabButton(label: option.label, isSelected: tab == option) {
+                    tab = option
+                }
+            }
+        }
+        // Pulled back out by the chip's own padding, so the first tab's text
+        // sits on the gutter the title and the sections keep.
+        .padding(.horizontal, -SettingsTabButton.horizontalPadding)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// One of the tabs under the Settings title: the chip the page's own mode
+/// tabs wear, so the two rows read as one family.
+private struct SettingsTabButton: View {
+    let label: String
+    let isSelected: Bool
+    let action: () -> Void
+    @State private var isHovered = false
+
+    static let horizontalPadding: CGFloat = 10
+
+    var body: some View {
+        Button(action: action) {
+            Text(label)
+                .font(.system(size: 16, weight: .semibold))
+                .lineLimit(1)
+                .fixedSize()
+                .foregroundStyle(isSelected || isHovered ? Theme.textPrimary : Theme.textSecondary)
+                .padding(.horizontal, Self.horizontalPadding)
+                .padding(.vertical, 7)
+                .background(isSelected ? Theme.chip : (isHovered ? Theme.chipPressed.opacity(0.5) : .clear))
+                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
 /// The settings sections — kept ScrollView-free so snapshots can render it.
+/// Shows one tab's sections, or every section when no tab is given.
 struct SettingsContent: View {
     @Bindable var state: AppState
+    var tab: SettingsTab? = nil
 
     @State private var newSiteText = ""
     @State private var isAddingSite = false
+    @State private var newBreakSiteText = ""
+    @State private var weekReview: String?
+    @State private var musicPlaylists: [String] = []
+    @State private var isWritingReview = false
+    @State private var isAddingBreakSite = false
     @FocusState private var focusedHabitId: String?
     @State private var pendingDeletion: PendingDeletion?
     @State private var isConfirmingReset = false
@@ -77,25 +156,23 @@ struct SettingsContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            habitsSection
-            sectionDivider
-            sessionTypesSection
-            sectionDivider
-            postureSection
-            sectionDivider
-            recommendationsSection
-            sectionDivider
-            #if os(macOS)
-            remindersSection
-            sectionDivider
-            #endif
-            websitesSection
-            sectionDivider
-            syncSection
-            sectionDivider
-            calendarSection
-            sectionDivider
-            resetSection
+            switch tab {
+            case .day: daySections
+            case .sessions: sessionSections
+            case .habits: habitsSection.settingsSection()
+            case .focus: focusSections
+            case .general: generalSections
+            case nil:
+                daySections
+                sectionDivider
+                sessionSections
+                sectionDivider
+                habitsSection.settingsSection()
+                sectionDivider
+                focusSections
+                sectionDivider
+                generalSections
+            }
         }
         .onAppear { state.websiteBlocker.refreshSafariExtensionState() }
         .onDisappear { state.habitStore.pruneEmptyNames() }
@@ -128,17 +205,59 @@ struct SettingsContent: View {
         }
     }
 
+    // MARK: - Tabs
+
+    /// How the day goes: its shape, how much runs itself, the calendar it's
+    /// planned around, and how the week went.
+    @ViewBuilder private var daySections: some View {
+        idealDaySection.settingsSection()
+        sectionDivider
+        autopilotSection.settingsSection()
+        sectionDivider
+        calendarSection.settingsSection()
+        sectionDivider
+        weekSection.settingsSection()
+    }
+
+    /// What a session can be, and how it runs.
+    @ViewBuilder private var sessionSections: some View {
+        sessionTypesSection.settingsSection()
+        sectionDivider
+        postureSection.settingsSection()
+        sectionDivider
+        recommendationsSection.settingsSection()
+    }
+
+    /// Keeping work work and breaks breaks.
+    @ViewBuilder private var focusSections: some View {
+        #if os(macOS)
+        remindersSection.settingsSection()
+        sectionDivider
+        #endif
+        websitesSection.settingsSection()
+        sectionDivider
+        breaksSection.settingsSection()
+    }
+
+    @ViewBuilder private var generalSections: some View {
+        syncSection.settingsSection()
+        sectionDivider
+        resetSection.settingsSection()
+    }
+
+    /// Edge to edge: the sections keep to the measure, the rules between
+    /// them don't.
     private var sectionDivider: some View {
         Rectangle()
             .fill(Theme.divider)
             .frame(height: 1)
-            .padding(.vertical, 28)
+            .frame(maxWidth: .infinity)
     }
 
     private func sectionHeader(_ title: String, buttonLabel: String, action: @escaping () -> Void) -> some View {
         HStack {
             Text(title)
-                .font(.system(size: 18, weight: .bold))
+                .font(SettingsFont.sectionTitle)
                 .foregroundStyle(Theme.textPrimary)
                 .scalableTitle()
             Spacer(minLength: 8)
@@ -171,7 +290,7 @@ struct SettingsContent: View {
             ), range: PreferencesStore.Limits.phaseMinutes)
 
             Text(postureRatioSummary)
-                .font(.system(size: 14))
+                .font(SettingsFont.detail)
                 .foregroundStyle(Theme.textSecondary)
         }
     }
@@ -215,16 +334,6 @@ struct SettingsContent: View {
                 isEnabled: state.preferences.suggestionsEnabled
             )
 
-            SettingStepper(
-                label: "Break",
-                value: Binding(
-                    get: { state.preferences.breakBlockMinutes },
-                    set: { state.preferences.breakBlockMinutes = $0 }
-                ),
-                range: PreferencesStore.Limits.blockMinutes,
-                isEnabled: state.preferences.suggestionsEnabled
-            )
-
             SettingToggle(
                 label: "Work around my calendar",
                 detail: "Shortens a suggestion so it lands before your next event, and "
@@ -251,6 +360,8 @@ struct SettingsContent: View {
                 detail: "A nudge when you're at the computer working, but haven't "
                     + "started a session."
             )
+
+            LaunchAtLoginToggle()
 
             SettingToggle(label: "Remind me when I'm working without a session", isOn: Binding(
                 get: { state.idleNudgesEnabled },
@@ -297,14 +408,14 @@ struct SettingsContent: View {
     private var resetSection: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Reset")
-                .font(.system(size: 18, weight: .bold))
+                .font(SettingsFont.sectionTitle)
                 .foregroundStyle(Theme.textPrimary)
                 .scalableTitle()
                 .padding(.bottom, 16)
 
             HStack {
                 Text("Run the setup walkthrough again")
-                    .font(.system(size: 18))
+                    .font(SettingsFont.label)
                     .foregroundStyle(Theme.textPrimary)
                 Spacer(minLength: 8)
                 ChipButton(label: "Set Up…") {
@@ -318,7 +429,7 @@ struct SettingsContent: View {
 
             HStack {
                 Text("Erase all sessions, habits and sleep")
-                    .font(.system(size: 18))
+                    .font(SettingsFont.label)
                     .foregroundStyle(Theme.textPrimary)
                 Spacer(minLength: 8)
                 ChipButton(label: "Reset…") { isConfirmingReset = true }
@@ -345,34 +456,34 @@ struct SettingsContent: View {
     private var syncSection: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Sync")
-                .font(.system(size: 18, weight: .bold))
+                .font(SettingsFont.sectionTitle)
                 .foregroundStyle(Theme.textPrimary)
                 .scalableTitle()
                 .padding(.bottom, 16)
 
             HStack {
                 Text(state.syncService.backendName)
-                    .font(.system(size: 18))
+                    .font(SettingsFont.label)
                     .foregroundStyle(Theme.textPrimary)
                 Spacer(minLength: 8)
                 Text(syncStatus)
-                    .font(.system(size: 15))
+                    .font(SettingsFont.body)
                     .foregroundStyle(Theme.textSecondary)
                     .scalableTitle()
             }
             if let status = state.syncService.lastStatus {
                 Text(status)
-                    .font(.system(size: 14))
+                    .font(SettingsFont.detail)
                     .foregroundStyle(Theme.textSecondary)
             }
             if let error = state.syncService.lastError {
                 Text(error)
-                    .font(.system(size: 14))
+                    .font(SettingsFont.detail)
                     .foregroundStyle(Theme.typeRed)
             }
             if state.syncService.isNearCapacity {
                 Text("Synced history is approaching iCloud's size limit.")
-                    .font(.system(size: 14))
+                    .font(SettingsFont.detail)
                     .foregroundStyle(Theme.typeRed)
             }
         }
@@ -419,7 +530,7 @@ struct SettingsContent: View {
                 }
             ))
             .textFieldStyle(.plain)
-            .font(.system(size: 18))
+            .font(SettingsFont.label)
             .foregroundStyle(Theme.textPrimary)
             .focused($focusedHabitId, equals: habit.id)
             .onSubmit { submitHabit(habit) }
@@ -470,14 +581,14 @@ struct SettingsContent: View {
 
             Text("Summary asks how the session went when it ends. Turning it off "
                  + "only stops the prompt — you can still write one up from the day's list.")
-                .font(.system(size: 14))
+                .font(SettingsFont.detail)
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, 2)
 
             HStack {
                 Text("Type")
-                    .font(.system(size: 15))
+                    .font(SettingsFont.body)
                     .foregroundStyle(Theme.textSecondary)
                 Spacer()
                 columnHeader("Sit/Stand")
@@ -497,7 +608,7 @@ struct SettingsContent: View {
     /// would push the table's rows out of line with them.
     private func columnHeader(_ title: String) -> some View {
         Text(title)
-            .font(.system(size: 15))
+            .font(SettingsFont.body)
             .foregroundStyle(Theme.textSecondary)
             .scalableTitle(minScale: 0.7)
             .frame(width: toggleColumnWidth)
@@ -520,7 +631,7 @@ struct SettingsContent: View {
                 }
             ))
             .textFieldStyle(.plain)
-            .font(.system(size: 18))
+            .font(SettingsFont.label)
             .foregroundStyle(Theme.textPrimary)
             Spacer()
             CheckBox(isOn: Binding(
@@ -564,7 +675,7 @@ struct SettingsContent: View {
                 HStack {
                     TextField("example.com", text: $newSiteText)
                         .textFieldStyle(.plain)
-                        .font(.system(size: 18))
+                        .font(SettingsFont.label)
                         .foregroundStyle(Theme.textPrimary)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
@@ -578,7 +689,7 @@ struct SettingsContent: View {
             ForEach(state.websiteBlocker.blockedSites, id: \.self) { site in
                 HStack {
                     Text(site)
-                        .font(.system(size: 18))
+                        .font(SettingsFont.label)
                         .foregroundStyle(Theme.textPrimary)
                     Spacer()
                     CheckBox(isOn: Binding(
@@ -591,6 +702,121 @@ struct SettingsContent: View {
         }
     }
 
+    /// A Break is five minutes of nothing, and this is what keeps it that way:
+    /// the work sites out of reach, and on the Mac the screen covered.
+    private var breaksSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            sectionHeader("Breaks", buttonLabel: "Add Website") {
+                isAddingBreakSite = true
+            }
+            Text("A Break is a few minutes of doing nothing — the plan puts one after every "
+                 + "focus block. These keep it that way.")
+                .font(SettingsFont.body)
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            #if os(macOS)
+            SettingToggle(label: "Cover the screen during a break",
+                          detail: "Every display, with a way out if you need one.",
+                          isOn: Binding(get: { state.preferences.breakCoversScreen },
+                                        set: { state.preferences.breakCoversScreen = $0 }))
+            #endif
+            #if os(macOS)
+            breakMusicSettings
+            #endif
+            SettingToggle(label: "Block these work sites during a break",
+                          isOn: Binding(get: { state.preferences.breakBlocksWorkSites },
+                                        set: { state.preferences.breakBlocksWorkSites = $0 }))
+
+            if isAddingBreakSite {
+                HStack {
+                    TextField("example.com", text: $newBreakSiteText)
+                        .textFieldStyle(.plain)
+                        .font(SettingsFont.label)
+                        .foregroundStyle(Theme.textPrimary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(Theme.chip)
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                        .onSubmit { commitNewBreakSite() }
+                    ChipButton(label: "Add", prominent: true) { commitNewBreakSite() }
+                }
+            }
+
+            ForEach(state.websiteBlocker.breakSites, id: \.self) { site in
+                HStack {
+                    Text(site)
+                        .font(SettingsFont.label)
+                        .foregroundStyle(state.preferences.breakBlocksWorkSites
+                                         ? Theme.textPrimary : Theme.textTertiary)
+                    Spacer()
+                    deleteButton { state.websiteBlocker.removeBreakSite(site) }
+                }
+            }
+        }
+    }
+
+    #if os(macOS)
+    /// Music during a break: on or off, and which playlist — read from Music
+    /// when asked, so opening Settings doesn't raise the permission prompt.
+    @ViewBuilder
+    private var breakMusicSettings: some View {
+        SettingToggle(label: "Play music during a break",
+                      detail: "From the Music app, shuffled. Paused when the break ends; music you "
+                          + "were already playing is left alone.",
+                      isOn: Binding(get: { state.preferences.breakPlaysMusic },
+                                    set: { state.preferences.breakPlaysMusic = $0 }))
+        HStack(spacing: 10) {
+            Text("Playlist")
+                .font(SettingsFont.label)
+                .foregroundStyle(state.preferences.breakPlaysMusic ? Theme.textPrimary : Theme.textTertiary)
+            Spacer(minLength: 8)
+            Menu {
+                Button("Whatever’s queued in Music") { state.preferences.breakPlaylist = "" }
+                if musicPlaylists.isEmpty {
+                    Button("Load playlists from Music") { musicPlaylists = state.breakMusic.playlists() }
+                } else {
+                    Divider()
+                    ForEach(musicPlaylists, id: \.self) { name in
+                        Button(name) { state.preferences.breakPlaylist = name }
+                    }
+                }
+            } label: {
+                MenuChipLabel(text: state.preferences.breakPlaylist.isEmpty
+                              ? "Whatever’s queued" : state.preferences.breakPlaylist)
+            }
+            .menuChipStyle()
+        }
+        .opacity(state.preferences.breakPlaysMusic ? 1 : 0.5)
+        // When Music won't list them, the name can still be typed: playing a
+        // playlist by name needs only playback access.
+        if musicPlaylists.isEmpty && state.breakMusic.problem != nil {
+            TextField("Playlist name", text: Binding(
+                get: { state.preferences.breakPlaylist },
+                set: { state.preferences.breakPlaylist = $0 }
+            ))
+            .textFieldStyle(.plain)
+            .font(.system(size: 16))
+            .foregroundStyle(Theme.textPrimary)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(Theme.chip)
+            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+        }
+        if let problem = state.breakMusic.problem {
+            Text(problem)
+                .font(SettingsFont.detail)
+                .foregroundStyle(Theme.statusWarn)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+    #endif
+
+    private func commitNewBreakSite() {
+        state.websiteBlocker.addBreakSite(newBreakSiteText)
+        newBreakSiteText = ""
+        isAddingBreakSite = false
+    }
+
     /// Safari does its own blocking, through an extension only the user can
     /// switch on. Switched off, it blocks nothing while this list carries on
     /// looking authoritative — so say so here rather than letting the list
@@ -601,12 +827,12 @@ struct SettingsContent: View {
         case .disabled, .notFound:
             HStack(spacing: 10) {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 14))
+                    .font(SettingsFont.detail)
                     .foregroundStyle(Theme.statusWarn)
                 Text(state.websiteBlocker.safariExtension == .disabled
                      ? "Safari isn’t blocking: turn on the Cadence extension in Safari."
                      : "Safari can’t see the Cadence extension. Keep Cadence in your Applications folder.")
-                    .font(.system(size: 15))
+                    .font(SettingsFont.body)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
@@ -627,6 +853,138 @@ struct SettingsContent: View {
         isAddingSite = false
     }
 
+    /// What you've told Cadence events are, from the morning sheet — listed
+    /// so a correction is never invisible, and can be taken back.
+    @ViewBuilder
+    private var taughtEvents: some View {
+        let rules = state.calendarService.titleRules.sorted { $0.key < $1.key }
+        if !rules.isEmpty {
+            Text("Events you’ve taught it")
+                .font(SettingsFont.body)
+                .foregroundStyle(Theme.textSecondary)
+                .padding(.top, 6)
+            ForEach(rules, id: \.key) { key, kind in
+                HStack {
+                    Text(key.capitalized)
+                        .font(SettingsFont.label)
+                        .foregroundStyle(Theme.textPrimary)
+                    Spacer()
+                    Text(kind.label)
+                        .font(SettingsFont.body)
+                        .foregroundStyle(Theme.textSecondary)
+                    IconButton(symbol: "xmark", size: 14, box: 24) {
+                        state.calendarService.forgetRule(key)
+                    }
+                    .accessibilityLabel("Forget \(key)")
+                }
+            }
+        }
+    }
+
+    // MARK: - Ideal day
+
+    private var idealDaySection: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            SettingsSectionTitle(
+                title: "Ideal day",
+                detail: "What each kind of day looks like when it goes to plan. Each "
+                    + "morning's plan is made from it and your calendar."
+            )
+            IdealDayEditor(state: state)
+        }
+    }
+
+    // MARK: - Your week
+
+    /// The last seven days, counted — and, where Apple's on-device model is
+    /// here, written up from those counts and what you wrote.
+    private var weekSection: some View {
+        let digest = state.weekDigest()
+        return VStack(alignment: .leading, spacing: 12) {
+            SettingsSectionTitle(title: "Your week", detail: "The last seven days, counted.")
+            if digest.facts.isEmpty {
+                Text("Nothing to count yet.")
+                    .font(SettingsFont.body)
+                    .foregroundStyle(Theme.textSecondary)
+            }
+            ForEach(digest.facts, id: \.self) { fact in
+                Text(fact)
+                    .font(.system(size: 16))
+                    .foregroundStyle(Theme.textPrimary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if OnDeviceLanguage.isAvailable {
+                if let weekReview {
+                    Text(weekReview)
+                        .font(.system(size: 16))
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.top, 4)
+                }
+                if !digest.facts.isEmpty {
+                    ChipButton(label: isWritingReview ? "Writing…" : "Write it up") {
+                        isWritingReview = true
+                        Task { @MainActor in
+                            weekReview = try? await OnDeviceLanguage.weekReview(digest: digest.prompt)
+                            isWritingReview = false
+                        }
+                    }
+                    .disabled(isWritingReview)
+                }
+                SettingToggle(label: "Morning note",
+                              detail: "A couple of sentences on the morning sheet, written on this device.",
+                              isOn: Binding(get: { state.preferences.writesMorningNote },
+                                            set: { state.preferences.writesMorningNote = $0 }))
+                    .padding(.top, 6)
+            }
+        }
+    }
+
+    // MARK: - Autopilot
+
+    private var autopilotSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            SettingsSectionTitle(
+                title: "Autopilot",
+                detail: "Once you’ve started your day, how much of the plan runs itself."
+            )
+            FlowLayout(spacing: 10) {
+                ForEach(Autopilot.Level.allCases) { level in
+                    let selected = state.preferences.autopilotLevel == level
+                    Button {
+                        state.preferences.autopilotLevel = level
+                    } label: {
+                        Text(level.label)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(selected ? Theme.onFill : Theme.textPrimary)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(selected ? Theme.accent : Theme.chip)
+                            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            Text(state.preferences.autopilotLevel.detail)
+                .font(SettingsFont.body)
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+            #if os(macOS)
+            Text("When you step away mid-session, the session ends at your last keystroke, "
+                 + "and coming back after a while asks what the time was.")
+                .font(SettingsFont.detail)
+                .foregroundStyle(Theme.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+            #else
+            Text("Sessions only start themselves on the Mac, which can tell when you’re at it; "
+                 + "here the plan shows what’s next.")
+                .font(SettingsFont.detail)
+                .foregroundStyle(Theme.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+            #endif
+        }
+    }
+
     // MARK: - Calendar
 
     private var calendarSection: some View {
@@ -638,21 +996,15 @@ struct SettingsContent: View {
             }
 
             if state.calendarService.hasAccess {
-                ForEach(state.calendarService.availableCalendars(), id: \.calendarIdentifier) { calendar in
-                    HStack {
-                        Text(calendar.title)
-                            .font(.system(size: 18))
-                            .foregroundStyle(Theme.textPrimary)
-                        Spacer()
-                        CheckBox(isOn: Binding(
-                            get: { state.calendarService.isCalendarEnabled(calendar) },
-                            set: { _ in state.calendarService.toggleCalendar(calendar) }
-                        ))
-                    }
-                }
+                Text(CalendarRole.explanation)
+                    .font(SettingsFont.body)
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                CalendarRolesList(state: state)
+                taughtEvents
             } else {
                 Text("Cadence needs calendar access to plan sessions around your events. Click Configure to grant it.")
-                    .font(.system(size: 15))
+                    .font(SettingsFont.body)
                     .foregroundStyle(Theme.textSecondary)
             }
         }

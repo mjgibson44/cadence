@@ -300,7 +300,7 @@ final class SnapshotRenderTests: XCTestCase {
         render(RootView(state: state), name: "1g-day-phone",
                canvas: CGSize(width: 393, height: 852))
 
-        state.mode = .tenDay
+        state.mode = .fourteenDay
         render(RootView(state: state), name: "2-ten-day")
         render(RootView(state: state), name: "2a-ten-day-phone",
                canvas: CGSize(width: 393, height: 852))
@@ -361,20 +361,20 @@ final class SnapshotRenderTests: XCTestCase {
                name: "1j-day-columns-past", canvas: CGSize(width: 700, height: 900))
 
         // The 10d card: ten day rows, habit cells, the session table.
-        let tenDay = TrailingRows.row(days: 10)
+        let fourteenDay = TrailingRows.row(days: 14)
         let statsByDay = state.statsByDay
         // Tall canvases: a stacked (single-column) card is much taller than a
         // paired one, and a canvas it overflows compresses the text rather
         // than spilling — the titles render a size small.
-        render(PeriodCard(state: state, kind: .tenDay, period: tenDay, statsByDay: statsByDay,
+        render(PeriodCard(state: state, kind: .fourteenDay, period: fourteenDay, statsByDay: statsByDay,
                           pageWidth: size.width),
-               name: "2d-ten-day-card", canvas: CGSize(width: 480, height: 1100))
-        render(PeriodCard(state: state, kind: .tenDay, period: tenDay, statsByDay: statsByDay,
+               name: "2d-fourteen-day-card", canvas: CGSize(width: 480, height: 1100))
+        render(PeriodCard(state: state, kind: .fourteenDay, period: fourteenDay, statsByDay: statsByDay,
                           pageWidth: 393),
-               name: "2e-ten-day-card-phone", canvas: CGSize(width: 393, height: 1100))
-        render(PeriodCard(state: state, kind: .tenDay, period: tenDay, statsByDay: statsByDay,
+               name: "2e-fourteen-day-card-phone", canvas: CGSize(width: 393, height: 1100))
+        render(PeriodCard(state: state, kind: .fourteenDay, period: fourteenDay, statsByDay: statsByDay,
                           pageWidth: 1000),
-               name: "2f-ten-day-card-wide", canvas: CGSize(width: 1000, height: 800))
+               name: "2f-fourteen-day-card-wide", canvas: CGSize(width: 1000, height: 800))
 
         // The 30d card: the same again over thirty days — the cells close up,
         // and the day rows break into weeks.
@@ -426,11 +426,25 @@ final class SnapshotRenderTests: XCTestCase {
         )
 
         render(NewSessionSheet(state: state).sections.padding(24), name: "5b-new-session-sections")
+        render(MorningSheet(state: state).content.padding(24), name: "5e-morning",
+               canvas: CGSize(width: 480, height: 1100))
+        #if os(macOS)
+        state.posturePrompt = .stand
+        render(PromptPanelView(state: state).padding(20), name: "5f-prompt-panel",
+               canvas: CGSize(width: 400, height: 160))
+        state.posturePrompt = nil
+        #endif
         render(HabitChecklist(state: state, date: Date()).padding(24), name: "5d-habit-checklist",
                canvas: CGSize(width: 480, height: 400))
-        render(SleepEntryContent(state: state, date: Date(), availableWidth: size.width - 48).padding(24),
+        let sleepKey = DayRows.key(for: Date())
+        render(SleepEntryContent(state: state, date: Date(),
+                                 draft: .constant(state.sleepStore.entry(for: sleepKey)
+                                     ?? SleepEntry(dateKey: sleepKey, bedMinutes: nil, wakeMinutes: nil)),
+                                 availableWidth: size.width - 48).padding(24),
                name: "4b-sleep-entry-content", canvas: CGSize(width: 480, height: 420))
         render(SettingsContent(state: state), name: "6b-settings-content")
+        render(SettingsSheet(state: state), name: "6c-settings-tabs", canvas: CGSize(width: 480, height: 200))
+        render(AddMenuDropdown(state: state), name: "6e-add-menu-phone", canvas: CGSize(width: 393, height: 420))
         // The session-type table at a phone width: three switch columns and a
         // name field have to share what's left of 393pt.
         render(SettingsContent(state: state).padding(.horizontal, 24),

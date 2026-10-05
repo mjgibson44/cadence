@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Which page a summary card is drawn for: the last ten days, the last
+/// Which page a summary card is drawn for: the last fourteen days, the last
 /// thirty, or everything on record.
 ///
 /// The two fixed windows are the same card at two lengths. The All page is
@@ -8,10 +8,10 @@ import SwiftUI
 /// once per day — the day rows, a habit's cells — is dropped rather than
 /// squeezed, and each habit reports three figures instead.
 enum PeriodKind {
-    case tenDay, thirtyDay, allTime
+    case fourteenDay, thirtyDay, allTime
 
-    /// Ten rows read straight down; thirty are broken into weeks so a wall of
-    /// day rows doesn't read as one long column.
+    /// Fourteen rows read straight down; thirty are broken into weeks so a
+    /// wall of day rows doesn't read as one long column.
     var breaksIntoWeeks: Bool { self == .thirtyDay }
 
     /// Whether the card draws anything with one mark per day. The All page
@@ -29,13 +29,6 @@ struct PeriodLayout {
     static let maxContentWidth = DaySummaryLayout.maxContentWidth
     /// Air above and below a card's content, the same as a day's.
     static let edgePad = DaySummaryLayout.dayEdgePad
-    /// Every line in a card ends in a pair of value columns pinned to the
-    /// right of its block: the sleep and habit totals above, each habit's
-    /// days and streak below. Sized per row kind — the stat values carry
-    /// their unit word and the habit figures don't — so each pair reads as a
-    /// pair while both end on the same edge.
-    static let totalColumnWidth: CGFloat = 118
-    static let avgColumnWidth: CGFloat = 100
     /// The floor a streak chip sits at; a longer figure widens every chip in
     /// the block rather than just its own.
     static let streakMinWidth: CGFloat = habitCellSize
@@ -43,14 +36,15 @@ struct PeriodLayout {
     /// period is short enough for the row to hold one per day at that size.
     /// A longer one keeps the height and gives up the width.
     static let habitCellSize: CGFloat = 20
-    /// What a habit's name keeps before its cells give up any width.
-    static let habitNameWidth: CGFloat = 120
     /// Between a section's heading and what it heads.
     static let headingGap: CGFloat = 14
     /// The air either side of the rule between two sections.
     static let sectionRuleGap: CGFloat = 26
     /// Between the two value columns.
     static let valueGap: CGFloat = 12
+    /// Kept clear at the end of the name column, so a long name truncates
+    /// short of whatever starts there instead of running up against it.
+    static let labelGap: CGFloat = 12
     static let statRowGap: CGFloat = 12
     /// Between a day's label and its timeline.
     static let dayLabelGap: CGFloat = 14
@@ -69,11 +63,8 @@ struct PeriodLayout {
     /// could get away with.
     static let dayLabelWidth: CGFloat = 38
 
-    /// The session table's two value columns.
-    static let barColumnMax: CGFloat = 240
+    /// The narrowest a value column gets, on the narrowest page.
     static let barColumnMin: CGFloat = 90
-    /// What a session type's name keeps before the bars take the rest.
-    static let typeNameWidth: CGFloat = 150
     /// Between the table's rows.
     static let tableRowGap: CGFloat = 8
     /// The figure sits in this much room at the right end of its bar.
@@ -83,29 +74,39 @@ struct PeriodLayout {
     /// needs to sit in without touching the heading beside it — narrower and
     /// the two column names run together into one word on a phone.
     var habitStreakColumnWidth: CGFloat {
-        min(76, max(68, (contentWidth - Self.habitNameWidth) / 4))
+        min(76, max(68, valueWidth / 4))
     }
 
     /// The All page's "Kept" column, which draws a bar rather than a figure:
     /// whatever the name and the two streak columns leave, between the same
     /// bounds the session table's bars keep.
     var habitKeptBarWidth: CGFloat {
-        min(Self.barColumnMax,
-            max(Self.barColumnMin,
-                contentWidth - Self.habitNameWidth - 2 * habitStreakColumnWidth))
+        max(Self.barColumnMin, valueWidth - 2 * habitStreakColumnWidth)
     }
 
-    /// One of the table's two value columns.
+    /// The name column every section shares. Whatever a section measures —
+    /// the overall figures, a habit's days, a session's bars — starts where
+    /// this ends, so the three line up down the card on one left edge.
+    var labelColumnWidth: CGFloat {
+        max(130, min(200, contentWidth * 0.34))
+    }
+
+    /// Everything to the right of the name column.
+    var valueWidth: CGFloat {
+        contentWidth - labelColumnWidth
+    }
+
+    /// One of the two value columns the overall figures and the session
+    /// table share.
     var barColumnWidth: CGFloat {
-        min(Self.barColumnMax,
-            max(Self.barColumnMin, (contentWidth - Self.typeNameWidth - Self.valueGap) / 2))
+        max(Self.barColumnMin, (valueWidth - Self.valueGap) / 2)
     }
 
     /// How many days one column of the table averages over: a day over ten
     /// days, a week over thirty, a month over everything.
     var averageUnitDays: Double {
         switch kind {
-        case .tenDay: 1
+        case .fourteenDay: 1
         case .thirtyDay: 7
         case .allTime: 365.0 / 12
         }
@@ -114,7 +115,7 @@ struct PeriodLayout {
     /// What that column is called.
     var averageColumnLabel: String {
         switch kind {
-        case .tenDay: "Daily avg"
+        case .fourteenDay: "Daily avg"
         case .thirtyDay: "Weekly avg"
         case .allTime: "Monthly avg"
         }
@@ -137,7 +138,7 @@ struct PeriodLayout {
     /// as a run of days at all.
     func habitCells(days: Int, streakWidth: CGFloat) -> (width: CGFloat, gap: CGFloat) {
         let count = CGFloat(max(1, days))
-        let available = contentWidth - Self.habitNameWidth - streakWidth - Self.valueGap
+        let available = valueWidth - streakWidth - Self.valueGap
         let roomy = (available - (count - 1) * Self.habitRowGap) / count
         guard roomy < Self.habitRowGap else {
             return (min(Self.habitCellSize, roomy), Self.habitRowGap)
@@ -245,14 +246,17 @@ struct PeriodCard: View {
         @ViewBuilder content: () -> Content
     ) -> some View {
         VStack(alignment: .leading, spacing: PeriodLayout.headingGap) {
-            HStack(spacing: PeriodLayout.valueGap) {
+            // The title in the name column, and anything naming the figures
+            // over the figures themselves.
+            HStack(spacing: 0) {
                 Text(title)
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
-                    .fixedSize()
-                Spacer(minLength: 8)
+                    .padding(.trailing, PeriodLayout.labelGap)
+                    .frame(width: layout.labelColumnWidth, alignment: .leading)
                 trailing()
+                Spacer(minLength: 0)
             }
             content()
         }
@@ -293,19 +297,21 @@ struct PeriodCard: View {
                 average: "\(PeriodSummary.averageLabel(stats.averageHabits))/\(stats.habitCount)")
     }
 
-    /// One stat line: its name on the left, then the two figures together at
-    /// the right of the column — the same place a habit's days and streak sit.
+    /// One stat line: its name in the name column, then the two figures in
+    /// the same two columns the session table's bars take, starting on the
+    /// edge the habit grid starts on.
     private func statRow(label: String, total: String, average: String) -> some View {
         HStack(spacing: 0) {
             Text(label)
                 .font(.system(size: 15))
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
-            Spacer(minLength: 8)
+                .padding(.trailing, PeriodLayout.labelGap)
+                .frame(width: layout.labelColumnWidth, alignment: .leading)
             statValue(total, unit: "Total")
-                .frame(width: PeriodLayout.totalColumnWidth, alignment: .trailing)
+                .frame(width: layout.barColumnWidth, alignment: .leading)
             statValue(average, unit: "Avg")
-                .frame(width: PeriodLayout.avgColumnWidth, alignment: .trailing)
+                .frame(width: layout.barColumnWidth, alignment: .leading)
                 .padding(.leading, PeriodLayout.valueGap)
         }
     }
@@ -389,19 +395,7 @@ struct PeriodCard: View {
     private func habitStatRow(_ habit: Habit, stat: PeriodHabitStat,
                               bar: CGFloat, streak: CGFloat) -> some View {
         HStack(spacing: 0) {
-            HStack(spacing: 7) {
-                TypeIcon(symbol: habit.icon, size: 15)
-                    .foregroundStyle(habit.color)
-                Text(habit.name)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
-            }
-            // Ahead of the spacer: without this the names took whatever was
-            // left over and the longer ones rendered a size smaller than
-            // their neighbours.
-            .layoutPriority(1)
-            Spacer(minLength: 8)
+            habitName(habit)
             percentBar(stat.percentKept, color: habit.color, width: bar)
             streakChip(stat.streak, color: habit.color)
                 .frame(width: streak, alignment: .trailing)
@@ -469,22 +463,13 @@ struct PeriodCard: View {
                           cells: (width: CGFloat, gap: CGFloat),
                           streakWidth: CGFloat) -> some View {
         HStack(spacing: 0) {
-            HStack(spacing: 7) {
-                TypeIcon(symbol: habit.icon, size: 15)
-                    .foregroundStyle(habit.color)
-                Text(habit.name)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
-            }
-            // Ahead of the spacer: without this the names took whatever was
-            // left over and the longer ones rendered a size smaller than
-            // their neighbours.
-            .layoutPriority(1)
-            Spacer(minLength: 8)
+            habitName(habit)
+            // From the shared edge, so the days start where the overall
+            // figures and the session bars do; the streak keeps the far end.
             dayCells(habit, stat: stat, cells: cells)
                 .frame(width: layout.gridWidth(days: stat.days.count, cells: cells),
-                       alignment: .trailing)
+                       alignment: .leading)
+            Spacer(minLength: 0)
             Text("\(stat.streak)")
                 .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(stat.streak > 0 ? Theme.onFill : Theme.textSecondary)
@@ -498,6 +483,20 @@ struct PeriodCard: View {
                 .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
                 .padding(.leading, PeriodLayout.valueGap)
         }
+    }
+
+    /// A habit's icon and name, in the name column every section shares.
+    private func habitName(_ habit: Habit) -> some View {
+        HStack(spacing: 7) {
+            TypeIcon(symbol: habit.icon, size: 15)
+                .foregroundStyle(habit.color)
+            Text(habit.name)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Theme.textSecondary)
+                .lineLimit(1)
+        }
+        .padding(.trailing, PeriodLayout.labelGap)
+        .frame(width: layout.labelColumnWidth, alignment: .leading)
     }
 
     /// A habit's days, in the order the rows below them run: the habit's
@@ -543,7 +542,7 @@ struct PeriodCard: View {
             ForEach(types) { type in
                 let config = state.sessionTypeStore.displayConfig(for: type.id)
                 let color = config?.color ?? Theme.chipPressed
-                HStack(spacing: PeriodLayout.valueGap) {
+                HStack(spacing: 0) {
                     HStack(spacing: 7) {
                         TypeIcon(symbol: config?.icon ?? "clock", size: 15)
                         Text(config?.name ?? type.id.capitalized)
@@ -551,12 +550,13 @@ struct PeriodCard: View {
                             .lineLimit(1)
                     }
                     .foregroundStyle(color)
-                    .layoutPriority(1)
-                    Spacer(minLength: 8)
+                    .padding(.trailing, PeriodLayout.labelGap)
+                    .frame(width: layout.labelColumnWidth, alignment: .leading)
                     valueBar(minutes: type.averageMinutes, of: averageMax,
                              color: color, width: width)
                     valueBar(minutes: type.totalMinutes, of: totalMax,
                              color: color, width: width)
+                        .padding(.leading, PeriodLayout.valueGap)
                 }
             }
         }

@@ -24,6 +24,8 @@
     <string>public.app-category.productivity</string>
     <key>LSUIElement</key>
     <false/>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Cadence plays your chosen Music playlist during a break, and pauses it when the break is over.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
     <string>Cadence uses your calendar to show upcoming events and help you plan focus sessions around meetings.</string>
     <key>NSCalendarsUsageDescription</key>

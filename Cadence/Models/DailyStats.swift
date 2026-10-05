@@ -152,7 +152,10 @@ struct DailyStats: Codable, Equatable {
             category: typeId,
             durationSeconds: durationSeconds,
             startDate: startDate,
-            endDate: Date()
+            // From its own length, not the clock: a session ended at your last
+            // keystroke, banked after the Mac slept, or cut short by a
+            // backdated switch ended then — not whenever it was written down.
+            endDate: startDate.addingTimeInterval(durationSeconds)
         )
         sessionLog.append(entry)
         return entry
@@ -167,7 +170,10 @@ struct DailyStats: Codable, Equatable {
             category: typeId,
             durationSeconds: durationSeconds,
             startDate: startDate,
-            endDate: Date()
+            // From its own length, not the clock: a session ended at your last
+            // keystroke, banked after the Mac slept, or cut short by a
+            // backdated switch ended then — not whenever it was written down.
+            endDate: startDate.addingTimeInterval(durationSeconds)
         )
         sessionLog.append(entry)
         return entry

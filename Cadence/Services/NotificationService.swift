@@ -30,6 +30,14 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         #endif
     }
 
+    /// Something needs you: a block about to start, a workout due, time to
+    /// stand. Quieter than the end-of-session sound.
+    func playPromptSound() {
+        #if os(macOS)
+        NSSound(named: "Glass")?.play()
+        #endif
+    }
+
     func sendSessionComplete(mode: SessionMode) {
         playSessionEndSound()
         let content = UNMutableNotificationContent()
@@ -71,9 +79,9 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         center.add(request)
     }
 
-    func sendMeetingWarning(eventTitle: String, minutesAway: Int) {
+    func sendMeetingWarning(heading: String, eventTitle: String, minutesAway: Int) {
         let content = UNMutableNotificationContent()
-        content.title = "Meeting Soon"
+        content.title = heading
         content.body = "\(eventTitle) starts in \(minutesAway) minutes."
         content.sound = .default
 

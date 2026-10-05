@@ -218,4 +218,25 @@ final class EntrySearchTests: XCTestCase {
         state.stepDay(by: 1)
         XCTAssertTrue(state.isSelectedDayToday)
     }
+
+    /// Opened the next morning — the phone slept on yesterday, still drawn
+    /// as "Today" — the page lands on the new today. Paged back during the
+    /// day, it stays where it was put.
+    @MainActor
+    func testANewDayBringsTheDayPageBackToToday() {
+        let state = AppState(
+            statsStore: StatsStore(persisted: false),
+            habitStore: HabitStore(persisted: false),
+            sleepStore: SleepStore(persisted: false),
+            sessionTypeStore: SessionTypeStore(persisted: false)
+        )
+        let calendar = Calendar.current
+        state.stepDay(by: -1)
+        state.catchUpToToday()
+        XCTAssertFalse(state.isSelectedDayToday, "same day: left where it was put")
+
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: Date())!
+        state.catchUpToToday(now: tomorrow)
+        XCTAssertEqual(state.selectedDay, calendar.startOfDay(for: tomorrow))
+    }
 }

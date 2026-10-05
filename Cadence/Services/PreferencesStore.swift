@@ -29,6 +29,16 @@ final class PreferencesStore {
         static let focusBlockMinutes = Constants.Suggestions.focusBlockMinutes
         static let breakBlockMinutes = Constants.Suggestions.breakMinutes
         static let suggestionsFollowCalendar = true
+        /// Prompts at each change, and leaves the switching to you. Builds
+        /// that started sessions by themselves stored levels this one doesn't
+        /// know; those read as this.
+        static let autopilotLevel = Autopilot.Level.guide
+        static let breakBlocksWorkSites = true
+        static let breakCoversScreen = true
+        static let breakPlaysMusic = true
+        static let breakPlaylist = ""
+        static let learnsFromDays = true
+        static let writesMorningNote = true
     }
 
     /// What each setting will accept. The UI clamps to these too, but a value
@@ -103,6 +113,48 @@ final class PreferencesStore {
         didSet { save() }
     }
 
+    // MARK: - Autopilot
+
+    /// How much of the plan runs itself. Only the Mac pilots — it's the one
+    /// that can tell you're at it — so this is a per-machine choice.
+    var autopilotLevel: Autopilot.Level {
+        didSet { save() }
+    }
+
+    // MARK: - Breaks
+
+    /// During a Break, the browsers block the work sites list rather than
+    /// the distraction list.
+    var breakBlocksWorkSites: Bool {
+        didSet { save() }
+    }
+    /// During a Break, a full-screen overlay covers every display (macOS).
+    var breakCoversScreen: Bool {
+        didSet { save() }
+    }
+    /// During a Break, Music plays `breakPlaylist` (macOS) — the same switch
+    /// the overlay's and the bar's Music button flips.
+    var breakPlaysMusic: Bool {
+        didSet { save() }
+    }
+    /// Empty plays whatever's queued in Music.
+    var breakPlaylist: String {
+        didSet { save() }
+    }
+
+    // MARK: - Learning
+
+    /// The plan adjusts itself to what your days show — focus length, when
+    /// anchors really happen — each change with its reason and a way back.
+    var learnsFromDays: Bool {
+        didSet { save() }
+    }
+    /// A couple of sentences on the morning sheet, written on this device
+    /// where Apple's model is available.
+    var writesMorningNote: Bool {
+        didSet { save() }
+    }
+
     // MARK: - Onboarding
 
     /// Set once the first-run flow is finished *or* skipped — either way the
@@ -136,6 +188,13 @@ final class PreferencesStore {
         focusBlockMinutes = Self.clamp(stored.focusBlockMinutes, Limits.blockMinutes)
         breakBlockMinutes = Self.clamp(stored.breakBlockMinutes, Limits.blockMinutes)
         suggestionsFollowCalendar = stored.suggestionsFollowCalendar
+        autopilotLevel = stored.autopilotLevel
+        breakBlocksWorkSites = stored.breakBlocksWorkSites
+        breakCoversScreen = stored.breakCoversScreen
+        breakPlaysMusic = stored.breakPlaysMusic
+        breakPlaylist = stored.breakPlaylist
+        learnsFromDays = stored.learnsFromDays
+        writesMorningNote = stored.writesMorningNote
         hasCompletedOnboarding = stored.hasCompletedOnboarding
     }
 
@@ -154,6 +213,13 @@ final class PreferencesStore {
         focusBlockMinutes = fresh.focusBlockMinutes
         breakBlockMinutes = fresh.breakBlockMinutes
         suggestionsFollowCalendar = fresh.suggestionsFollowCalendar
+        autopilotLevel = fresh.autopilotLevel
+        breakBlocksWorkSites = fresh.breakBlocksWorkSites
+        breakCoversScreen = fresh.breakCoversScreen
+        breakPlaysMusic = fresh.breakPlaysMusic
+        breakPlaylist = fresh.breakPlaylist
+        learnsFromDays = fresh.learnsFromDays
+        writesMorningNote = fresh.writesMorningNote
         hasCompletedOnboarding = fresh.hasCompletedOnboarding
     }
 
@@ -182,7 +248,7 @@ final class PreferencesStore {
 
     /// The on-disk shape. Every field has a default, so a build that adds one
     /// reads an older file without losing the rest of it.
-    private struct Stored: Codable {
+    struct Stored: Codable {
         var sitMinutes = Default.sitMinutes
         var standMinutes = Default.standMinutes
         var idleNudgesEnabled = Default.idleNudgesEnabled
@@ -194,7 +260,19 @@ final class PreferencesStore {
         var focusBlockMinutes = Default.focusBlockMinutes
         var breakBlockMinutes = Default.breakBlockMinutes
         var suggestionsFollowCalendar = Default.suggestionsFollowCalendar
+        var autopilotLevel = Default.autopilotLevel
+        var breakBlocksWorkSites = Default.breakBlocksWorkSites
+        var breakCoversScreen = Default.breakCoversScreen
+        var breakPlaysMusic = Default.breakPlaysMusic
+        var breakPlaylist = Default.breakPlaylist
+        var learnsFromDays = Default.learnsFromDays
+        var writesMorningNote = Default.writesMorningNote
         var hasCompletedOnboarding = false
+        /// Which default break length this file has been brought up to. The
+        /// shipped length went from 10 minutes to 5; a file still holding
+        /// the old default is moved to the new one once, and a length chosen
+        /// on purpose is left alone from then on.
+        var breakDefaultRevision = 1
 
         init() {}
 
@@ -214,7 +292,15 @@ final class PreferencesStore {
             focusBlockMinutes = value(.focusBlockMinutes, Default.focusBlockMinutes)
             breakBlockMinutes = value(.breakBlockMinutes, Default.breakBlockMinutes)
             suggestionsFollowCalendar = value(.suggestionsFollowCalendar, Default.suggestionsFollowCalendar)
+            autopilotLevel = value(.autopilotLevel, Default.autopilotLevel)
+            breakBlocksWorkSites = value(.breakBlocksWorkSites, Default.breakBlocksWorkSites)
+            breakCoversScreen = value(.breakCoversScreen, Default.breakCoversScreen)
+            breakPlaysMusic = value(.breakPlaysMusic, Default.breakPlaysMusic)
+            breakPlaylist = value(.breakPlaylist, Default.breakPlaylist)
+            learnsFromDays = value(.learnsFromDays, Default.learnsFromDays)
+            writesMorningNote = value(.writesMorningNote, Default.writesMorningNote)
             hasCompletedOnboarding = value(.hasCompletedOnboarding, false)
+            breakDefaultRevision = value(.breakDefaultRevision, 0)
         }
     }
 
@@ -233,7 +319,15 @@ final class PreferencesStore {
         stored.focusBlockMinutes = focusBlockMinutes
         stored.breakBlockMinutes = breakBlockMinutes
         stored.suggestionsFollowCalendar = suggestionsFollowCalendar
+        stored.autopilotLevel = autopilotLevel
+        stored.breakBlocksWorkSites = breakBlocksWorkSites
+        stored.breakCoversScreen = breakCoversScreen
+        stored.breakPlaysMusic = breakPlaysMusic
+        stored.breakPlaylist = breakPlaylist
+        stored.learnsFromDays = learnsFromDays
+        stored.writesMorningNote = writesMorningNote
         stored.hasCompletedOnboarding = hasCompletedOnboarding
+        stored.breakDefaultRevision = 1
         guard let data = try? JSONEncoder().encode(stored) else { return }
         UserDefaults.standard.set(data, forKey: Self.key)
     }
@@ -249,6 +343,17 @@ final class PreferencesStore {
                 stored.idleNudgesEnabled = legacy
             }
             return stored
+        }
+        return migrated(stored)
+    }
+
+    /// Brings an older file up to today's defaults where it never chose
+    /// otherwise.
+    static func migrated(_ stored: Stored) -> Stored {
+        var stored = stored
+        if stored.breakDefaultRevision < 1 {
+            if stored.breakBlockMinutes == 10 { stored.breakBlockMinutes = Default.breakBlockMinutes }
+            stored.breakDefaultRevision = 1
         }
         return stored
     }

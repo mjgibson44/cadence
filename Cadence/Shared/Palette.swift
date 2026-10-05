@@ -62,6 +62,9 @@ enum Theme {
     /// Placeholder fill for an upcoming calendar event on the Day grid — a
     /// step lighter than an empty cell, well short of any session colour.
     static let cellCalendar = Color(hex: 0x3A3A3A)
+    /// Placeholder for an upcoming appointment or journey — you won't be at
+    /// the desk for it, so it reads a step apart from a meeting.
+    static let cellCalendarAway = Color(hex: 0x4E4E4E)
     /// What a widget sits on — as far as we get to say. iOS lays its own
     /// material over `containerBackground`, so what actually renders on a
     /// home screen is a gradient: measured at #292929 at the top of a card

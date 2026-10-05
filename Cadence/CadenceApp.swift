@@ -28,14 +28,7 @@ struct CadenceApp: App {
         Window("Cadence", id: "main") {
             RootView(state: appState)
                 .preferredColorScheme(.dark)
-                .onAppear {
-                    appState.bringWindowToFront = {
-                        for window in NSApp.windows where window.title == "Cadence" {
-                            window.makeKeyAndOrderFront(nil)
-                        }
-                        NSApp.activate(ignoringOtherApps: true)
-                    }
-                }
+                .modifier(WindowOpener(state: appState))
         }
         .windowStyle(.titleBar)
         .defaultSize(width: Constants.UI.defaultWindowWidth, height: Constants.UI.defaultWindowHeight)
@@ -53,11 +46,7 @@ struct CadenceApp: App {
                 // you picked in the icon catalog is the one in the menu bar —
                 // most of the catalog has no SF Symbol standing behind it.
                 if let asset = TypeIcon.asset(for: appState.menuBarIcon) {
-                    Image(asset)
-                        .renderingMode(.template)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 16, height: 16)
+                    Image(nsImage: Self.menuBarImage(named: asset))
                 } else {
                     Image(systemName: appState.menuBarIcon)
                 }
@@ -70,5 +59,42 @@ struct CadenceApp: App {
         .menuBarExtraStyle(.window)
     }
 
+    /// A menu bar label draws its image at the image's own size and ignores
+    /// SwiftUI's frame, so the catalog icon came out at its full artwork size
+    /// beside the system's glyphs. The size goes on the image itself: 15pt
+    /// tall, the height those glyphs are drawn at.
+    private static func menuBarImage(named name: String) -> NSImage {
+        guard let source = NSImage(named: name), let image = source.copy() as? NSImage,
+              source.size.height > 0 else { return NSImage() }
+        let height: CGFloat = 15
+        image.size = NSSize(width: height * source.size.width / source.size.height, height: height)
+        image.isTemplate = true
+        return image
+    }
+
     #endif
 }
+
+#if os(macOS)
+/// Gives the app state a way to put the main window in front — reopening it
+/// if it's been closed, which bringing forward alone can't do: a closed
+/// window is gone, not hidden. The prompt panel and the menu bar both use it.
+private struct WindowOpener: ViewModifier {
+    let state: AppState
+    @Environment(\.openWindow) private var openWindow
+
+    func body(content: Content) -> some View {
+        content.onAppear {
+            state.bringWindowToFront = { [openWindow] in
+                let windows = NSApp.windows.filter { $0.title == "Cadence" }
+                if windows.isEmpty {
+                    openWindow(id: "main")
+                } else {
+                    windows.forEach { $0.makeKeyAndOrderFront(nil) }
+                }
+                NSApp.activate(ignoringOtherApps: true)
+            }
+        }
+    }
+}
+#endif

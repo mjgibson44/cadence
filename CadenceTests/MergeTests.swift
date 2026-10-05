@@ -119,8 +119,10 @@ final class StoreMergeTests: XCTestCase {
         let phone = StatsStore(persisted: false)
         let mac = StatsStore(persisted: false)
         let types = SessionTypeStore(persisted: false)
+        // A half-hour session that has just finished — sessions are logged
+        // when they end, so their end is never in the future.
         let entry = phone.recordFocusSession(durationSeconds: 1800, standingSeconds: 0,
-                                             typeId: "focus", startDate: Date())
+                                             typeId: "focus", startDate: Date().addingTimeInterval(-1800))
         mac.merge(remoteData: phone.syncPayload()!)
         XCTAssertEqual(mac.today.sessionLog.map(\.id), [entry.id])
 

@@ -13,17 +13,43 @@ enum SleepLayout {
 
 /// The full-screen sleep entry: pick the morning it describes, then set the
 /// bed and wake times by clicking or dragging across the quarter-hour cells
-/// (or the clock fields under them). Every change saves immediately, so the
-/// X closes it.
+/// (or the clock fields under them). Nothing is kept until Save; Cancel, or
+/// the X, leaves every night as it was.
 struct SleepEntrySheet: View {
     @Bindable var state: AppState
     /// The wake morning the entry is keyed by — whichever day the sheet was
     /// opened for, editable from the date chip.
     @State private var date: Date
+    /// Edits not yet saved, a draft per night — so moving the date chip to
+    /// another morning and back loses nothing, and Save keeps them all.
+    @State private var drafts: [String: SleepEntry] = [:]
 
     init(state: AppState) {
         self._state = Bindable(state)
         self._date = State(initialValue: state.sleepEntryDate)
+    }
+
+    private var dateKey: String { DayRows.key(for: date) }
+
+    private func stored(_ key: String) -> SleepEntry {
+        state.sleepStore.entry(for: key) ?? SleepEntry(dateKey: key, bedMinutes: nil, wakeMinutes: nil)
+    }
+
+    private var draft: Binding<SleepEntry> {
+        Binding(get: { drafts[dateKey] ?? stored(dateKey) },
+                set: { drafts[dateKey] = $0 })
+    }
+
+    private var hasChanges: Bool {
+        drafts.contains { $0.value != stored($0.key) }
+    }
+
+    private func save() {
+        for (key, entry) in drafts where entry != stored(key) {
+            // An entry cleared of everything is a delete, as it always was.
+            state.sleepStore.setEntry(entry)
+        }
+        state.activePanel = nil
     }
 
     var body: some View {
@@ -53,7 +79,7 @@ struct SleepEntrySheet: View {
                     // The measured width caps with the column, or the grids
                     // would size themselves for the whole window.
                     SleepEntryContent(
-                        state: state, date: date,
+                        state: state, date: date, draft: draft,
                         availableWidth: min(geo.size.width, DaySummaryLayout.maxContentWidth) - 48
                     )
                         .padding(.horizontal, 24)
@@ -67,6 +93,11 @@ struct SleepEntrySheet: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Theme.background)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            SheetFooter(primaryLabel: "Save", primaryEnabled: hasChanges,
+                        onCancel: { state.activePanel = nil },
+                        onPrimary: save)
+        }
     }
 }
 
@@ -76,18 +107,12 @@ struct SleepEntryContent: View {
     let state: AppState
     /// The wake morning the entry is keyed by.
     let date: Date
+    /// The night being edited — the sheet's draft, kept only on Save.
+    @Binding var draft: SleepEntry
     let availableWidth: CGFloat
 
-    /// The thoughts field is drafted locally and committed after a pause (or
-    /// on close) — writing the store on every keystroke would re-upload every
-    /// sync payload per character.
-    @State private var notesDraft = ""
-    @State private var notesCommit: Task<Void, Never>?
-
-    private var dateKey: String { DayRows.key(for: date) }
-
     var body: some View {
-        let entry = state.sleepStore.entry(for: dateKey)
+        let entry: SleepEntry? = draft
         VStack(alignment: .leading, spacing: 32) {
             window(
                 label: "Last night's bed time",
@@ -108,11 +133,6 @@ struct SleepEntryContent: View {
             notesQuestion
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .onAppear { notesDraft = state.sleepStore.entry(for: dateKey)?.notes ?? "" }
-        .onDisappear {
-            notesCommit?.cancel()
-            commitNotes()
-        }
     }
 
     // MARK: - Thoughts
@@ -123,14 +143,14 @@ struct SleepEntryContent: View {
                 .font(.system(size: 17))
                 .foregroundStyle(Theme.textSecondary)
             ZStack(alignment: .topLeading) {
-                TextEditor(text: $notesDraft)
+                TextEditor(text: $draft.notes)
                     .font(.system(size: 16))
                     .foregroundStyle(Theme.textPrimary)
                     .scrollContentBackground(.hidden)
                     .frame(height: 110)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 6)
-                if notesDraft.isEmpty {
+                if draft.notes.isEmpty {
                     Text("Enter thoughts here")
                         .font(.system(size: 16))
                         .foregroundStyle(Theme.textSecondary)
@@ -142,27 +162,7 @@ struct SleepEntryContent: View {
             }
             .background(Theme.chip.opacity(0.7))
             .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
-            .onChange(of: notesDraft) { _, _ in
-                notesCommit?.cancel()
-                notesCommit = Task {
-                    try? await Task.sleep(for: .seconds(1))
-                    guard !Task.isCancelled else { return }
-                    commitNotes()
-                }
-            }
         }
-    }
-
-    private var currentEntry: SleepEntry {
-        state.sleepStore.entry(for: dateKey)
-            ?? SleepEntry(dateKey: dateKey, bedMinutes: nil, wakeMinutes: nil)
-    }
-
-    private func commitNotes() {
-        var entry = currentEntry
-        guard entry.notes != notesDraft else { return }
-        entry.notes = notesDraft
-        state.sleepStore.setEntry(entry)
     }
 
     private func window(
@@ -219,27 +219,21 @@ struct SleepEntryContent: View {
     }
 
     private func set(_ keyPath: WritableKeyPath<SleepEntry, Int?>, slot: Int, window: (Int, Int)) {
-        var entry = state.sleepStore.entry(for: dateKey)
-            ?? SleepEntry(dateKey: dateKey, bedMinutes: nil, wakeMinutes: nil)
-        entry[keyPath: keyPath] = SleepEntry.minutes(forSlot: slot, window: window)
-        state.sleepStore.setEntry(entry)
+        draft[keyPath: keyPath] = SleepEntry.minutes(forSlot: slot, window: window)
     }
 
     private func clear(_ keyPath: WritableKeyPath<SleepEntry, Int?>) {
-        guard var entry = state.sleepStore.entry(for: dateKey) else { return }
-        entry[keyPath: keyPath] = nil
-        state.sleepStore.setEntry(entry) // drops the entry entirely if both times are now nil
+        draft[keyPath: keyPath] = nil
     }
 
-    /// A clock field bound straight to the picked night's entry — editing it
-    /// saves.
+    /// A clock field bound to the night's draft.
     private func timeField(
         keyPath: WritableKeyPath<SleepEntry, Int?>,
         window: (Int, Int),
         fallback: Int
     ) -> some View {
         let dayStart = Calendar.current.startOfDay(for: date)
-        let stored = state.sleepStore.entry(for: dateKey)?[keyPath: keyPath]
+        let stored = draft[keyPath: keyPath]
         let selection = Binding<Date>(
             get: { dayStart.addingTimeInterval(Double(stored ?? fallback) * 60) },
             set: { newValue in
@@ -249,10 +243,7 @@ struct SleepEntryContent: View {
                 let adjusted = raw >= 12 * 60 && window.0 < 0 ? raw - 24 * 60 : raw
                 let clamped = min(max(adjusted, window.0), window.1 - SleepEntry.slotMinutes)
                 let remainder = ((clamped % SleepEntry.slotMinutes) + SleepEntry.slotMinutes) % SleepEntry.slotMinutes
-                var entry = state.sleepStore.entry(for: dateKey)
-                    ?? SleepEntry(dateKey: dateKey, bedMinutes: nil, wakeMinutes: nil)
-                entry[keyPath: keyPath] = clamped - remainder
-                state.sleepStore.setEntry(entry)
+                draft[keyPath: keyPath] = clamped - remainder
             }
         )
         return HStack(spacing: 8) {
