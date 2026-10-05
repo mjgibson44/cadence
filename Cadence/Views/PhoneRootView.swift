@@ -70,18 +70,21 @@ private struct PhoneBottomBar: ViewModifier {
     func body(content: Content) -> some View {
         content
             .toolbar(.hidden, for: .tabBar)
+            // Inside the page's own navigation stack, where it takes its
+            // taps: drawn from outside the stack, the stack beneath took them.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if state.activeSession != nil || state.posturePrompt != nil {
+                    SessionRow(state: state)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 8)
+                }
+            }
             .toolbar {
                 ToolbarItemGroup(placement: .bottomBar) {
                     tab(.home, "Home", "square.grid.2x2.fill")
                     tab(.day, "Day", "calendar")
                 }
                 gap
-                if state.activeSession != nil || state.posturePrompt != nil {
-                    ToolbarItem(placement: .bottomBar) {
-                        SessionToolbarItem(state: state)
-                    }
-                    gap
-                }
                 ToolbarItem(placement: .bottomBar) {
                     Button {
                         state.isAddMenuOpen = true
@@ -122,66 +125,103 @@ private struct PhoneBottomBar: ViewModifier {
     }
 }
 
-/// The session in the bar, like the Music app's mini player: its type in a
-/// ring for how far it has got, and its clock. Tapping it opens the session's
-/// own page, where its controls are. While the desk wants changing, it asks
-/// that instead, and tapping it makes the change.
-private struct SessionToolbarItem: View {
+/// The session riding above the bar, like the Music app's mini player: its
+/// type in a ring for how far it has got, its name and its clock. Tapping it
+/// opens the session's own page, where its controls are. While the desk wants
+/// changing, it asks that instead.
+private struct SessionRow: View {
     let state: AppState
 
     var body: some View {
-        if let prompt = state.posturePrompt {
-            Button {
-                state.acceptPostureSwitch()
-            } label: {
-                HStack(spacing: 8) {
-                    TypeIcon(symbol: prompt.icon, size: 15)
-                        .foregroundStyle(state.activeColor)
-                    Text(prompt == .stand ? "Stand up" : "Sit down")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Theme.textPrimary)
-                        .lineLimit(1)
-                }
-                .padding(.horizontal, 6)
+        Group {
+            if let prompt = state.posturePrompt {
+                postureRow(prompt)
+            } else if let session = state.activeSession,
+                      let config = state.sessionTypeStore.displayConfig(for: session.typeId) {
+                sessionRow(session: session, config: config)
             }
-            .accessibilityLabel(prompt == .stand ? "Time to stand up. Stand up." : "Time to sit down. Sit down.")
-        } else if let session = state.activeSession,
-                  let config = state.sessionTypeStore.displayConfig(for: session.typeId) {
-            sessionButton(session: session, config: config)
         }
+        .frame(height: 52)
+        .modifier(GlassRow())
     }
 
-    private func sessionButton(session: Session, config: SessionTypeConfig) -> some View {
-        // Reading `remaining` ties the item to the timer's tick.
+    private func sessionRow(session: Session, config: SessionTypeConfig) -> some View {
+        // Reading `remaining` ties the row to the timer's tick.
         let _ = state.timerEngine.remaining
         return Button {
             state.activePanel = .activeSession
         } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: 12) {
                 ZStack {
                     Circle()
-                        .stroke(config.color.opacity(0.25), lineWidth: 2.5)
+                        .stroke(config.color.opacity(0.25), lineWidth: 3)
                     Circle()
                         .trim(from: 0, to: state.isInOvertime ? 1 : session.progress)
-                        .stroke(config.color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                        .stroke(config.color, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                         .rotationEffect(.degrees(-90))
-                    TypeIcon(symbol: config.icon, size: 11)
+                    TypeIcon(symbol: config.icon, size: 13)
                         .foregroundStyle(config.color)
                 }
-                .frame(width: 26, height: 26)
+                .frame(width: 30, height: 30)
                 Text(config.name)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
+                Spacer(minLength: 8)
                 Text(sessionClockText(state: state, session: session))
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.system(size: 16, weight: .medium))
                     .monospacedDigit()
                     .foregroundStyle(state.isInOvertime ? config.color : Theme.textSecondary)
                     .lineLimit(1)
             }
-            .padding(.horizontal, 4)
+            .padding(.horizontal, 14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .accessibilityLabel("\(config.name), \(sessionClockText(state: state, session: session)). Open the session.")
+    }
+
+    private func postureRow(_ prompt: PosturePhase) -> some View {
+        HStack(spacing: 12) {
+            TypeIcon(symbol: prompt.icon, size: 16)
+                .foregroundStyle(state.activeColor)
+                .frame(width: 30, height: 30)
+            Text("Time to \(prompt == .stand ? "stand up" : "sit down")")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Theme.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Spacer(minLength: 8)
+            Button(prompt == .stand ? "Stand" : "Sit") { state.acceptPostureSwitch() }
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(state.activeColor)
+            Button {
+                state.dismissPosturePrompt()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.textSecondary)
+                    .frame(width: 28, height: 28)
+            }
+            .accessibilityLabel("Not now")
+        }
+        .padding(.horizontal, 14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Liquid Glass where there is some; a material that reads the same way
+/// before it.
+private struct GlassRow: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            content.glassEffect(.regular.interactive(), in: Capsule())
+        } else {
+            content
+                .background(.ultraThinMaterial, in: Capsule())
+                .overlay(Capsule().stroke(Theme.divider))
+        }
     }
 }
 #endif
