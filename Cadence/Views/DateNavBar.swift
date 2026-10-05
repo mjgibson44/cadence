@@ -103,8 +103,9 @@ private struct NavArrow: View {
 }
 
 /// The calendar that jumps to a date. Only past days can be picked — the
-/// pages show what happened, not what is planned.
-private struct CalendarPickerButton: View {
+/// pages show what happened, not what is planned. The phone's day strip
+/// carries one too.
+struct CalendarPickerButton: View {
     let selection: Date
     let onPick: (Date) -> Void
     @State private var isOpen = false
