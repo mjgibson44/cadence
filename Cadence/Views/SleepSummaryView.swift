@@ -1,7 +1,6 @@
-#if os(iOS)
 import SwiftUI
 
-/// Two weeks of nights, from the phone's Home: what they averaged — how long,
+/// Two weeks of nights, from Home: what they averaged — how long,
 /// to bed when, up when — then each night newest first, its bedtime-to-wake
 /// bar on one evening-to-noon axis shared by every row, so a late night
 /// reads as one at a glance. A night with nothing logged keeps its row. Tap a
@@ -170,4 +169,3 @@ private struct NightTrack: View {
         return width * CGFloat(clamped - axis.start) / CGFloat(axis.end - axis.start)
     }
 }
-#endif

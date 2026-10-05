@@ -1,90 +1,96 @@
-#if os(iOS)
 import SwiftUI
 
-/// The pages Home opens, each pushed with a back button to Home.
-enum HomeDestination: Hashable {
-    case habits, sleep, sevenDay, fourteenDay, thirtyDay, allTime
+/// The page for a mode: Home, the Day, or one Home's cards opened. Shared by
+/// the phone, which pushes them onto Home's navigation stack, and the Mac,
+/// which shows them under its header.
+struct ModePage: View {
+    let state: AppState
+    let mode: AppMode
 
-    var title: String {
-        switch self {
-        case .habits: "Habits"
-        case .sleep: "Sleep"
-        case .sevenDay: "7 Days"
-        case .fourteenDay: "14 Days"
-        case .thirtyDay: "30 Days"
-        case .allTime: "All Time"
+    var body: some View {
+        switch mode {
+        case .home: HomePage(state: state)
+        case .day: DayView(state: state)
+        case .habit: HabitView(state: state)
+        case .sleep: SleepSummaryView(state: state)
+        case .sevenDay: SummaryView(state: state, kind: .sevenDay, trailingDays: 7)
+        case .fourteenDay: SummaryView(state: state, kind: .fourteenDay, trailingDays: 14)
+        case .thirtyDay: SummaryView(state: state, kind: .thirtyDay, trailingDays: 30)
+        case .allTime: SummaryView(state: state, kind: .allTime, trailingDays: nil)
         }
     }
 }
 
-/// The phone's first page, after the Summary page of Apple's Fitness app:
-/// the day written small over the title, then cards in one and two columns —
-/// the habits' last seven days, last night's sleep, the last seven, fourteen
-/// and thirty days, and everything — each with its figures on its face and a
-/// tap away from its own page. Every window rolls, ending today, like the
+/// The first page, after the Summary page of Apple's Fitness app: the day
+/// written small over the title, then cards in one and two columns — the
+/// habits' last seven days, last night's sleep, the last seven, fourteen and
+/// thirty days, and everything — each with its figures on its face and a tap
+/// away from its own page. Every window rolls, ending today, like the
 /// summaries and the Day strip: a Monday doesn't open on an empty week.
 ///
 /// The cards draw from the same snapshot the widgets do, built here from the
 /// stores as they stand, so a card and the widget it resembles never
 /// disagree.
+struct HomePage: View {
+    let state: AppState
+
+    /// Past this a wide Mac window centres the cards rather than stretching
+    /// them: a week of habit cells pulled across a whole screen stops reading
+    /// as a week.
+    static let maxWidth: CGFloat = 640
+
+    var body: some View {
+        ScrollView {
+            // Periodic so today's figures creep forward, and the windows
+            // roll over at midnight.
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                HomeCards(state: state, now: context.date)
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 24)
+            .frame(maxWidth: Self.maxWidth)
+            .frame(maxWidth: .infinity)
+        }
+        .background(Theme.background.ignoresSafeArea())
+    }
+}
+
+#if os(iOS)
+/// The phone's Home tab: the page, with Settings in its corner and the cards'
+/// pages pushed over it with a back button.
 struct HomeView: View {
     @Bindable var state: AppState
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                // Periodic so today's figures creep forward, and the windows
-                // roll over at midnight.
-                TimelineView(.periodic(from: .now, by: 60)) { context in
-                    HomeCards(state: state, now: context.date)
-                }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 24)
-            }
-            .background(Theme.background.ignoresSafeArea())
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        state.activePanel = .settings
-                    } label: {
-                        Image(systemName: "gearshape")
-                            .foregroundStyle(Theme.textPrimary)
+            HomePage(state: state)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            state.activePanel = .settings
+                        } label: {
+                            Image(systemName: "gearshape")
+                                .foregroundStyle(Theme.textPrimary)
+                        }
+                        .accessibilityLabel("Settings")
                     }
-                    .accessibilityLabel("Settings")
                 }
-            }
-            .navigationDestination(for: HomeDestination.self) { destination in
-                HomeDestinationView(state: state, destination: destination)
-            }
+                .navigationDestination(for: AppMode.self) { mode in
+                    ModePage(state: state, mode: mode)
+                        .background(Theme.background.ignoresSafeArea())
+                        .navigationTitle(mode.label)
+                        .navigationBarTitleDisplayMode(.inline)
+                }
         }
     }
 }
-
-/// A page Home opened.
-struct HomeDestinationView: View {
-    let state: AppState
-    let destination: HomeDestination
-
-    var body: some View {
-        Group {
-            switch destination {
-            case .habits: HabitView(state: state)
-            case .sleep: SleepSummaryView(state: state)
-            case .sevenDay: SummaryView(state: state, kind: .sevenDay, trailingDays: 7)
-            case .fourteenDay: SummaryView(state: state, kind: .fourteenDay, trailingDays: 14)
-            case .thirtyDay: SummaryView(state: state, kind: .thirtyDay, trailingDays: 30)
-            case .allTime: SummaryView(state: state, kind: .allTime, trailingDays: nil)
-            }
-        }
-        .background(Theme.background.ignoresSafeArea())
-        .navigationTitle(destination.title)
-        .navigationBarTitleDisplayMode(.inline)
-    }
-}
+#endif
 
 // MARK: - The cards
 
-private struct HomeCards: View {
+/// The page's header and cards — kept ScrollView-free so snapshots can
+/// render them.
+struct HomeCards: View {
     let state: AppState
     let now: Date
 
@@ -98,17 +104,17 @@ private struct HomeCards: View {
             header
             Grid(horizontalSpacing: 12, verticalSpacing: 12) {
                 GridRow {
-                    HabitsCard(snapshot: snapshot, now: now)
+                    HabitsCard(state: state, snapshot: snapshot, now: now)
                         .gridCellColumns(2)
                 }
                 GridRow {
                     SleepCard(state: state, now: now)
-                    SevenDayCard(snapshot: snapshot, now: now)
+                    SevenDayCard(state: state, snapshot: snapshot, now: now)
                 }
                 GridRow {
-                    WindowCard(destination: .fourteenDay, days: 14,
+                    WindowCard(page: .fourteenDay, days: 14,
                                state: state, statsByDay: statsByDay, now: now)
-                    WindowCard(destination: .thirtyDay, days: 30,
+                    WindowCard(page: .thirtyDay, days: 30,
                                state: state, statsByDay: statsByDay, now: now)
                 }
                 GridRow {
@@ -143,41 +149,52 @@ private struct HomeCards: View {
 }
 
 /// One card: its title in its colour with the way in beside it, then what it
-/// has to say. The whole card is the button.
+/// has to say. The whole card is the button — a link pushed onto Home's stack
+/// on the phone, a switch of page under the Mac's header.
 private struct HomeCard<Content: View>: View {
-    let destination: HomeDestination
+    let state: AppState
+    let page: AppMode
     let tint: Color
     var trailing: String? = nil
     @ViewBuilder let content: () -> Content
+    @State private var isHovered = false
 
     var body: some View {
-        NavigationLink(value: destination) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 6) {
-                    Text(destination.title)
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(tint)
+        #if os(iOS)
+        NavigationLink(value: page) { face }
+            .buttonStyle(.plain)
+        #else
+        Button { state.mode = page } label: { face }
+            .buttonStyle(.plain)
+            .onHover { isHovered = $0 }
+        #endif
+    }
+
+    private var face: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Text(page.label)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .lineLimit(1)
+                Spacer(minLength: 4)
+                if let trailing {
+                    Text(trailing)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Theme.textSecondary)
                         .lineLimit(1)
-                    Spacer(minLength: 4)
-                    if let trailing {
-                        Text(trailing)
-                            .font(.system(size: 13))
-                            .foregroundStyle(Theme.textSecondary)
-                            .lineLimit(1)
-                    }
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.textTertiary)
                 }
-                content()
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(isHovered ? Theme.textPrimary : Theme.textTertiary)
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(Theme.card)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius))
-            .contentShape(RoundedRectangle(cornerRadius: Theme.cardRadius))
+            content()
         }
-        .buttonStyle(.plain)
+        .padding(14)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(isHovered ? Theme.chip : Theme.card)
+        .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius))
+        .contentShape(RoundedRectangle(cornerRadius: Theme.cardRadius))
     }
 }
 
@@ -212,13 +229,14 @@ private struct Figure: View {
 /// the calendar week: the score so far, then each habit's days in its own
 /// colour with its streak closing the row.
 private struct HabitsCard: View {
+    let state: AppState
     let snapshot: WidgetSnapshot
     let now: Date
 
     var body: some View {
         let habits = snapshot.habits
         let column = streakWidth(for: habits)
-        HomeCard(destination: .habits, tint: Theme.typePurple, trailing: "Last 7 days") {
+        HomeCard(state: state, page: .habit, tint: Theme.typePurple, trailing: "Last 7 days") {
             if habits.isEmpty {
                 Text("Add a habit from + to see its week here.")
                     .font(.system(size: 14))
@@ -299,7 +317,7 @@ private struct SleepCard: View {
     var body: some View {
         let nights = HomeSummary.nights(count: 7, sleepStore: state.sleepStore, today: now)
         let average = HomeSummary.average(nights.map(\.minutes))
-        HomeCard(destination: .sleep, tint: Theme.nightBright) {
+        HomeCard(state: state, page: .sleep, tint: Theme.nightBright) {
             Figure(value: nights.last?.minutes.map(TimeFormatting.durationLabel) ?? "—",
                    caption: "Last night")
             Spacer(minLength: 0)
@@ -340,13 +358,14 @@ private struct NightBars: View {
 /// The last seven days: what's been logged, over each day as a ribbon — the
 /// Week widget, a size up.
 private struct SevenDayCard: View {
+    let state: AppState
     let snapshot: WidgetSnapshot
     let now: Date
 
     var body: some View {
         let keys = lastSevenDays(endingOn: now).map(DayKey.key(for:))
         let minutes = keys.compactMap { snapshot.day($0)?.totalMinutes }.reduce(0, +)
-        HomeCard(destination: .sevenDay, tint: Theme.accent) {
+        HomeCard(state: state, page: .sevenDay, tint: Theme.accent) {
             Figure(value: TimeFormatting.durationLabel(minutes: minutes), caption: "Logged")
             Spacer(minLength: 0)
             VStack(spacing: 4) {
@@ -369,7 +388,7 @@ private struct SevenDayCard: View {
 /// The last fourteen or thirty days: the daily average, over a bar a day
 /// stacked in each type's colour.
 private struct WindowCard: View {
-    let destination: HomeDestination
+    let page: AppMode
     let days: Int
     let state: AppState
     let statsByDay: [String: DailyStats]
@@ -381,7 +400,7 @@ private struct WindowCard: View {
                                            typeOrder: state.sessionTypeStore.orderedTypes.map(\.id),
                                            today: now)
         let sleep = HomeSummary.average(period.days.map { state.sleepStore.nightDuration(forDayKey: $0.key) })
-        HomeCard(destination: destination, tint: Theme.accent) {
+        HomeCard(state: state, page: page, tint: Theme.accent) {
             Figure(value: TimeFormatting.durationLabel(
                         minutes: HomeSummary.dailyAverage(totals, period: period, today: now)),
                    caption: "A day")
@@ -442,7 +461,7 @@ private struct AllTimeCard: View {
                                           averageOver: 1, today: now)
         let types = Array(all.prefix(4))
         let total = all.reduce(0) { $0 + $1.totalMinutes }
-        HomeCard(destination: .allTime, tint: Theme.accent,
+        HomeCard(state: state, page: .allTime, tint: Theme.accent,
                  trailing: "Since " + PeriodRows.rangeLabel(from: period.start, to: period.start, today: now)) {
             Figure(value: "\(Self.hours(total))h", caption: "Logged over \(period.days.count) days")
             VStack(spacing: 8) {
@@ -485,4 +504,3 @@ private struct AllTimeCard: View {
         (minutes / 60).formatted(.number.grouping(.automatic))
     }
 }
-#endif

@@ -1,10 +1,10 @@
-#if os(iOS)
 import SwiftUI
 
-/// The phone's Day header, after the Calendar app's day view: the day being
+/// The Day page's header, after the Calendar app's day view: the day being
 /// shown written out in full, the way to jump to any date, and under them the
 /// last fourteen days as a strip — weekday over date, the chosen one in a
-/// filled circle — seven at a time, ending on today.
+/// filled circle — seven at a time, ending on today. The Mac keeps a step back
+/// and forward beside the calendar too, for a mouse with no sideways swipe.
 ///
 /// It only runs back, never forward: the pages show what happened, and today
 /// is the end of it. A day older than the strip is reached through the
@@ -62,8 +62,18 @@ struct DayStrip: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Theme.accent)
             }
-            CalendarPickerButton(selection: state.selectedDay) { state.selectDay($0) }
-                .padding(.trailing, -DateNavBar.edgeInset)
+            HStack(spacing: 0) {
+                #if os(macOS)
+                NavArrow(symbol: "chevron.left", isEnabled: true, help: "Back") {
+                    state.stepDay(by: -1)
+                }
+                NavArrow(symbol: "chevron.right", isEnabled: state.selectedDay != today, help: "Forward") {
+                    state.stepDay(by: 1)
+                }
+                #endif
+                CalendarPickerButton(selection: state.selectedDay) { state.selectDay($0) }
+            }
+            .padding(.trailing, -DateNavBar.edgeInset)
         }
         .padding(.horizontal, 20)
         .frame(height: DateNavBar.height)
@@ -154,4 +164,3 @@ private struct DayStripCell: View {
         return isToday ? Theme.accent : Theme.textPrimary
     }
 }
-#endif

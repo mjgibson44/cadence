@@ -293,6 +293,21 @@ final class SnapshotRenderTests: XCTestCase {
 
     func testRenderAllModes() {
         let state = seededState()
+        // Rendering the window runs its launch, which on a weekday morning
+        // puts the Mac's morning sheet over every page drawn here.
+        state.preferences.autopilotLevel = .off
+
+        // Home's cards sit in a ScrollView, which ImageRenderer leaves blank,
+        // so they're rendered on their own: the Mac's default width, and a
+        // wide window, where they stop growing.
+        render(HomeCards(state: state, now: Date()).padding(16), name: "0-home-cards",
+               canvas: CGSize(width: 480, height: 1150))
+        render(HomeCards(state: state, now: Date()).padding(16).frame(maxWidth: HomePage.maxWidth),
+               name: "0a-home-cards-wide", canvas: CGSize(width: 900, height: 1150))
+        state.mode = .home
+        render(RootView(state: state), name: "0b-home")
+        state.mode = .sleep
+        render(RootView(state: state), name: "0c-sleep")
 
         state.mode = .day
         render(RootView(state: state), name: "1-day")

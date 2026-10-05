@@ -1,8 +1,10 @@
 import SwiftUI
 
 #if os(macOS)
-/// The Mac's window: the pages as tabs along the top, the page, and the
-/// session bar under it. The phone has its own shell — `PhoneRootView`.
+/// The Mac's window, the phone's pages in it: Home and the Day as tabs along
+/// the top with search, add and settings beside them, the page, and the
+/// session bar under it. A page Home's cards open carries a row with the way
+/// back. The phone has its own shell — `PhoneRootView`.
 struct RootView: View {
     @Bindable var state: AppState
 
@@ -13,15 +15,10 @@ struct RootView: View {
             // One header rule for every mode, so the pages stay consistent.
             Rectangle().fill(Theme.divider).frame(height: 1)
 
-            Group {
-                switch state.mode {
-                case .day: DayView(state: state)
-                case .fourteenDay: SummaryView(state: state, kind: .fourteenDay, trailingDays: 14)
-                case .thirtyDay: SummaryView(state: state, kind: .thirtyDay, trailingDays: 30)
-                case .allTime: SummaryView(state: state, kind: .allTime, trailingDays: nil)
-                case .habit: HabitView(state: state)
-                }
+            if state.mode != state.mode.tab {
+                PageBackBar(title: state.mode.label) { state.mode = state.mode.tab }
             }
+            ModePage(state: state, mode: state.mode)
 
             // The bar rides under every page, running or not: the session
             // when there is one, and what to start when there isn't.
@@ -37,10 +34,9 @@ struct RootView: View {
         .modifier(AppChrome(state: state))
     }
 
-    /// The tab row: the periods, then everything that isn't about the page
-    /// below — the search over every day at once, the add menu, and settings.
-    /// They live here rather than on a second row because only the Day page
-    /// has a second row left to put them on.
+    /// The tab row: Home and the Day, then everything that isn't about the
+    /// page below — the search over every day at once, the add menu, and
+    /// settings. Home stays lit on the pages its cards open.
     ///
     /// Its labels start on the same gutter as the content under them — the
     /// tabs carry a chip the rest of the header doesn't, so their boxes are
@@ -48,7 +44,7 @@ struct RootView: View {
     private var header: some View {
         HStack(spacing: ModeTab.gap) {
             ForEach(AppMode.tabs) { mode in
-                ModeTab(label: mode.label, isSelected: state.mode == mode) {
+                ModeTab(label: mode.label, isSelected: state.mode.tab == mode) {
                     state.mode = mode
                 }
             }
@@ -74,6 +70,53 @@ struct RootView: View {
         }
         .padding(.horizontal, 20 - ModeTab.horizontalPadding)
         .frame(height: DateNavBar.height)
+    }
+}
+
+/// The row over a page Home opened, as the phone's navigation bar has it: the
+/// way back to Home on the left, the page's name in the middle. ⌘[ goes back
+/// too, as it does in any Mac app that pages.
+private struct PageBackBar: View {
+    let title: String
+    let onBack: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZStack {
+                Text(title)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+                HStack {
+                    Button(action: onBack) {
+                        HStack(spacing: 4) {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 15, weight: .semibold))
+                            Text("Home")
+                                .font(.system(size: 16))
+                        }
+                        .foregroundStyle(isHovered ? Theme.textPrimary : Theme.textSecondary)
+                        .padding(.horizontal, 8)
+                        .frame(height: DateNavBar.buttonBox)
+                        .background(isHovered ? Theme.chip : .clear)
+                        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                        .frame(height: DateNavBar.buttonHit)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { isHovered = $0 }
+                    .keyboardShortcut("[", modifiers: .command)
+                    .help("Back to Home")
+                    Spacer()
+                }
+                // The chevron, not its hover box, sits on the gutter.
+                .padding(.leading, 20 - 8)
+            }
+            .frame(height: DateNavBar.height)
+            Rectangle().fill(Theme.divider).frame(height: 1)
+        }
+        .background(Theme.background)
     }
 }
 

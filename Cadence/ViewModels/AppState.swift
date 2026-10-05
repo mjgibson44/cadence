@@ -1,27 +1,33 @@
 import SwiftUI
 
-/// The top-level views: the day being lived, then the same days summed over
-/// the last fourteen, the last thirty, and everything on record. The summaries are
-/// rolling windows ending today rather than calendar weeks and months — which
-/// is why only the Day page has a date bar to step through. The habit grid is
-/// still here but no longer offered a tab.
-enum AppMode: String, CaseIterable, Identifiable {
-    case day, fourteenDay, thirtyDay, allTime, habit
+/// The pages: Home and the Day, which the Mac's header offers as tabs, and
+/// the pages Home's cards open — the habits, the nights, and the same days
+/// summed over the last seven, fourteen and thirty days and everything on
+/// record. The summaries are rolling windows ending today rather than
+/// calendar weeks and months, so only the Day page steps between dates.
+enum AppMode: String, CaseIterable, Identifiable, Hashable {
+    case home, day, habit, sleep, sevenDay, fourteenDay, thirtyDay, allTime
 
-    /// The modes the header offers, in order.
-    static let tabs: [AppMode] = [.day, .fourteenDay, .thirtyDay, .allTime]
+    /// The modes the Mac's header offers, in order.
+    static let tabs: [AppMode] = [.home, .day]
 
     var id: String { rawValue }
 
     var label: String {
         switch self {
+        case .home: "Home"
         case .day: "Day"
-        case .fourteenDay: "14d"
-        case .thirtyDay: "30d"
-        case .allTime: "All"
-        case .habit: "Habit"
+        case .habit: "Habits"
+        case .sleep: "Sleep"
+        case .sevenDay: "7 Days"
+        case .fourteenDay: "14 Days"
+        case .thirtyDay: "30 Days"
+        case .allTime: "All Time"
         }
     }
+
+    /// The tab a page sits under: everything but the Day is opened from Home.
+    var tab: AppMode { self == .day ? .day : .home }
 }
 
 #if os(iOS)
@@ -101,7 +107,7 @@ struct SessionSuggestion {
 @Observable
 final class AppState {
     // MARK: - Navigation
-    var mode: AppMode = .day
+    var mode: AppMode = .home
     var activePanel: ActivePanel?
 
     /// The day the Day page is showing. It is the only page that navigates:

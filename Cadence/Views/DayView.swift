@@ -81,30 +81,14 @@ enum DayLayout {
 }
 
 /// The Day page: one day at a time — the day's 24 hours down the left, and
-/// everything it holds down the right. The bar at the top says which day it
-/// is and steps between them: on the phone, a strip of the last two weeks.
+/// everything it holds down the right. The strip at the top says which day it
+/// is and steps between the last two weeks.
 struct DayView: View {
     @Bindable var state: AppState
 
     var body: some View {
         VStack(spacing: 0) {
-            #if os(iOS)
             DayStrip(state: state)
-            #else
-            DateNavBar(
-                title: state.isSelectedDayToday
-                    ? "Today"
-                    : state.selectedDay.formatted(.dateTime.month(.abbreviated).day()),
-                subtitle: state.isSelectedDayToday
-                    ? nil
-                    : state.selectedDay.formatted(.dateTime.weekday(.abbreviated)),
-                canGoForward: !state.isSelectedDayToday,
-                selection: state.selectedDay,
-                onBack: { state.stepDay(by: -1) },
-                onForward: { state.stepDay(by: 1) },
-                onPick: { state.selectDay($0) }
-            )
-            #endif
 
             PeriodPage { size in
                 // Periodic so the grid's running session and its meetings

@@ -1,33 +1,12 @@
 import SwiftUI
 
-/// The bar under the tabs on the Day page: which day is being shown on the
-/// left, and the ways to move between days on the right — a step back, a step
-/// forward (dead once the present is reached, since there is nothing recorded
-/// past it), and a calendar to jump to a date.
-///
-/// Only the Day page has one. The summary pages are rolling windows ending
-/// today, so there is nothing to step through; everything that isn't about
-/// one page — search, the add menu, settings — sits on the tab row above.
-/// Its height matches that row's, and its title starts on the same gutter as
-/// the tab labels above it.
-struct DateNavBar: View {
-    /// The lead half of the title: the day's date, or "Today".
-    let title: String
-    /// The quiet half — the weekday. Today goes without one.
-    var subtitle: String? = nil
-    /// False on the present, where the arrow has nowhere to go.
-    let canGoForward: Bool
-    /// What the calendar opens on.
-    let selection: Date
-    let onBack: () -> Void
-    let onForward: () -> Void
-    /// The day picked from the calendar.
-    let onPick: (Date) -> Void
-
+/// The measures every header row keeps — the Mac's tab row, the Day page's
+/// strip, a page's back row — so the rows read as one set: their height, and
+/// the square each control draws under itself when hovered. The controls sit
+/// flush against each other, so a row reads as one set of controls rather
+/// than a handful of scattered icons.
+enum DateNavBar {
     static let height: CGFloat = 48
-    /// The square each control draws under itself when hovered. They sit
-    /// flush against each other, so a row reads as one set of controls rather
-    /// than a handful of scattered icons.
     static let buttonBox: CGFloat = 36
     static let iconSize: CGFloat = 20
     /// What the controls actually catch: the full height of the bar, so a
@@ -38,42 +17,11 @@ struct DateNavBar: View {
     /// Pulls the end button's box off the gutter so its icon, not its hover
     /// square, lines up with the edge the content below keeps.
     static var edgeInset: CGFloat { (buttonBox - iconSize) / 2 }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: DaySummaryLayout.weekdayGap) {
-                Text(title)
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .scalableTitle()
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(Theme.textSecondary)
-                        .scalableTitle()
-                }
-                Spacer(minLength: 12)
-                HStack(spacing: 0) {
-                    NavArrow(symbol: "chevron.left", isEnabled: true,
-                             help: "Back", action: onBack)
-                    NavArrow(symbol: "chevron.right", isEnabled: canGoForward,
-                             help: "Forward", action: onForward)
-                    CalendarPickerButton(selection: selection, onPick: onPick)
-                }
-                .padding(.trailing, -Self.edgeInset)
-            }
-            .padding(.horizontal, 20)
-            .frame(height: Self.height)
-
-            Rectangle().fill(Theme.divider).frame(height: 1)
-        }
-        .background(Theme.background)
-    }
 }
 
 /// One step arrow. Disabled it stays in place rather than disappearing, so
 /// the controls don't shuffle sideways when the page reaches the present.
-private struct NavArrow: View {
+struct NavArrow: View {
     let symbol: String
     let isEnabled: Bool
     let help: String
