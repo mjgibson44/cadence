@@ -54,6 +54,10 @@ enum Theme {
     // Surfaces
     static let background = Color(hex: 0x141414)
     static let surface = Color(hex: 0x1A1A1A)
+    /// The phone's Home cards: a step up from the page, the way Fitness sets
+    /// its cards off the black behind them.
+    static let card = Color(hex: 0x222222)
+    static let cardRadius: CGFloat = 16
     static let chip = Color(hex: 0x2E2E2E)
     static let chipPressed = Color(hex: 0x3A3A3A)
     static let cellEmpty = Color(hex: 0x262626)

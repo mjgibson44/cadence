@@ -1,14 +1,14 @@
 import SwiftUI
 
-/// Which page a summary card is drawn for: the last fourteen days, the last
-/// thirty, or everything on record.
+/// Which page a summary card is drawn for: the last seven days, the last
+/// fourteen, the last thirty, or everything on record.
 ///
 /// The two fixed windows are the same card at two lengths. The All page is
 /// the one that differs: its window grows without limit, so anything drawn
 /// once per day — the day rows, a habit's cells — is dropped rather than
 /// squeezed, and each habit reports three figures instead.
 enum PeriodKind {
-    case fourteenDay, thirtyDay, allTime
+    case sevenDay, fourteenDay, thirtyDay, allTime
 
     /// Fourteen rows read straight down; thirty are broken into weeks so a
     /// wall of day rows doesn't read as one long column.
@@ -106,7 +106,7 @@ struct PeriodLayout {
     /// days, a week over thirty, a month over everything.
     var averageUnitDays: Double {
         switch kind {
-        case .fourteenDay: 1
+        case .sevenDay, .fourteenDay: 1
         case .thirtyDay: 7
         case .allTime: 365.0 / 12
         }
@@ -115,7 +115,7 @@ struct PeriodLayout {
     /// What that column is called.
     var averageColumnLabel: String {
         switch kind {
-        case .fourteenDay: "Daily avg"
+        case .sevenDay, .fourteenDay: "Daily avg"
         case .thirtyDay: "Weekly avg"
         case .allTime: "Monthly avg"
         }

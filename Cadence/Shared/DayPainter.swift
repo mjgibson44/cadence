@@ -1,13 +1,7 @@
 import SwiftUI
 
-// Compiled into two places. In the extension these types are same-module and
-// need no import; the render tests build the same views for macOS so every
-// family can be put on disk as a PNG, and there they come from the app.
-#if WIDGET_RENDER_TESTS
-@testable import Cadence
-#endif
-
-/// What one day looks like, cell by cell.
+/// What one day looks like, cell by cell. Shared by the widgets and the
+/// phone's Home cards, which draw from the same snapshot.
 ///
 /// The ribbon, the block row and the hour column are three shapes of the same
 /// question — "what was happening at this minute?" — so they ask it here

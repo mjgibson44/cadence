@@ -1,12 +1,13 @@
 import SwiftUI
 
-/// A summary page: one card over a rolling stretch of days ending today — its
+/// A summary page: one card over a stretch of days running up to today — its
 /// sleep, its habits, what each session type came to, and the day timelines
 /// under them.
 ///
 /// There is nothing to step through and nothing to pick, so unlike the Day
-/// page it carries no date bar: the window is the last ten days, the last
-/// thirty, or everything on record, and all three end at this moment.
+/// page it carries no date bar: the window is the last fourteen days, the
+/// last thirty, or everything on record — or, from the phone's Home, the last
+/// seven — and all of them end at this moment.
 struct SummaryView: View {
     @Bindable var state: AppState
     let kind: PeriodKind

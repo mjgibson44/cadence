@@ -250,6 +250,9 @@ struct HabitStreakRow: View {
                     Text("\(streak)")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(streak > 0 ? Theme.onFill : Theme.textSecondary)
+                        // Shrunk to fit a narrow column rather than broken
+                        // across two lines, which read "54" as a 5 over a 4.
+                        .lineLimit(1)
                         .minimumScaleFactor(0.5)
                         .padding(.horizontal, 2)
                 }
