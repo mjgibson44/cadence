@@ -137,13 +137,16 @@ enum DayPlanner {
 
     /// The first anchor, still to come, that moved ten minutes or more between
     /// two plans or dropped out of the new one — with what's to blame: a new
-    /// event, an event it had to clear, or the running session.
+    /// event, an event it had to clear, or the running session. One that left
+    /// because it's been done — Lunch, once an Eat session starts — isn't
+    /// news: `satisfied` is the planner's own list of those.
     static func change(from old: DayPlan, to new: DayPlan, now: Date,
-                       busyUntil: Date? = nil) -> PlanChange? {
+                       busyUntil: Date? = nil, satisfied: [String: Date] = [:]) -> PlanChange? {
         let oldEvents = Set(old.blocks.filter { $0.source == .calendar }.map(\.id))
         for before in old.blocks where before.source == .anchor && before.start > now {
             let after = new.blocks.first { $0.id == before.id }
             if let after, abs(after.start.timeIntervalSince(before.start)) < 10 * 60 { continue }
+            if after == nil, let typeId = before.typeId, satisfied[typeId] != nil { continue }
             let clashing = new.blocks.filter {
                 $0.source == .calendar && $0.start < before.end && $0.end > before.start
             }

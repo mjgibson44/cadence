@@ -1140,7 +1140,8 @@ final class AppState {
         let input = planInput(for: context.resolvedDayType, different: context.isUnusual, now: now)
         let plan = DayPlanner.plan(input)
         if let previous = todayPlan, plan != previous,
-           let change = DayPlanner.change(from: previous, to: plan, now: now, busyUntil: input.busyUntil) {
+           let change = DayPlanner.change(from: previous, to: plan, now: now,
+                                                busyUntil: input.busyUntil, satisfied: input.satisfied) {
             planChange = change
             pilotLog.record(.planChanged(anchorId: change.anchorId,
                                          fromMinute: TimeFormatting.minutesFromMidnight(of: change.from),

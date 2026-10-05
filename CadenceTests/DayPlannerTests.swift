@@ -200,6 +200,20 @@ extension DayPlannerTests {
         XCTAssertEqual(change.reason, "because “Design review” was added")
     }
 
+    /// Starting lunch early takes Lunch off the plan because it's happening,
+    /// not because there's no room for it.
+    func testStartingAnAnchorIsNotAnnouncedAsDroppingIt() throws {
+        let before = plan()
+        XCTAssertEqual(try XCTUnwrap(block("anchor-lunch", in: before)).start, at(12))
+        let after = plan(now: at(11, 50), satisfied: ["needs": at(12, 50)], busyUntil: at(12, 50),
+                         previous: before)
+        XCTAssertNil(block("anchor-lunch", in: after))
+        XCTAssertNil(DayPlanner.change(from: before, to: after, now: at(11, 50), busyUntil: at(12, 50),
+                                       satisfied: ["needs": at(12, 50)]))
+        // Without it having started, the same gap is news.
+        XCTAssertNotNil(DayPlanner.change(from: before, to: after, now: at(11, 50), busyUntil: at(12, 50)))
+    }
+
     func testNothingToAnnounceWhenNothingMoved() {
         let before = plan()
         XCTAssertNil(DayPlanner.change(from: before, to: plan(now: at(8, 30), previous: before), now: at(8, 30)))
