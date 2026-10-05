@@ -1,30 +1,39 @@
 import SwiftUI
 
 #if os(macOS)
-/// The Mac's window, the phone's pages in it: Home and the Day as tabs along
-/// the top with search, add and settings beside them, the page, and the
-/// session bar under it. A page Home's cards open carries a row with the way
-/// back. The phone has its own shell — `PhoneRootView`.
+/// The Mac's window, laid out as the phone is: the page, and floating at its
+/// foot whatever needs answering, the running session, and Home and the Day
+/// as a pair with + on its own beside them. Search and Settings are a pair in
+/// Home's top corner — and ⌘F and ⌘, from anywhere. A page Home's cards open
+/// carries the way back at its top. The phone has its own shell —
+/// `PhoneRootView`.
 struct RootView: View {
     @Bindable var state: AppState
 
     var body: some View {
         VStack(spacing: 0) {
-            header
-
-            // One header rule for every mode, so the pages stay consistent.
-            Rectangle().fill(Theme.divider).frame(height: 1)
-
             if state.mode != state.mode.tab {
                 PageBackBar(title: state.mode.label) { state.mode = state.mode.tab }
             }
             ModePage(state: state, mode: state.mode)
-
-            // The bar rides under every page, running or not: the session
-            // when there is one, and what to start when there isn't.
+        }
+        // Over the page rather than under it, so the page runs to the foot of
+        // the window behind the glass, as it does on the phone.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             ActiveSessionBar(state: state)
         }
         .background(Theme.background)
+        .background {
+            // The two everywhere-shortcuts the header's buttons used to carry.
+            Group {
+                Button("Search") { state.activePanel = .search }
+                    .keyboardShortcut("f", modifiers: .command)
+                Button("Settings") { state.activePanel = .settings }
+                    .keyboardShortcut(",", modifiers: .command)
+            }
+            .opacity(0)
+            .accessibilityHidden(true)
+        }
         // Belt and braces: a child that insists on being too wide should be
         // clipped, not allowed to drag the whole layout off both edges.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -33,48 +42,65 @@ struct RootView: View {
         .frame(minWidth: Constants.UI.minWindowWidth, minHeight: Constants.UI.minWindowHeight)
         .modifier(AppChrome(state: state))
     }
+}
 
-    /// The tab row: Home and the Day, then everything that isn't about the
-    /// page below — the search over every day at once, the add menu, and
-    /// settings. Home stays lit on the pages its cards open.
-    ///
-    /// Its labels start on the same gutter as the content under them — the
-    /// tabs carry a chip the rest of the header doesn't, so their boxes are
-    /// pulled back out to put the text, not the chip, on the gutter.
-    private var header: some View {
-        HStack(spacing: ModeTab.gap) {
-            ForEach(AppMode.tabs) { mode in
-                ModeTab(label: mode.label, isSelected: state.mode.tab == mode) {
-                    state.mode = mode
+/// Home and the Day as a pair of icons in one glass pill, and + on its own in
+/// a glass circle at the other end — the phone's bar, in the window.
+struct WindowTabControls: View {
+    @Bindable var state: AppState
+
+    static let height: CGFloat = 46
+
+    var body: some View {
+        HStack {
+            HStack(spacing: 2) {
+                ForEach(AppMode.tabs) { tab in
+                    WindowTab(tab: tab, isSelected: state.mode.tab == tab) {
+                        state.mode = tab
+                    }
                 }
             }
-            Spacer(minLength: 8)
-            HStack(spacing: 0) {
-                IconButton(symbol: "magnifyingglass", size: DateNavBar.iconSize,
-                           box: DateNavBar.buttonBox, hit: DateNavBar.buttonHit) {
-                    state.activePanel = .search
-                }
-                .keyboardShortcut("f", modifiers: .command)
-                .help("Search")
-                AddMenuButton(state: state)
-                IconButton(symbol: "gearshape", size: DateNavBar.iconSize,
-                           box: DateNavBar.buttonBox, hit: DateNavBar.buttonHit) {
-                    state.activePanel = .settings
-                }
-                .help("Settings")
-            }
-            // The row is inset for the tabs' chips, not for a button: push
-            // the last box back out so its icon sits on the gutter the
-            // content below keeps.
-            .padding(.trailing, ModeTab.horizontalPadding - DateNavBar.edgeInset)
+            .padding(4)
+            .glassPill()
+            Spacer(minLength: 0)
+            AddMenuButton(state: state)
         }
-        .padding(.horizontal, 20 - ModeTab.horizontalPadding)
-        .frame(height: DateNavBar.height)
     }
 }
 
-/// The row over a page Home opened, as the phone's navigation bar has it: the
-/// way back to Home on the left, the page's name in the middle. ⌘[ goes back
+/// One of the pair: its icon, in the accent and on a lighter capsule while
+/// it's the page showing — as the phone's bar marks it.
+private struct WindowTab: View {
+    let tab: AppMode
+    let isSelected: Bool
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: tab == .home ? "square.grid.2x2.fill" : "calendar")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(isSelected ? Theme.accent
+                                 : (isHovered ? Theme.textPrimary : Theme.textSecondary))
+                .frame(width: 54, height: WindowTabControls.height - 8)
+                .background {
+                    if isSelected || isHovered {
+                        Capsule().fill(Theme.textPrimary.opacity(isSelected ? 0.12 : 0.06))
+                    }
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .help(tab.label)
+        .keyboardShortcut(tab == .home ? "1" : "2", modifiers: .command)
+        .accessibilityLabel(tab.label)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+/// The row over a page Home opened, as the phone's navigation bar has it: a
+/// round back button on the left, the page's name in the middle. ⌘[ goes back
 /// too, as it does in any Mac app that pages.
 private struct PageBackBar: View {
     let title: String
@@ -82,77 +108,31 @@ private struct PageBackBar: View {
     @State private var isHovered = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            ZStack {
-                Text(title)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                HStack {
-                    Button(action: onBack) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "chevron.left")
-                                .font(.system(size: 15, weight: .semibold))
-                            Text("Home")
-                                .font(.system(size: 16))
-                        }
-                        .foregroundStyle(isHovered ? Theme.textPrimary : Theme.textSecondary)
-                        .padding(.horizontal, 8)
-                        .frame(height: DateNavBar.buttonBox)
-                        .background(isHovered ? Theme.chip : .clear)
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
-                        .frame(height: DateNavBar.buttonHit)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .onHover { isHovered = $0 }
-                    .keyboardShortcut("[", modifiers: .command)
-                    .help("Back to Home")
-                    Spacer()
-                }
-                // The chevron, not its hover box, sits on the gutter.
-                .padding(.leading, 20 - 8)
-            }
-            .frame(height: DateNavBar.height)
-            Rectangle().fill(Theme.divider).frame(height: 1)
-        }
-        .background(Theme.background)
-    }
-}
-
-/// One of the header's mode tabs: the selected mode is white on a chip, the
-/// rest are quiet text, and hovering one previews that chip.
-private struct ModeTab: View {
-    let label: String
-    let isSelected: Bool
-    let action: () -> Void
-    @State private var isHovered = false
-
-    static let horizontalPadding: CGFloat = 10
-    /// Kept tight so the padded chips still read as ~18pt apart.
-    static let gap: CGFloat = 2
-
-    var body: some View {
-        Button(action: action) {
-            Text(label)
+        ZStack {
+            Text(title)
                 .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)
-                // Not fixedSize: on a phone four tabs are wider than the
-                // screen, and refusing to shrink made the whole layout
-                // overflow rather than just the header.
-                .minimumScaleFactor(0.7)
-                .foregroundStyle(isSelected || isHovered ? Theme.textPrimary : Theme.textSecondary)
-                .padding(.horizontal, Self.horizontalPadding)
-                .padding(.vertical, 7)
-                .background(isSelected ? Theme.chip : (isHovered ? Theme.chipPressed.opacity(0.5) : .clear))
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
-                // The chip is shorter than the row it sits in; the tap isn't,
-                // so a thumb landing above or below it still switches tab.
-                .frame(height: DateNavBar.buttonHit)
-                .contentShape(Rectangle())
+            HStack {
+                Button(action: onBack) {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(isHovered ? Theme.textPrimary : Theme.textPrimary.opacity(0.85))
+                        .frame(width: 38, height: 38)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .glassPill(in: Circle())
+                .onHover { isHovered = $0 }
+                .keyboardShortcut("[", modifiers: .command)
+                .help("Back to Home")
+                .accessibilityLabel("Back to Home")
+                Spacer()
+            }
+            .padding(.leading, 16)
         }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
+        .frame(height: DateNavBar.height + 8)
+        .background(Theme.background)
     }
 }
 #endif

@@ -127,8 +127,10 @@ struct AddMenuItem: Identifiable {
     }
 }
 
-/// The Mac's + button, in the tab row: the menu hangs off it as a popover.
-/// The phone's + is a tab, and opens `AddMenuSheet` instead.
+#if os(macOS)
+/// The Mac's +: a round glass button on its own at the foot of the window,
+/// as on the phone, with the menu rising from it as a popover. The phone's +
+/// opens `AddMenuSheet` instead.
 struct AddMenuButton: View {
     let state: AppState
     @State private var isOpen = false
@@ -138,18 +140,18 @@ struct AddMenuButton: View {
         Button {
             isOpen.toggle()
         } label: {
-            TypeIcon(symbol: "plus", size: DateNavBar.iconSize)
-                .foregroundStyle(isHovered || isOpen ? Theme.textPrimary : Theme.textSecondary)
-                .frame(width: DateNavBar.buttonBox, height: DateNavBar.buttonBox)
-                .background(isHovered || isOpen ? Theme.chip : .clear)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
-                .frame(height: DateNavBar.buttonHit)
-                .contentShape(Rectangle())
+            Image(systemName: "plus")
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(isHovered || isOpen ? Theme.textPrimary : Theme.textPrimary.opacity(0.85))
+                .frame(width: WindowTabControls.height, height: WindowTabControls.height)
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        .glassPill(in: Circle())
         .onHover { isHovered = $0 }
         .help("Add an entry")
-        .cadenceDropdown(isPresented: $isOpen, sheetHeight: Self.panelHeight) {
+        .keyboardShortcut("n", modifiers: .command)
+        .cadenceDropdown(isPresented: $isOpen, sheetHeight: Self.panelHeight, upward: true) {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(AddMenuItem.all(state)) { item in
                     MenuRow(verb: item.verb, name: item.name, icon: item.icon, color: item.color) {
@@ -166,6 +168,7 @@ struct AddMenuButton: View {
     /// Five rows and the padding around them.
     private static let panelHeight: CGFloat = 5 * 33 + 16
 }
+#endif
 
 /// The phone's + menu: a sheet rising over the tab bar from the + that opened
 /// it, each choice a full-width button big enough for a thumb.
@@ -260,7 +263,9 @@ private struct MenuRow: View {
 enum PopoverEdge {
     #if os(iOS)
     static let downward = Edge.top
+    static let upward = Edge.bottom
     #else
     static let downward = Edge.bottom
+    static let upward = Edge.top
     #endif
 }

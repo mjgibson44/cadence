@@ -52,8 +52,46 @@ struct HomePage: View {
             .frame(maxWidth: .infinity)
         }
         .background(Theme.background.ignoresSafeArea())
+        #if os(macOS)
+        // Where the phone's navigation bar puts them: Search and Settings as
+        // one small glass pair in the corner, staying put as the cards scroll.
+        .overlay(alignment: .topTrailing) {
+            HStack(spacing: 0) {
+                CornerButton(symbol: "magnifyingglass", label: "Search") { state.activePanel = .search }
+                CornerButton(symbol: "gearshape", label: "Settings") { state.activePanel = .settings }
+            }
+            .padding(.horizontal, 4)
+            .glassPill()
+            .padding(.top, 10)
+            .padding(.trailing, 16)
+        }
+        #endif
     }
 }
+
+#if os(macOS)
+/// One of Home's corner pair.
+private struct CornerButton: View {
+    let symbol: String
+    let label: String
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(isHovered ? Theme.textPrimary : Theme.textPrimary.opacity(0.85))
+                .frame(width: 40, height: 38)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .help(label)
+        .accessibilityLabel(label)
+    }
+}
+#endif
 
 #if os(iOS)
 /// The phone's Home tab: the page, with Search and Settings as a pair in its

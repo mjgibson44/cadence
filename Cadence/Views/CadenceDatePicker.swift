@@ -198,18 +198,23 @@ extension View {
     /// the edge of the screen, and a control inside it stops taking taps.
     /// Everything that drops a panel goes through here so none of them can
     /// pick that up again.
+    /// `upward` for a button at the foot of the window, whose panel has no
+    /// room below it.
     func cadenceDropdown<Panel: View>(
         isPresented: Binding<Bool>,
         sheetHeight: CGFloat,
+        upward: Bool = false,
         @ViewBuilder panel: @escaping () -> Panel
     ) -> some View {
-        modifier(CadenceDropdown(isPresented: isPresented, sheetHeight: sheetHeight, panel: panel))
+        modifier(CadenceDropdown(isPresented: isPresented, sheetHeight: sheetHeight,
+                                 edge: upward ? PopoverEdge.upward : PopoverEdge.downward, panel: panel))
     }
 }
 
 private struct CadenceDropdown<Panel: View>: ViewModifier {
     @Binding var isPresented: Bool
     let sheetHeight: CGFloat
+    let edge: Edge
     @ViewBuilder var panel: () -> Panel
 
     #if os(iOS)
@@ -232,12 +237,12 @@ private struct CadenceDropdown<Panel: View>: ViewModifier {
                 .preferredColorScheme(.dark)
             }
         } else {
-            content.popover(isPresented: $isPresented, arrowEdge: PopoverEdge.downward) {
+            content.popover(isPresented: $isPresented, arrowEdge: edge) {
                 panel().presentationCompactAdaptation(.popover)
             }
         }
         #else
-        content.popover(isPresented: $isPresented, arrowEdge: PopoverEdge.downward) {
+        content.popover(isPresented: $isPresented, arrowEdge: edge) {
             panel()
         }
         #endif
