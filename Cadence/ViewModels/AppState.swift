@@ -31,10 +31,10 @@ enum AppMode: String, CaseIterable, Identifiable, Hashable {
 }
 
 #if os(iOS)
-/// The phone's tab bar. + is an action rather than a page — choosing it opens
-/// the add menu and leaves the tab where it was.
+/// The phone's two pages. + sits beside them, but it's an action — it opens
+/// the add menu and leaves the page where it was.
 enum PhoneTab: Hashable {
-    case home, day, add
+    case home, day
 }
 #endif
 

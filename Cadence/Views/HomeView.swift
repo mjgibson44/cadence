@@ -64,6 +64,7 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             HomePage(state: state)
+                .phoneBottomBar(state)
                 .toolbar {
                     // One group, so the 26 releases draw the two as a single
                     // small bar rather than two separate circles.
@@ -89,6 +90,7 @@ struct HomeView: View {
                         .background(Theme.background.ignoresSafeArea())
                         .navigationTitle(mode.label)
                         .navigationBarTitleDisplayMode(.inline)
+                        .phoneBottomBar(state)
                 }
         }
     }
