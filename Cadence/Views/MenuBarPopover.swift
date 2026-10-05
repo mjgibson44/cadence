@@ -78,14 +78,14 @@ struct MenuBarPopover: View {
                 Text(sessionClockText(state: state, session: session))
                     .font(.system(size: 17, weight: .semibold))
                     .monospacedDigit()
-                    .foregroundStyle(state.isInOvertime ? Theme.statusWarn : Theme.textSecondary)
+                    .foregroundStyle(state.isInOvertime ? config.color : Theme.textSecondary)
                     .lineLimit(1)
                 Spacer(minLength: 0)
             }
 
             SessionProgressBar(
                 fraction: state.isInOvertime ? 1 : session.progress,
-                color: state.isInOvertime ? Theme.statusWarn : config.color
+                color: config.color
             )
 
             HStack(spacing: 8) {
@@ -93,7 +93,7 @@ struct MenuBarPopover: View {
                      ? "+\(max(1, Int(session.overtime / 60)))m over"
                      : "until \(session.targetEndDate.formatted(.dateTime.hour().minute()))")
                     .font(.system(size: 12.5))
-                    .foregroundStyle(state.isInOvertime ? Theme.statusWarn : Theme.textSecondary)
+                    .foregroundStyle(state.isInOvertime ? config.color : Theme.textSecondary)
                 Spacer(minLength: 8)
                 if let posture = postureLabel(config: config) {
                     Text(posture)

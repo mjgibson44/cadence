@@ -115,6 +115,9 @@ struct CheckBox: View {
 struct ChipButton: View {
     let label: String
     var prominent: Bool = false
+    /// A prominent chip's fill — a prompt passes the colour of the session
+    /// it's about.
+    var tint: Color = Theme.accent
     let action: () -> Void
     @State private var isHovered = false
 
@@ -127,7 +130,7 @@ struct ChipButton: View {
                 .foregroundStyle(prominent ? Theme.onFill : Theme.textPrimary)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(prominent ? Theme.accent : (isHovered ? Theme.chipPressed : Theme.chip))
+                .background(prominent ? tint : (isHovered ? Theme.chipPressed : Theme.chip))
                 .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
         }
         .buttonStyle(.plain)

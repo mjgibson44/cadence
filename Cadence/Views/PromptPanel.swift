@@ -107,9 +107,12 @@ struct PromptPanelView: View {
         case .offer(let offer):
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 let text = state.promptText(for: offer, at: context.date)
-                layout(typeId: offer.block.typeId, icon: offer.action == .end ? "flag.checkered" : nil,
+                layout(typeId: offer.block.typeId, color: state.promptColor(for: offer),
+                       icon: offer.action == .end ? "flag.checkered" : nil,
                        title: text.title, detail: text.detail) {
-                    ChipButton(label: text.action, prominent: true) { state.acceptPilotOffer() }
+                    ChipButton(label: text.action, prominent: true, tint: state.promptColor(for: offer)) {
+                        state.acceptPilotOffer()
+                    }
                     ChipButton(label: "+10m") { state.skipPilotOffer(snooze: true) }
                     ChipButton(label: state.skipLabel(for: offer)) { state.skipPilotOffer(snooze: false) }
                 }
@@ -121,10 +124,11 @@ struct PromptPanelView: View {
                 AwayChoices(state: state, away: away)
             }
         case .posture(let phase):
-            layout(typeId: nil, icon: phase.icon,
+            layout(typeId: nil, color: state.activeColor, icon: phase.icon,
                    title: phase == .stand ? "Time to stand up" : "Time to sit down",
                    detail: phase == .stand ? "Your sitting stretch is over." : "Your standing stretch is over.") {
-                ChipButton(label: phase == .stand ? "Stand up" : "Sit down", prominent: true) {
+                ChipButton(label: phase == .stand ? "Stand up" : "Sit down", prominent: true,
+                           tint: state.activeColor) {
                     state.acceptPostureSwitch()
                 }
                 ChipButton(label: "Later") { state.dismissPosturePrompt() }
@@ -132,13 +136,14 @@ struct PromptPanelView: View {
         }
     }
 
-    private func layout<Buttons: View>(typeId: String?, icon: String? = nil, title: String, detail: String,
+    private func layout<Buttons: View>(typeId: String?, color: Color = Theme.accent, icon: String? = nil,
+                                       title: String, detail: String,
                                        @ViewBuilder buttons: () -> Buttons) -> some View {
         let config = typeId.flatMap { state.sessionTypeStore.displayConfig(for: $0) }
         return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 12) {
                 RoundedRectangle(cornerRadius: Theme.radius)
-                    .fill(config?.color ?? Theme.accent)
+                    .fill(color)
                     .frame(width: 30, height: 30)
                     .overlay {
                         TypeIcon(symbol: config?.icon ?? icon ?? "bell", size: 15)

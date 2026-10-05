@@ -46,11 +46,7 @@ struct CadenceApp: App {
                 // you picked in the icon catalog is the one in the menu bar —
                 // most of the catalog has no SF Symbol standing behind it.
                 if let asset = TypeIcon.asset(for: appState.menuBarIcon) {
-                    Image(asset)
-                        .renderingMode(.template)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 16, height: 16)
+                    Image(nsImage: Self.menuBarImage(named: asset))
                 } else {
                     Image(systemName: appState.menuBarIcon)
                 }
@@ -61,6 +57,19 @@ struct CadenceApp: App {
             }
         }
         .menuBarExtraStyle(.window)
+    }
+
+    /// A menu bar label draws its image at the image's own size and ignores
+    /// SwiftUI's frame, so the catalog icon came out at its full artwork size
+    /// beside the system's glyphs. The size goes on the image itself: 15pt
+    /// tall, the height those glyphs are drawn at.
+    private static func menuBarImage(named name: String) -> NSImage {
+        guard let source = NSImage(named: name), let image = source.copy() as? NSImage,
+              source.size.height > 0 else { return NSImage() }
+        let height: CGFloat = 15
+        image.size = NSSize(width: height * source.size.width / source.size.height, height: height)
+        image.isTemplate = true
+        return image
     }
 
     #endif

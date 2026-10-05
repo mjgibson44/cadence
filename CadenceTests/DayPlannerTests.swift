@@ -257,4 +257,17 @@ extension DayPlannerTests {
         let items = DaySummary.dayItems(entries: [done], wake: at(7), bed: nil, planned: [later, sooner])
         XCTAssertEqual(items.map(\.id), ["wakeup", done.id.uuidString, "planned-rest-590", "planned-focus-600"])
     }
+
+    /// The running session has no entry until it ends, so it joins the list
+    /// on its own, where it started.
+    func testTheRunningSessionSitsWhereItStarted() {
+        let done = SessionEntry(id: UUID(), category: "focus", durationSeconds: 3000,
+                                startDate: at(8), endDate: at(8, 50))
+        let next = PlannedBlock(id: "focus-600", start: at(10), end: at(10, 50), typeId: "focus",
+                                title: "Focus", source: .focus)
+        let running = Session(typeId: "break", mode: .break, totalDuration: 300,
+                              startDate: at(9), targetEndDate: at(9, 5))
+        let items = DaySummary.dayItems(entries: [done], wake: nil, planned: [next], active: running)
+        XCTAssertEqual(items.map(\.id), [done.id.uuidString, "active", "planned-focus-600"])
+    }
 }

@@ -376,7 +376,7 @@ struct ActiveProgress: View {
             ZStack(alignment: .leading) {
                 RoundedRectangle(cornerRadius: Theme.radius).fill(Theme.chip)
                 RoundedRectangle(cornerRadius: Theme.radius)
-                    .fill(overtime ? Theme.statusWarn : type.color)
+                    .fill(type.color)
                     .frame(width: geo.size.width * (overtime ? 1 : active.progress(at: now)))
             }
         }

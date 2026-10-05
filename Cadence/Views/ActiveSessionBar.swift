@@ -196,7 +196,7 @@ struct ActiveSessionBar: View {
         let fraction = state.isInOvertime ? 1 : session.progress
         return SessionProgressBar(
             fraction: fraction,
-            color: state.isInOvertime ? Theme.statusWarn : config.color
+            color: config.color
         )
     }
 
@@ -221,7 +221,7 @@ struct ActiveSessionBar: View {
             Text(sessionClockText(state: state, session: session))
                 .font(.system(size: 20, weight: .medium))
                 .monospacedDigit()
-                .foregroundStyle(state.isInOvertime ? Theme.statusWarn : Theme.textSecondary)
+                .foregroundStyle(state.isInOvertime ? config.color : Theme.textSecondary)
                 .lineLimit(1)
         }
     }
@@ -253,8 +253,10 @@ struct ActiveSessionBar: View {
     private func pilotBanner(_ offer: AppState.PilotOffer) -> some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let text = state.promptText(for: offer, at: context.date)
-            banner(icon: "sparkles", message: text.title) {
-                ChipButton(label: text.action, prominent: true) { state.acceptPilotOffer() }
+            banner(icon: "sparkles", tint: state.promptColor(for: offer), message: text.title) {
+                ChipButton(label: text.action, prominent: true, tint: state.promptColor(for: offer)) {
+                    state.acceptPilotOffer()
+                }
                 ChipButton(label: "+10m") { state.skipPilotOffer(snooze: true) }
                 ChipButton(label: state.skipLabel(for: offer)) { state.skipPilotOffer(snooze: false) }
                 PilotPauseMenu(state: state)
@@ -281,8 +283,9 @@ struct ActiveSessionBar: View {
     }
 
     private func postureBanner(_ prompt: PosturePhase) -> some View {
-        banner(icon: prompt.icon, message: "Time to \(prompt == .stand ? "stand up" : "sit down")") {
-            ChipButton(label: prompt == .stand ? "Stand up" : "Sit down", prominent: true) {
+        banner(icon: prompt.icon, tint: state.activeColor, message: "Time to \(prompt == .stand ? "stand up" : "sit down")") {
+            ChipButton(label: prompt == .stand ? "Stand up" : "Sit down", prominent: true,
+                       tint: state.activeColor) {
                 state.acceptPostureSwitch()
             }
             ChipButton(label: "Dismiss") { state.dismissPosturePrompt() }
@@ -295,12 +298,13 @@ struct ActiveSessionBar: View {
     /// one-character column, and the buttons wrap below it.
     private func banner<Buttons: View>(
         icon: String,
+        tint: Color = Theme.accent,
         message: String,
         @ViewBuilder buttons: () -> Buttons
     ) -> some View {
         let messageRow = HStack(spacing: 10) {
             Image(systemName: icon)
-                .foregroundStyle(Theme.accent)
+                .foregroundStyle(tint)
             Text(message)
                 .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(Theme.textPrimary)
@@ -393,4 +397,17 @@ func sessionControlChips(state: AppState, config: SessionTypeConfig) -> some Vie
         ChipButton(label: "Switch") { state.beginSwitch() }
     }
     ChipButton(label: "End") { state.endSession() }
+}
+
+extension AppState {
+    /// The running session's colour, or the accent with nothing running.
+    var activeColor: Color {
+        activeSession.flatMap { sessionTypeStore.displayConfig(for: $0.typeId)?.color } ?? Theme.accent
+    }
+
+    /// A prompt's colour: the session it suggests — a break's purple for
+    /// "Break in 0:24" — or, for one about ending, the session running.
+    func promptColor(for offer: PilotOffer) -> Color {
+        offer.block.typeId.flatMap { sessionTypeStore.displayConfig(for: $0)?.color } ?? activeColor
+    }
 }

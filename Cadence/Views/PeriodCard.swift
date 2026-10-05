@@ -42,6 +42,9 @@ struct PeriodLayout {
     static let sectionRuleGap: CGFloat = 26
     /// Between the two value columns.
     static let valueGap: CGFloat = 12
+    /// Kept clear at the end of the name column, so a long name truncates
+    /// short of whatever starts there instead of running up against it.
+    static let labelGap: CGFloat = 12
     static let statRowGap: CGFloat = 12
     /// Between a day's label and its timeline.
     static let dayLabelGap: CGFloat = 14
@@ -250,6 +253,7 @@ struct PeriodCard: View {
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
+                    .padding(.trailing, PeriodLayout.labelGap)
                     .frame(width: layout.labelColumnWidth, alignment: .leading)
                 trailing()
                 Spacer(minLength: 0)
@@ -302,6 +306,7 @@ struct PeriodCard: View {
                 .font(.system(size: 15))
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
+                .padding(.trailing, PeriodLayout.labelGap)
                 .frame(width: layout.labelColumnWidth, alignment: .leading)
             statValue(total, unit: "Total")
                 .frame(width: layout.barColumnWidth, alignment: .leading)
@@ -490,6 +495,7 @@ struct PeriodCard: View {
                 .foregroundStyle(Theme.textSecondary)
                 .lineLimit(1)
         }
+        .padding(.trailing, PeriodLayout.labelGap)
         .frame(width: layout.labelColumnWidth, alignment: .leading)
     }
 
@@ -544,6 +550,7 @@ struct PeriodCard: View {
                             .lineLimit(1)
                     }
                     .foregroundStyle(color)
+                    .padding(.trailing, PeriodLayout.labelGap)
                     .frame(width: layout.labelColumnWidth, alignment: .leading)
                     valueBar(minutes: type.averageMinutes, of: averageMax,
                              color: color, width: width)

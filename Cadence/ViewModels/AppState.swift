@@ -98,14 +98,29 @@ final class AppState {
     /// today is the end of it. Not persisted: where you had paged to is a
     /// property of this sitting with the app, not of the data.
     private(set) var selectedDay: Date = Calendar.current.startOfDay(for: Date())
+    /// The day it was when `selectedDay` was last chosen. A new day since
+    /// means a new sitting: the page goes back to today.
+    private var selectedOn: Date = Calendar.current.startOfDay(for: Date())
 
     var isSelectedDayToday: Bool {
         selectedDay == Calendar.current.startOfDay(for: Date())
     }
 
-    func selectDay(_ date: Date) {
+    func selectDay(_ date: Date, now: Date = Date()) {
         let calendar = Calendar.current
-        selectedDay = min(calendar.startOfDay(for: date), calendar.startOfDay(for: Date()))
+        let today = calendar.startOfDay(for: now)
+        selectedDay = min(calendar.startOfDay(for: date), today)
+        selectedOn = today
+    }
+
+    /// Opening the app the next morning — or leaving it open past midnight —
+    /// lands on the new today, not on yesterday still labelled "Today".
+    /// Nothing observed changes at midnight by itself, so this is asked on
+    /// coming to the front and on the plan's minute tick.
+    func catchUpToToday(now: Date = Date()) {
+        let today = Calendar.current.startOfDay(for: now)
+        guard selectedOn != today else { return }
+        selectDay(today, now: now)
     }
 
     func stepDay(by days: Int) {
@@ -370,7 +385,10 @@ final class AppState {
         }
         calendarService.onTodayEventsChanged = { [weak self] in self?.refreshPlan() }
         // The plan starts from "now", so it has to keep up with it.
-        let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in self?.refreshPlan() }
+        let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
+            self?.catchUpToToday()
+            self?.refreshPlan()
+        }
         RunLoop.main.add(timer, forMode: .common)
         planTimer = timer
         #if os(macOS)
