@@ -24,6 +24,14 @@ enum AppMode: String, CaseIterable, Identifiable {
     }
 }
 
+#if os(iOS)
+/// The phone's tab bar. + is an action rather than a page — choosing it opens
+/// the add menu and leaves the tab where it was.
+enum PhoneTab: Hashable {
+    case home, day, add, search
+}
+#endif
+
 /// The full-screen panel currently open, if any.
 enum ActivePanel {
     case newSession
@@ -149,6 +157,9 @@ final class AppState {
     func showDay(_ date: Date) {
         activePanel = nil
         mode = .day
+        #if os(iOS)
+        phoneTab = .day
+        #endif
         selectDay(date)
     }
 
@@ -180,9 +191,14 @@ final class AppState {
     /// The session waiting to be reflected on. Non-nil puts the prompt up.
     var pendingReflection: PendingReflection?
 
-    /// The phone's + menu, open under the header. The Mac hangs it off the
+    /// The phone's + menu, a sheet over its tab bar. The Mac hangs it off the
     /// button as a popover instead.
     var isAddMenuOpen = false
+
+    #if os(iOS)
+    /// The phone's tab — kept here so a search hit can take you to its day.
+    var phoneTab: PhoneTab = .home
+    #endif
 
     // MARK: - Posture prompt (inline banner in the Day bottom bar)
     var posturePrompt: PosturePhase? {

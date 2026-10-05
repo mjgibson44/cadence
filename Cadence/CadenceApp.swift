@@ -16,7 +16,7 @@ struct CadenceApp: App {
         macScene
         #else
         WindowGroup {
-            RootView(state: appState)
+            PhoneRootView(state: appState)
                 .preferredColorScheme(.dark)
         }
         #endif

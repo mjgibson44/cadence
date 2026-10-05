@@ -178,38 +178,21 @@ struct AddMenuItem: Identifiable {
     }
 }
 
+/// The Mac's + button, in the tab row: the menu hangs off it as a popover.
+/// The phone's + is a tab, and opens `AddMenuSheet` instead.
 struct AddMenuButton: View {
     let state: AppState
     @State private var isOpen = false
     @State private var isHovered = false
-    #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    #endif
-
-    /// A phone opens its own menu under the header — big buttons near the
-    /// thumb that pressed +, rather than a sheet at the far end of the screen
-    /// with rows sized for a pointer.
-    private var opensUnderHeader: Bool {
-        #if os(iOS)
-        return sizeClass == .compact
-        #else
-        return false
-        #endif
-    }
 
     var body: some View {
-        let isShowing = isOpen || state.isAddMenuOpen
         Button {
-            if opensUnderHeader {
-                state.isAddMenuOpen.toggle()
-            } else {
-                isOpen.toggle()
-            }
+            isOpen.toggle()
         } label: {
             TypeIcon(symbol: "plus", size: DateNavBar.iconSize)
-                .foregroundStyle(isHovered || isShowing ? Theme.textPrimary : Theme.textSecondary)
+                .foregroundStyle(isHovered || isOpen ? Theme.textPrimary : Theme.textSecondary)
                 .frame(width: DateNavBar.buttonBox, height: DateNavBar.buttonBox)
-                .background(isHovered || isShowing ? Theme.chip : .clear)
+                .background(isHovered || isOpen ? Theme.chip : .clear)
                 .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
                 .frame(height: DateNavBar.buttonHit)
                 .contentShape(Rectangle())
@@ -235,51 +218,53 @@ struct AddMenuButton: View {
     private static let panelHeight: CGFloat = 5 * 33 + 16
 }
 
-/// The phone's + menu: a card dropped from under the header, each choice a
-/// full-width button big enough for a thumb, over a dimmed page that closes
-/// it when tapped.
-struct AddMenuDropdown: View {
+/// The phone's + menu: a sheet rising over the tab bar from the + that opened
+/// it, each choice a full-width button big enough for a thumb.
+struct AddMenuSheet: View {
     let state: AppState
+    /// A choice is acted on by whoever presented the sheet, once it's gone —
+    /// most open a panel, and one presentation can't start while another is
+    /// still leaving.
+    let onChoose: (AddMenuItem) -> Void
+
+    /// The rows and the air round them, for the sheet's one detent.
+    static func height(_ state: AppState) -> CGFloat {
+        let rows = CGFloat(AddMenuItem.all(state).count)
+        return rows * 52 + (rows - 1) * 8 + 20 + 32
+    }
 
     var body: some View {
-        ZStack(alignment: .top) {
-            Color.black.opacity(0.45)
-                .ignoresSafeArea()
-                .onTapGesture { state.isAddMenuOpen = false }
-            VStack(spacing: 8) {
-                ForEach(AddMenuItem.all(state)) { item in
-                    Button {
-                        state.isAddMenuOpen = false
-                        item.action()
-                    } label: {
-                        HStack(spacing: 12) {
-                            TypeIcon(symbol: item.icon, size: 20)
-                                .foregroundStyle(item.color)
-                                .frame(width: 24)
-                            Text(item.name)
-                                .font(.system(size: 17, weight: .semibold))
-                                .foregroundStyle(Theme.textPrimary)
-                            Spacer(minLength: 8)
-                            Text(item.verb)
-                                .font(.system(size: 14))
-                                .foregroundStyle(Theme.textSecondary)
-                        }
-                        .padding(.horizontal, 16)
-                        .frame(maxWidth: .infinity, minHeight: 52)
-                        .background(Theme.chip)
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
-                        .contentShape(Rectangle())
+        VStack(spacing: 8) {
+            ForEach(AddMenuItem.all(state)) { item in
+                Button {
+                    onChoose(item)
+                } label: {
+                    HStack(spacing: 12) {
+                        TypeIcon(symbol: item.icon, size: 20)
+                            .foregroundStyle(item.color)
+                            .frame(width: 24)
+                        Text(item.name)
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(Theme.textPrimary)
+                        Spacer(minLength: 8)
+                        Text(item.verb)
+                            .font(.system(size: 14))
+                            .foregroundStyle(Theme.textSecondary)
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(item.verb) \(item.name)")
+                    .padding(.horizontal, 16)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .background(Theme.chip)
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(item.verb) \(item.name)")
             }
-            .padding(12)
-            .background(Theme.background)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
-            .padding(.horizontal, 12)
-            .padding(.top, DateNavBar.height + 4)
         }
+        .padding(.horizontal, 16)
+        .padding(.top, 20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Theme.background)
     }
 }
 

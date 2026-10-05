@@ -3,7 +3,9 @@ options:
   bundleIdPrefix: com.cadence
   deploymentTarget:
     macOS: "14.0"
-    iOS: "17.0"
+    # 18 for the phone's tab bar: SwiftUI's `Tab`, and a Search tab that the
+    # 26 releases set apart at the end of the bar.
+    iOS: "18.0"
   xcodeVersion: "16.0"
 
 # App Store signing lives in its own configuration. Putting it in Release would

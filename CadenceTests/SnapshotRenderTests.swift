@@ -444,7 +444,7 @@ final class SnapshotRenderTests: XCTestCase {
                name: "4b-sleep-entry-content", canvas: CGSize(width: 480, height: 420))
         render(SettingsContent(state: state), name: "6b-settings-content")
         render(SettingsSheet(state: state), name: "6c-settings-tabs", canvas: CGSize(width: 480, height: 200))
-        render(AddMenuDropdown(state: state), name: "6e-add-menu-phone", canvas: CGSize(width: 393, height: 420))
+        render(AddMenuSheet(state: state) { _ in }, name: "6e-add-menu-phone", canvas: CGSize(width: 393, height: AddMenuSheet.height(state)))
         // The session-type table at a phone width: three switch columns and a
         // name field have to share what's left of 393pt.
         render(SettingsContent(state: state).padding(.horizontal, 24),
