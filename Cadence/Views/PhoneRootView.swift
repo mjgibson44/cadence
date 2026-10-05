@@ -1,9 +1,10 @@
 #if os(iOS)
 import SwiftUI
 
-/// The phone's shell, after Apple's Fitness app: a tab bar along the bottom
-/// — Home, the Day, + and Search — and, while a session runs, the session
-/// riding just above it. Settings is the gear in Home's top corner.
+/// The phone's shell, after Apple's Fitness app: icons along the bottom —
+/// Home and the Day together on the left, + on its own on the right — and,
+/// while a session runs, the session riding just above them. Search and
+/// Settings are a pair of buttons in Home's top corner.
 ///
 /// The Mac keeps its own shell, `RootView`; both wear `AppChrome`, so the
 /// panels, the reflection prompt and the first run behave the same on each.
@@ -14,21 +15,27 @@ struct PhoneRootView: View {
 
     var body: some View {
         TabView(selection: selection) {
-            Tab("Home", systemImage: "square.grid.2x2.fill", value: PhoneTab.home) {
+            Tab(value: PhoneTab.home) {
                 HomeView(state: state)
                     .sessionInset(state)
+            } label: {
+                icon("Home", "square.grid.2x2.fill")
             }
-            Tab("Day", systemImage: "calendar", value: PhoneTab.day) {
+            Tab(value: PhoneTab.day) {
                 DayView(state: state)
                     .background(Theme.background.ignoresSafeArea())
                     .sessionInset(state)
+            } label: {
+                icon("Day", "calendar")
             }
-            Tab("Add", systemImage: "plus", value: PhoneTab.add) {
+            // In the slot the 26 releases set apart at the end of the bar —
+            // the one meant for search — so + stands on its own, the way the
+            // system's own apps put their one action. It's never selected:
+            // choosing it opens the add menu instead.
+            Tab(value: PhoneTab.add, role: .search) {
                 Theme.background.ignoresSafeArea()
-            }
-            Tab(value: PhoneTab.search, role: .search) {
-                PhoneSearchView(state: state)
-                    .sessionInset(state)
+            } label: {
+                icon("Add", "plus")
             }
         }
         .tint(Theme.accent)
@@ -48,6 +55,13 @@ struct PhoneRootView: View {
         .modifier(AppChrome(state: state))
     }
 
+    /// A tab's icon with no word under it; the word is still what VoiceOver
+    /// reads.
+    private func icon(_ name: String, _ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .accessibilityLabel(name)
+    }
+
     /// + is an action, not a page: choosing it opens the add menu and leaves
     /// the tab where it was.
     private var selection: Binding<PhoneTab> {
@@ -61,31 +75,6 @@ struct PhoneRootView: View {
                 }
             }
         )
-    }
-}
-
-/// The Search tab: the field the system gives a search tab, and every entry
-/// that matches it. A hit opens its day on the Day tab.
-private struct PhoneSearchView: View {
-    let state: AppState
-    @State private var query = ""
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                SearchResultsList(state: state, query: query)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 12)
-            }
-            // The keyboard covers half a phone; the first scroll of the
-            // results puts it away.
-            .scrollDismissesKeyboard(.immediately)
-            .background(Theme.background.ignoresSafeArea())
-            .navigationTitle("Search")
-            .searchable(text: $query, prompt: "Search entries")
-            .autocorrectionDisabled()
-            .textInputAutocapitalization(.never)
-        }
     }
 }
 

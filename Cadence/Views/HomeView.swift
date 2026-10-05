@@ -56,8 +56,8 @@ struct HomePage: View {
 }
 
 #if os(iOS)
-/// The phone's Home tab: the page, with Settings in its corner and the cards'
-/// pages pushed over it with a back button.
+/// The phone's Home tab: the page, with Search and Settings as a pair in its
+/// corner and the cards' pages pushed over it with a back button.
 struct HomeView: View {
     @Bindable var state: AppState
 
@@ -65,7 +65,16 @@ struct HomeView: View {
         NavigationStack {
             HomePage(state: state)
                 .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
+                    // One group, so the 26 releases draw the two as a single
+                    // small bar rather than two separate circles.
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        Button {
+                            state.activePanel = .search
+                        } label: {
+                            Image(systemName: "magnifyingglass")
+                                .foregroundStyle(Theme.textPrimary)
+                        }
+                        .accessibilityLabel("Search")
                         Button {
                             state.activePanel = .settings
                         } label: {

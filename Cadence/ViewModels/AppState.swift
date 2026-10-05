@@ -34,7 +34,7 @@ enum AppMode: String, CaseIterable, Identifiable, Hashable {
 /// The phone's tab bar. + is an action rather than a page — choosing it opens
 /// the add menu and leaves the tab where it was.
 enum PhoneTab: Hashable {
-    case home, day, add, search
+    case home, day, add
 }
 #endif
 
