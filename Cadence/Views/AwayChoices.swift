@@ -1,3 +1,4 @@
+#if os(macOS)
 import SwiftUI
 
 /// The answers to "Away 12:04–12:51. Was that…": the likeliest types one tap
@@ -28,3 +29,4 @@ struct AwayChoices: View {
         ChipButton(label: "Neither") { state.answerAway(typeId: nil) }
     }
 }
+#endif

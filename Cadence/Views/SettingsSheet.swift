@@ -11,6 +11,17 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    /// The tabs this platform has. The Day tab is the plan's — the ideal day,
+    /// the autopilot, the week — and only the Mac plans; the phone keeps its
+    /// calendar under General instead.
+    static var available: [SettingsTab] {
+        #if os(macOS)
+        allCases
+        #else
+        allCases.filter { $0 != .day }
+        #endif
+    }
+
     var label: String {
         switch self {
         case .day: "Day"
@@ -24,7 +35,7 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 
 struct SettingsSheet: View {
     @Bindable var state: AppState
-    @State private var tab: SettingsTab = .day
+    @State private var tab: SettingsTab = SettingsTab.available[0]
 
     var body: some View {
         VStack(spacing: 0) {
@@ -70,7 +81,7 @@ struct SettingsSheet: View {
 
     private var tabRow: some View {
         HStack(spacing: 2) {
-            ForEach(SettingsTab.allCases) { option in
+            ForEach(SettingsTab.available) { option in
                 SettingsTabButton(label: option.label, isSelected: tab == option) {
                     tab = option
                 }
@@ -163,8 +174,10 @@ struct SettingsContent: View {
             case .focus: focusSections
             case .general: generalSections
             case nil:
+                #if os(macOS)
                 daySections
                 sectionDivider
+                #endif
                 sessionSections
                 sectionDivider
                 habitsSection.settingsSection()
@@ -210,6 +223,7 @@ struct SettingsContent: View {
     /// How the day goes: its shape, how much runs itself, the calendar it's
     /// planned around, and how the week went.
     @ViewBuilder private var daySections: some View {
+        #if os(macOS)
         idealDaySection.settingsSection()
         sectionDivider
         autopilotSection.settingsSection()
@@ -217,6 +231,7 @@ struct SettingsContent: View {
         calendarSection.settingsSection()
         sectionDivider
         weekSection.settingsSection()
+        #endif
     }
 
     /// What a session can be, and how it runs.
@@ -240,6 +255,10 @@ struct SettingsContent: View {
     }
 
     @ViewBuilder private var generalSections: some View {
+        #if os(iOS)
+        calendarSection.settingsSection()
+        sectionDivider
+        #endif
         syncSection.settingsSection()
         sectionDivider
         resetSection.settingsSection()
@@ -333,6 +352,20 @@ struct SettingsContent: View {
                 range: PreferencesStore.Limits.blockMinutes,
                 isEnabled: state.preferences.suggestionsEnabled
             )
+
+            #if os(iOS)
+            // The Mac keeps this with the ideal day it shapes.
+            SettingStepper(
+                label: "Break",
+                detail: "The length suggested after a focus block.",
+                value: Binding(
+                    get: { state.preferences.breakBlockMinutes },
+                    set: { state.preferences.breakBlockMinutes = $0 }
+                ),
+                range: PreferencesStore.Limits.blockMinutes,
+                isEnabled: state.preferences.suggestionsEnabled
+            )
+            #endif
 
             SettingToggle(
                 label: "Work around my calendar",
@@ -709,8 +742,7 @@ struct SettingsContent: View {
             sectionHeader("Breaks", buttonLabel: "Add Website") {
                 isAddingBreakSite = true
             }
-            Text("A Break is a few minutes of doing nothing — the plan puts one after every "
-                 + "focus block. These keep it that way.")
+            Text(Self.breaksDetail)
                 .font(SettingsFont.body)
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -853,6 +885,14 @@ struct SettingsContent: View {
         isAddingSite = false
     }
 
+    #if os(macOS)
+    private static let breaksDetail = "A Break is a few minutes of doing nothing — the plan puts one "
+        + "after every focus block. These keep it that way."
+    #else
+    private static let breaksDetail = "A Break is a few minutes of doing nothing. These keep it that way."
+    #endif
+
+    #if os(macOS)
     /// What you've told Cadence events are, from the morning sheet — listed
     /// so a correction is never invisible, and can be taken back.
     @ViewBuilder
@@ -985,6 +1025,8 @@ struct SettingsContent: View {
         }
     }
 
+    #endif
+
     // MARK: - Calendar
 
     private var calendarSection: some View {
@@ -1001,7 +1043,9 @@ struct SettingsContent: View {
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 CalendarRolesList(state: state)
+                #if os(macOS)
                 taughtEvents
+                #endif
             } else {
                 Text("Cadence needs calendar access to plan sessions around your events. Click Configure to grant it.")
                     .font(SettingsFont.body)

@@ -12,6 +12,9 @@ struct ActiveSessionBar: View {
         VStack(spacing: 0) {
             Rectangle().fill(Theme.divider).frame(height: 1)
             VStack(alignment: .leading, spacing: 12) {
+                // The plan's own voice — the Mac's alone, since the phone
+                // doesn't plan the day.
+                #if os(macOS)
                 if let away = state.awayReturn {
                     awayBanner(away)
                 }
@@ -31,6 +34,7 @@ struct ActiveSessionBar: View {
                         ChipButton(label: "OK") { state.dismissPlanChange() }
                     }
                 }
+                #endif
 
                 if let prompt = state.posturePrompt {
                     postureBanner(prompt)
@@ -248,6 +252,7 @@ struct ActiveSessionBar: View {
         }
     }
 
+    #if os(macOS)
     /// The plan's prompt: what it's nearly time for, and the ways to answer.
     /// Ticks every second so the count is live; at zero it waits.
     private func pilotBanner(_ offer: AppState.PilotOffer) -> some View {
@@ -271,6 +276,7 @@ struct ActiveSessionBar: View {
             AwayChoices(state: state, away: away)
         }
     }
+    #endif
 
     private var idleNudgeBanner: some View {
         banner(icon: "bell.badge", message: "You're working without a session") {

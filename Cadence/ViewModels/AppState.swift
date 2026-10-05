@@ -34,10 +34,14 @@ enum ActivePanel {
     case activeSession
     /// The search over every day's entries.
     case search
+    // The day is planned on the Mac alone; the phone logs it and looks back
+    // over it.
+    #if os(macOS)
     /// The morning: what kind of day it is, and the plan for it.
     case morning
     /// The day's end: what happened, and a line about it.
     case wrapUp
+    #endif
 }
 
 /// A session being reflected on after completion or reopened from a summary.
@@ -274,6 +278,7 @@ final class AppState {
     private var awaySince: Date?
 
     // MARK: - Learning state
+    #if os(macOS)
     /// Learning reads the whole pilot log, so it's worked out at most every
     /// few minutes rather than on every view update.
     @ObservationIgnored private var learningCache: [DayType: (at: Date, learning: Learning)] = [:]
@@ -288,6 +293,7 @@ final class AppState {
               let choices = try? JSONDecoder().decode(LearningChoices.self, from: data) else { return LearningChoices() }
         return choices
     }()
+    #endif
 
     // MARK: - Breaks state
     #if os(macOS)
@@ -608,7 +614,9 @@ final class AppState {
         // nothing, and the last step says what they're for.
         guard !isOnboarding else { return }
         requestSystemPermissions()
+        #if os(macOS)
         presentMorningIfDue()
+        #endif
     }
 
     /// Asks for the two grants Cadence needs to do its job: the calendar, so a
@@ -640,7 +648,9 @@ final class AppState {
         preferences.hasCompletedOnboarding = true
         habitStore.pruneEmptyNames()
         requestSystemPermissions()
+        #if os(macOS)
         presentMorningIfDue()
+        #endif
     }
 
     // MARK: - Session Control
@@ -1101,9 +1111,14 @@ final class AppState {
 
     /// Sit/stand runs for a type that wants it, on a day that has a standing
     /// desk. The day type decides rather than the machine: a laptop is the
-    /// same machine at home and in the office.
+    /// same machine at home and in the office. The phone has no kinds of day,
+    /// so there the type alone decides.
     private func wantsSitStand(_ config: SessionTypeConfig) -> Bool {
-        config.sitStandEnabled && template(for: todayContext.resolvedDayType).sitStand
+        #if os(macOS)
+        return config.sitStandEnabled && template(for: todayContext.resolvedDayType).sitStand
+        #else
+        return config.sitStandEnabled
+        #endif
     }
 
     /// Today's calendar read again, fresh from its accounts, and the plan
@@ -1113,17 +1128,22 @@ final class AppState {
         refreshPlan()
     }
 
+    #if os(macOS)
     /// What the plan would be for a choice on the morning sheet, before it's
     /// made.
     func previewPlan(for choice: MorningChoice, now: Date = Date()) -> DayPlan {
         DayPlanner.plan(planInput(for: choice.dayType, different: choice == .different, now: now))
     }
 
+    #endif
+
     /// Replans the rest of today from scratch. Pure and cheap, so it runs
     /// whenever anything the plan depends on may have moved — a session
     /// starting or ending, the calendar, a setting, and every minute, since
-    /// the plan starts from now.
+    /// the plan starts from now. The phone never plans, so there it's a no-op
+    /// and `todayPlan` stays nil.
     func refreshPlan(now: Date = Date()) {
+        #if os(macOS)
         let key = DayRows.key(for: now)
         let context = dayContextStore.context(for: key)
         guard context.startedAt != nil, context.endedAt == nil,
@@ -1149,8 +1169,10 @@ final class AppState {
         }
         if plan != todayPlan { todayPlan = plan }
         todayPlanDayKey = key
+        #endif
     }
 
+    #if os(macOS)
     /// Puts a moved anchor back where it was, and holds it there for the day.
     func undoPlanChange() {
         guard let change = planChange else { return }
@@ -1489,6 +1511,7 @@ final class AppState {
         selectPreset(minutes)
         startSession(via: .plan)
     }
+    #endif
 
     // MARK: - Autopilot
 
@@ -1510,6 +1533,7 @@ final class AppState {
         pilotPausedUntil.map { now < $0 } ?? false
     }
 
+    #if os(macOS)
     /// One look at the day, every few seconds on the Mac: is someone away,
     /// and is it nearly time for something else? If so, say so — and leave
     /// the doing to you.
@@ -1753,6 +1777,7 @@ final class AppState {
         }
         pilotLog.record(.pilotSkipped(typeId: offer.block.typeId ?? "", snoozed: snooze))
     }
+    #endif
 
     // MARK: - Interruptions
 
@@ -1899,6 +1924,7 @@ final class AppState {
 
     // MARK: - Away
 
+    #if os(macOS)
     /// A stretch this long with no input counts as having gone.
     static let awayAfter: TimeInterval = 10 * 60
 
@@ -1965,6 +1991,7 @@ final class AppState {
         syncService.push()
         refreshPlan()
     }
+    #endif
 
     // MARK: - Posture
 
@@ -2007,11 +2034,13 @@ final class AppState {
 
     // MARK: - Day start
 
+    #if os(macOS)
     /// Called by IdleNudger the first time a day's sustained use is seen.
     func noteDayStarted(_ start: DayStartDetector.DayStart) {
         pilotLog.record(.dayStarted(restObserved: start.restObserved), at: start.at)
         presentMorningIfDue()
     }
+    #endif
 
     // MARK: - Private
 

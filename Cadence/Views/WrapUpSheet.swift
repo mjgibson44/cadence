@@ -1,3 +1,4 @@
+#if os(macOS)
 import SwiftUI
 
 /// The day's end: what went into it, and a line about it if there's one to
@@ -102,3 +103,4 @@ struct WrapUpContent: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
+#endif

@@ -154,8 +154,10 @@ struct AddMenuItem: Identifiable {
     }
 
     /// The day's own items: plan it, then end it once it's going — or, once
-    /// it's ended, pick it back up.
+    /// it's ended, pick it back up. The Mac's alone: the phone doesn't plan
+    /// the day.
     private static func day(_ state: AppState) -> [AddMenuItem] {
+        #if os(macOS)
         if state.isDayEnded {
             return [AddMenuItem(verb: "Resume", name: "My Day", icon: "sunrise", color: Theme.accent) {
                 state.resumeDay()
@@ -170,6 +172,9 @@ struct AddMenuItem: Identifiable {
             })
         }
         return items
+        #else
+        return []
+        #endif
     }
 }
 

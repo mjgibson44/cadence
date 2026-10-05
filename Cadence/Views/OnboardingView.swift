@@ -25,14 +25,14 @@ struct OnboardingView: View {
     }
 
     /// The steps this platform has. The idle reminder needs to know whether
-    /// you're at the computer, which only the Mac can answer, so the phone
-    /// never offers to set it up.
+    /// you're at the computer, which only the Mac can answer, and only the
+    /// Mac plans the day, so the phone never offers to set up either.
     private var steps: [Step] {
         Step.allCases.filter { step in
             #if os(macOS)
             true
             #else
-            step != .reminders
+            step != .reminders && step != .idealDay
             #endif
         }
     }
@@ -159,6 +159,14 @@ struct OnboardingStepBody: View {
         }
     }
 
+    #if os(macOS)
+    private static let calendarsSubtitle = "Say what each calendar is for, so Cadence can tell a meeting "
+        + "from a dentist appointment and plan around both."
+    #else
+    private static let calendarsSubtitle = "Say what each calendar is for, so Cadence can tell a meeting "
+        + "from a dentist appointment."
+    #endif
+
     private var subtitle: String {
         switch step {
         case .welcome:
@@ -178,8 +186,7 @@ struct OnboardingStepBody: View {
             "The things you want to tick off each day. They show up on every page "
                 + "next to your sessions."
         case .calendars:
-            "Say what each calendar is for, so Cadence can tell a meeting from a "
-                + "dentist appointment and plan around both."
+            Self.calendarsSubtitle
         case .reminders:
             "Cadence can tell when you’re at the computer without a session running."
         case .ready:
@@ -194,7 +201,12 @@ struct OnboardingStepBody: View {
         case .welcome: welcomeStep
         case .types: typesStep
         case .rhythm: rhythmStep
-        case .idealDay: IdealDayEditor(state: state)
+        case .idealDay:
+            #if os(macOS)
+            IdealDayEditor(state: state)
+            #else
+            EmptyView()
+            #endif
         case .habits: habitsStep
         case .calendars: calendarsStep
         case .reminders: remindersStep
