@@ -23,26 +23,27 @@ enum DateNavBar {
 /// it appears in the day list.
 /// One thing the + menu offers.
 struct AddMenuItem: Identifiable {
-    let verb: String
-    let name: String
+    /// What the tile says: the kind of entry — "Sleep", "Session" — or for
+    /// the day's own items, what happens to it.
+    let title: String
     let icon: String
     let color: Color
     let action: () -> Void
 
-    var id: String { verb + name }
+    var id: String { title }
 
     static func all(_ state: AppState) -> [AddMenuItem] {
         day(state) + [
-            AddMenuItem(verb: "Add Entry", name: "Sleep", icon: "moon", color: Theme.nightBright) {
+            AddMenuItem(title: "Sleep", icon: "moon", color: Theme.nightBright) {
                 state.openSleepEntry()
             },
-            AddMenuItem(verb: "Add Entry", name: "Habit", icon: "face.smiling", color: Theme.typePurple) {
+            AddMenuItem(title: "Habit", icon: "face.smiling", color: Theme.typePurple) {
                 state.activePanel = .habitEntry
             },
-            AddMenuItem(verb: "Start", name: "Session", icon: "cursorarrow", color: Theme.accent) {
+            AddMenuItem(title: "Session", icon: "cursorarrow", color: Theme.accent) {
                 state.beginSessionFromMenu()
             },
-            AddMenuItem(verb: "Add Entry", name: "Entry", icon: "heart", color: Theme.mood) {
+            AddMenuItem(title: "Entry", icon: "heart", color: Theme.mood) {
                 state.beginNewEntry()
             },
         ]
@@ -54,15 +55,15 @@ struct AddMenuItem: Identifiable {
     private static func day(_ state: AppState) -> [AddMenuItem] {
         #if os(macOS)
         if state.isDayEnded {
-            return [AddMenuItem(verb: "Resume", name: "My Day", icon: "sunrise", color: Theme.accent) {
+            return [AddMenuItem(title: "Resume Day", icon: "sunrise", color: Theme.accent) {
                 state.resumeDay()
             }]
         }
-        var items = [AddMenuItem(verb: "Plan", name: "My Day", icon: "sunrise", color: Theme.accent) {
+        var items = [AddMenuItem(title: "Plan Day", icon: "sunrise", color: Theme.accent) {
             state.openMorningSheet()
         }]
         if state.todayContext.startedAt != nil {
-            items.append(AddMenuItem(verb: "End", name: "My Day", icon: "sunset", color: Theme.nightBright) {
+            items.append(AddMenuItem(title: "End Day", icon: "sunset", color: Theme.nightBright) {
                 state.endDay()
             })
         }
@@ -70,6 +71,62 @@ struct AddMenuItem: Identifiable {
         #else
         return []
         #endif
+    }
+}
+
+/// The + menu's choices as a grid of rounded tiles, two to a row — each one's
+/// icon in its own colour over its name. The phone's sheet and the Mac's
+/// popover both show it.
+struct AddMenuGrid: View {
+    let state: AppState
+    let onChoose: (AddMenuItem) -> Void
+
+    static let tileHeight: CGFloat = 78
+    static let gap: CGFloat = 10
+    static let edge: CGFloat = 20
+
+    /// The grid's height with the air round it.
+    static func height(_ state: AppState, top: CGFloat) -> CGFloat {
+        let rows = CGFloat((AddMenuItem.all(state).count + 1) / 2)
+        return rows * tileHeight + (rows - 1) * gap + top + edge
+    }
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: Self.gap),
+                            GridItem(.flexible(), spacing: Self.gap)],
+                  spacing: Self.gap) {
+            ForEach(AddMenuItem.all(state)) { item in
+                AddMenuTile(item: item) { onChoose(item) }
+            }
+        }
+    }
+}
+
+private struct AddMenuTile: View {
+    let item: AddMenuItem
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 8) {
+                TypeIcon(symbol: item.icon, size: 22)
+                    .foregroundStyle(item.color)
+                Text(item.title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: AddMenuGrid.tileHeight)
+            .background(isHovered ? Theme.chipPressed : Theme.chip)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .contentShape(RoundedRectangle(cornerRadius: 16))
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .accessibilityLabel(item.title)
     }
 }
 
@@ -97,27 +154,23 @@ struct AddMenuButton: View {
         .onHover { isHovered = $0 }
         .help("Add an entry")
         .keyboardShortcut("n", modifiers: .command)
-        .cadenceDropdown(isPresented: $isOpen, sheetHeight: Self.panelHeight, upward: true) {
-            VStack(alignment: .leading, spacing: 2) {
-                ForEach(AddMenuItem.all(state)) { item in
-                    MenuRow(verb: item.verb, name: item.name, icon: item.icon, color: item.color) {
-                        isOpen = false
-                        item.action()
-                    }
-                }
+        .cadenceDropdown(isPresented: $isOpen, sheetHeight: AddMenuGrid.height(state, top: AddMenuGrid.edge),
+                         upward: true) {
+            AddMenuGrid(state: state) { item in
+                isOpen = false
+                item.action()
             }
-            .padding(8)
+            .padding(AddMenuGrid.edge)
+            .frame(width: 320)
             .background(Theme.background)
         }
     }
 
-    /// Five rows and the padding around them.
-    private static let panelHeight: CGFloat = 5 * 33 + 16
 }
 #endif
 
-/// The phone's + menu: a sheet rising over the tab bar from the + that opened
-/// it, each choice a full-width button big enough for a thumb.
+/// The phone's + menu: a sheet rising from the + that opened it, its choices
+/// as a grid of tiles big enough for a thumb.
 struct AddMenuSheet: View {
     let state: AppState
     /// A choice is acted on by whoever presented the sheet, once it's gone —
@@ -125,80 +178,20 @@ struct AddMenuSheet: View {
     /// still leaving.
     let onChoose: (AddMenuItem) -> Void
 
-    /// The rows and the air round them, for the sheet's one detent.
+    /// Clear of the sheet's grabber, so the first row doesn't crowd it.
+    static let top: CGFloat = 32
+
+    /// The tiles and the air round them, for the sheet's one detent.
     static func height(_ state: AppState) -> CGFloat {
-        let rows = CGFloat(AddMenuItem.all(state).count)
-        return rows * 52 + (rows - 1) * 8 + 20 + 32
+        AddMenuGrid.height(state, top: top)
     }
 
     var body: some View {
-        VStack(spacing: 8) {
-            ForEach(AddMenuItem.all(state)) { item in
-                Button {
-                    onChoose(item)
-                } label: {
-                    HStack(spacing: 12) {
-                        TypeIcon(symbol: item.icon, size: 20)
-                            .foregroundStyle(item.color)
-                            .frame(width: 24)
-                        Text(item.name)
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(Theme.textPrimary)
-                        Spacer(minLength: 8)
-                        Text(item.verb)
-                            .font(.system(size: 14))
-                            .foregroundStyle(Theme.textSecondary)
-                    }
-                    .padding(.horizontal, 16)
-                    .frame(maxWidth: .infinity, minHeight: 52)
-                    .background(Theme.chip)
-                    .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("\(item.verb) \(item.name)")
-            }
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Theme.background)
-    }
-}
-
-/// One + menu row: the quiet verb in a fixed column, then the entry kind in
-/// its own color, so the rows read as one aligned table.
-private struct MenuRow: View {
-    let verb: String
-    let name: String
-    let icon: String
-    let color: Color
-    let action: () -> Void
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 14) {
-                Text(verb)
-                    .font(.system(size: 15))
-                    .foregroundStyle(Theme.textSecondary)
-                    .frame(width: 74, alignment: .leading)
-                HStack(spacing: 8) {
-                    TypeIcon(symbol: icon, size: 15)
-                    Text(name)
-                        .font(.system(size: 15, weight: .semibold))
-                }
-                .foregroundStyle(color)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(isHovered ? Theme.chip : .clear)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
+        AddMenuGrid(state: state, onChoose: onChoose)
+            .padding(.horizontal, AddMenuGrid.edge)
+            .padding(.top, Self.top)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background(Theme.background)
     }
 }
 
