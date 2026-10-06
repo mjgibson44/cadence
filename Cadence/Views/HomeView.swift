@@ -97,11 +97,7 @@ struct HomeCards: View {
                 }
                 GridRow {
                     HabitsCard(state: state, snapshot: snapshot, now: now)
-                        .gridCellColumns(2)
-                }
-                GridRow {
                     SleepCard(state: state, now: now)
-                        .gridCellColumns(2)
                 }
                 GridRow {
                     WindowCard(page: .fourteenDay, days: 14,
@@ -215,9 +211,10 @@ private struct Figure: View {
 
 // MARK: Habits
 
-/// The Habit Trail widget at full width: the last fourteen days kept out of
-/// possible, then each habit's fortnight in its own colour with its streak
-/// closing the row.
+/// The Habit Trail widget, as on a small home screen: the last fourteen days
+/// kept out of possible, then each habit's fortnight in its own colour, the
+/// rightmost cell today. Half the page wide, so the streaks are left to the
+/// Habits page.
 private struct HabitsCard: View {
     let state: AppState
     let snapshot: WidgetSnapshot
@@ -227,32 +224,27 @@ private struct HabitsCard: View {
 
     var body: some View {
         let habits = snapshot.habits
-        let column = streakWidth(for: habits)
-        HomeCard(state: state, page: .habit, tint: Theme.typePurple, trailing: "Last 14 days") {
+        HomeCard(state: state, page: .habit, tint: Theme.typePurple, trailing: "14 days") {
             if habits.isEmpty {
                 Text("Add a habit from + to see its fortnight here.")
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.textSecondary)
             } else {
                 Figure(value: "\(kept)/\(habits.count * Self.days)", caption: "kept")
-                VStack(spacing: 7) {
-                    weekdays(column: column)
+                VStack(spacing: 5) {
                     ForEach(habits) { habit in
-                        HStack(spacing: 0) {
-                            TypeIcon(symbol: habit.icon, size: 14)
+                        HStack(spacing: 6) {
+                            TypeIcon(symbol: habit.icon, size: 12)
                                 .foregroundStyle(habit.color)
-                                .frame(width: Self.iconWidth, alignment: .leading)
+                                .frame(width: 14)
                             HStack(spacing: Self.cellGap) {
                                 ForEach(Array(habit.kept.suffix(Self.days).enumerated()), id: \.offset) { _, kept in
-                                    RoundedRectangle(cornerRadius: Theme.radius)
+                                    RoundedRectangle(cornerRadius: 1.5)
                                         .fill(kept ? habit.color : Theme.widgetCellEmpty)
                                         .frame(maxWidth: .infinity)
-                                        .frame(height: 16)
+                                        .frame(height: 13)
                                 }
                             }
-                            StreakChip(streak: habit.streak, color: habit.color, width: column,
-                                       fontSize: 12, height: 18)
-                                .padding(.leading, 8)
                         }
                     }
                 }
@@ -261,25 +253,7 @@ private struct HabitsCard: View {
         }
     }
 
-    private static let iconWidth: CGFloat = 24
-    private static let cellGap: CGFloat = 3
-
-    /// The weekday letters, laid out the way the cells they name are.
-    private func weekdays(column: CGFloat) -> some View {
-        HStack(spacing: 0) {
-            Color.clear.frame(width: Self.iconWidth, height: 1)
-            HStack(spacing: Self.cellGap) {
-                ForEach(lastDays(Self.days, endingOn: now), id: \.self) { day in
-                    let isToday = Calendar.current.isDate(day, inSameDayAs: now)
-                    Text(day.formatted(.dateTime.weekday(.narrow)))
-                        .font(.system(size: 10, weight: isToday ? .bold : .regular))
-                        .foregroundStyle(isToday ? Theme.textPrimary : Theme.textTertiary)
-                        .frame(maxWidth: .infinity)
-                }
-            }
-            Color.clear.frame(width: column + 8, height: 1)
-        }
-    }
+    private static let cellGap: CGFloat = 2
 
     /// Ticks across the fortnight, today's included.
     private var kept: Int {
@@ -287,17 +261,11 @@ private struct HabitsCard: View {
     }
 }
 
-/// The last `count` days, oldest first, ending on `now`'s.
-private func lastDays(_ count: Int, endingOn now: Date) -> [Date] {
-    let today = Calendar.current.startOfDay(for: now)
-    return (0..<count).reversed().compactMap { Calendar.current.date(byAdding: .day, value: -$0, to: today) }
-}
-
 // MARK: Today
 
-/// The Today widget, a size up: what's been logged so far over the day as the
-/// Today page's hour column draws it, and beside it today's habits, each
-/// with its box ticked or not. Opens Today.
+/// The Today widget, a size up, in two even columns: what's been logged so
+/// far over the day as the Today page's hour column draws it, and beside it
+/// today's habits, each with its box ticked or not. Opens Today.
 private struct TodayCard: View {
     let state: AppState
     let snapshot: WidgetSnapshot
@@ -319,7 +287,7 @@ private struct TodayCard: View {
                                cellsPerHour: 12, labelWidth: 18, labelSize: 9)
                         .frame(height: max(150, CGFloat(habits.count) * (Self.rowHeight + Self.rowGap)))
                 }
-                .frame(width: 150)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
                 if !habits.isEmpty {
                     VStack(alignment: .leading, spacing: Self.rowGap) {
@@ -342,6 +310,7 @@ private struct TodayCard: View {
                             .frame(height: Self.rowHeight)
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         }
@@ -350,8 +319,7 @@ private struct TodayCard: View {
 
 // MARK: Sleep
 
-/// Last night, and the fortnight of nights before it as bars, across the
-/// page.
+/// Last night, and the fortnight of nights before it as bars.
 private struct SleepCard: View {
     let state: AppState
     let now: Date
