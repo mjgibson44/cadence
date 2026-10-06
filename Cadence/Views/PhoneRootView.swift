@@ -34,6 +34,20 @@ struct PhoneRootView: View {
 
 // MARK: - Navigation
 
+/// Swipe back from the left edge on a page that hides the system's bar — the
+/// Today page, which draws its own — as on any other. Hiding the bar turns
+/// the gesture off with it.
+extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
+    override open func viewDidLoad() {
+        super.viewDidLoad()
+        interactivePopGestureRecognizer?.delegate = self
+    }
+
+    public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        viewControllers.count > 1
+    }
+}
+
 extension View {
     /// Search and Settings as one small pair in the corner of a page's bar.
     func phoneUtilityButtons(_ state: AppState) -> some View {
@@ -66,12 +80,12 @@ extension View {
         navigationDestination(for: PhoneRoute.self) { route in
             switch route {
             case .page(.day):
-                // No title: the strip under the bar says which day it is,
-                // and its own buttons — Today, the calendar, Search and
-                // Settings — fill the bar's corner.
+                // Its header is its own row — back, the days, the calendar,
+                // Search and Settings — which the system bar has no room
+                // for between its buttons.
                 DayView(state: state)
                     .background(Theme.background.ignoresSafeArea())
-                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar(.hidden, for: .navigationBar)
                     .phoneBottomBar(state)
             case .page(let mode):
                 ModePage(state: state, mode: mode)
