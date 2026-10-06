@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// The running session as one row, like the Music app's mini player: its
-/// type in a ring for how far it has got, its name and its clock — tap them
+/// type in a ring for how far it has got, its name, its clock and whether
+/// you're sitting or standing — tap them
 /// for the session's own page — then its controls: five minutes off, five
 /// on, the desk's next posture, and an X to end it. When the desk wants
 /// changing, the posture button lights up and the line under the name says
@@ -50,11 +51,27 @@ struct SessionRow: View {
                                 .foregroundStyle(config.color)
                                 .lineLimit(1)
                         } else {
-                            Text(clock)
-                                .font(.system(size: 13, weight: .medium))
-                                .monospacedDigit()
-                                .foregroundStyle(state.isInOvertime ? config.color : Theme.textSecondary)
-                                .lineLimit(1)
+                            HStack(spacing: 6) {
+                                Text(clock)
+                                    .font(.system(size: 13, weight: .medium))
+                                    .monospacedDigit()
+                                    .foregroundStyle(state.isInOvertime ? config.color : Theme.textSecondary)
+                                // Which way you're meant to be at the desk,
+                                // so it's there at a glance rather than
+                                // worked out from the button beside it.
+                                if config.sitStandEnabled, state.sitStandManager.isActive {
+                                    let phase = state.sitStandManager.currentPhase
+                                    Text("·")
+                                        .foregroundStyle(Theme.textTertiary)
+                                    Image(systemName: phase.icon)
+                                        .font(.system(size: 11, weight: .semibold))
+                                        .foregroundStyle(Theme.textSecondary)
+                                    Text(phase.label)
+                                        .font(.system(size: 13, weight: .medium))
+                                        .foregroundStyle(Theme.textSecondary)
+                                }
+                            }
+                            .lineLimit(1)
                         }
                     }
                     Spacer(minLength: 4)
