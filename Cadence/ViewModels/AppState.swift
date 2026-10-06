@@ -1228,6 +1228,21 @@ final class AppState {
         #endif
     }
 
+    /// The plan's blocks still to come, as the Today page lists them — less
+    /// an event the running session is already attending, whose own row
+    /// says it. Listed as well, the meeting showed twice: once as booked, once
+    /// as running.
+    func upcomingPlan(now: Date = Date()) -> [PlannedBlock] {
+        (todayPlan?.blocks ?? []).filter { block in
+            guard block.end > now else { return false }
+            if block.source == .calendar, let session = activeSession, block.typeId == session.typeId,
+               block.start < session.targetEndDate, block.end > session.startDate {
+                return false
+            }
+            return true
+        }
+    }
+
     #if os(macOS)
     /// Puts a moved anchor back where it was, and holds it there for the day.
     func undoPlanChange() {
@@ -1265,11 +1280,15 @@ final class AppState {
             sessionTypeStore.config(for: $0.typeId) != nil && !skipped.contains($0.id)
         }
 
-        let events = calendarService.eventsToday.map { event in
+        let booked = calendarService.eventsToday.map { event in
             DayPlanner.Event(id: event.event.eventIdentifier ?? "\(event.startDate.timeIntervalSince1970)",
                              title: event.title ?? "Event", start: event.startDate, end: event.endDate,
                              kind: event.kind, typeId: sessionType(for: event.kind)?.id)
         }
+        // A meeting ended early gives its time back, so there's something
+        // to do next straight away.
+        let events = DayPlanner.attended(booked, log: statsStore.today.sessionLog,
+                                         runningTypeId: activeSession?.typeId)
 
         var satisfied: [String: Date] = [:]
         func satisfy(_ typeId: String, until end: Date) {

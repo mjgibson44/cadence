@@ -5,7 +5,7 @@ import SwiftUI
 /// autopilot, a moved plan, the idle reminder — as a card, the running
 /// session as the phone's row, and + on its own — the session beside it when
 /// the window is wide enough. Nothing running and nothing to answer, it's only the
-/// buttons: what to start lives behind +, as on the phone.
+/// buttons and what to start next.
 ///
 /// The session's own controls are a click away, on its page.
 struct ActiveSessionBar: View {
@@ -40,21 +40,18 @@ struct ActiveSessionBar: View {
             }
 
             #if os(macOS)
-            // The session and + share a row where there's room for both, and
-            // a narrow window stacks the session above.
+            // The session — or with none running, what to start next — and +
+            // share a row where there's room for both, and a narrow window
+            // stacks the row above.
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 12) {
-                    if state.activeSession != nil {
-                        SessionRow(state: state)
-                            .frame(minWidth: 380, maxWidth: 520)
-                    }
+                    current
+                        .frame(minWidth: 380, maxWidth: 520)
                     Spacer(minLength: 0)
                     AddMenuButton(state: state)
                 }
                 VStack(spacing: 10) {
-                    if state.activeSession != nil {
-                        SessionRow(state: state)
-                    }
+                    current
                     HStack {
                         Spacer(minLength: 0)
                         AddMenuButton(state: state)
@@ -73,6 +70,19 @@ struct ActiveSessionBar: View {
     }
 
     #if os(macOS)
+    /// The running session; or, with nothing running and nothing being asked,
+    /// what to start next — so the foot of the window is never without it.
+    /// A meeting ended early is the case this is for: the plan gives its time
+    /// back, and this says what to do with it.
+    @ViewBuilder private var current: some View {
+        if state.activeSession != nil {
+            SessionRow(state: state)
+        } else if state.pilotOffer == nil, state.awayReturn == nil,
+                  let suggestion = state.suggestedNextSession() {
+            SuggestionRow(state: state, suggestion: suggestion)
+        }
+    }
+
     /// The plan's prompt: what it's nearly time for, and the ways to answer.
     /// Ticks every second so the count is live; at zero it waits.
     private func pilotBanner(_ offer: AppState.PilotOffer) -> some View {

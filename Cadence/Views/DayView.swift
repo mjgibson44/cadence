@@ -147,7 +147,7 @@ struct DayColumns: View {
             // rows keep their width on a wide window instead of stretching,
             // and the scroller still runs down the page's right edge.
             let list = DayEntryList(state: state, day: day, dayKey: dayKey, stats: stats,
-                                    planned: isToday ? (state.todayPlan?.blocks ?? []).filter { $0.end > now } : [],
+                                    planned: isToday ? state.upcomingPlan(now: now) : [],
                                     active: isToday ? state.activeSession : nil)
                 .frame(maxWidth: DayLayout.maxListWidth, alignment: .leading)
                 .frame(maxWidth: .infinity)
