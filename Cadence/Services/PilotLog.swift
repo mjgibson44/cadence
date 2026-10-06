@@ -14,6 +14,9 @@ import Foundation
 /// it, and the Mac — the one that will do the planning — has the bulk of it.
 /// It sits in Application Support with the other stores, so Reset takes it
 /// too.
+///
+/// The phone keeps none: it doesn't plan the day, so there's nothing for it
+/// to learn from.
 final class PilotLog {
     /// Nil keeps events in memory only — for tests and previews.
     private let fileURL: URL?
@@ -30,6 +33,12 @@ final class PilotLog {
         return decoder
     }()
 
+    #if os(macOS)
+    private static let isKept = true
+    #else
+    private static let isKept = false
+    #endif
+
     init(fileURL: URL? = PilotLog.defaultURL) {
         self.fileURL = fileURL
     }
@@ -43,6 +52,7 @@ final class PilotLog {
     }
 
     func record(_ kind: PilotEvent.Kind, at date: Date = Date()) {
+        guard Self.isKept else { return }
         let event = PilotEvent(at: date, kind: kind)
         guard let fileURL else {
             memory.append(event)

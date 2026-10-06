@@ -192,12 +192,12 @@ final class EntrySearchTests: XCTestCase {
             sessionTypeStore: SessionTypeStore(persisted: false)
         )
         state.mode = .thirtyDay
-        state.activePanel = .search
+        state.openUtility(.search)
         let target = Calendar.current.date(byAdding: .day, value: -10, to: Date())!
 
         state.showDay(target)
 
-        XCTAssertNil(state.activePanel)
+        XCTAssertNil(state.utilityPage, "the search goes, so the day it opened is what shows")
         XCTAssertEqual(state.mode, .day)
         XCTAssertEqual(state.selectedDay, Calendar.current.startOfDay(for: target))
     }

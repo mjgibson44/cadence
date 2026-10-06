@@ -160,8 +160,8 @@ struct SleepEntryContent: View {
                         .allowsHitTesting(false)
                 }
             }
-            .background(Theme.chip.opacity(0.7))
-            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+            .background(Theme.control)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
         }
     }
 
@@ -260,8 +260,8 @@ struct SleepEntryContent: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .frame(width: 160, alignment: .leading)
-        .background(Theme.chip)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+        .background(Capsule().fill(Theme.control))
+        .contentShape(Capsule())
     }
 }
 

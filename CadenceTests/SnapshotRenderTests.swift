@@ -293,6 +293,21 @@ final class SnapshotRenderTests: XCTestCase {
 
     func testRenderAllModes() {
         let state = seededState()
+        // Rendering the window runs its launch, which on a weekday morning
+        // puts the Mac's morning sheet over every page drawn here.
+        state.preferences.autopilotLevel = .off
+
+        // Home's cards sit in a ScrollView, which ImageRenderer leaves blank,
+        // so they're rendered on their own: the Mac's default width, and a
+        // wide window, where they stop growing.
+        render(HomeCards(state: state, now: Date()).padding(16), name: "0-home-cards",
+               canvas: CGSize(width: 480, height: 1150))
+        render(HomeCards(state: state, now: Date()).padding(16).frame(maxWidth: HomePage.maxWidth),
+               name: "0a-home-cards-wide", canvas: CGSize(width: 900, height: 1150))
+        state.mode = .home
+        render(RootView(state: state), name: "0b-home")
+        state.mode = .sleep
+        render(RootView(state: state), name: "0c-sleep")
 
         state.mode = .day
         render(RootView(state: state), name: "1-day")
@@ -317,11 +332,12 @@ final class SnapshotRenderTests: XCTestCase {
         render(RootView(state: state), name: "4-sleep-entry")
         state.activePanel = .habitEntry
         render(RootView(state: state), name: "5c-habit-entry")
-        state.activePanel = .settings
-        render(RootView(state: state), name: "6-settings")
-        state.activePanel = .search
-        render(RootView(state: state), name: "8-search")
         state.activePanel = nil
+        state.openUtility(.settings)
+        render(RootView(state: state), name: "6-settings")
+        state.openUtility(.search)
+        render(RootView(state: state), name: "8-search")
+        state.closeUtility()
 
         // The search with something typed: the page itself, then its hits on
         // their own — they sit in a ScrollView, which ImageRenderer leaves
@@ -411,19 +427,12 @@ final class SnapshotRenderTests: XCTestCase {
                 .frame(height: 1000, alignment: .top).clipped(),
                name: "2n-all-time-card-phone", canvas: CGSize(width: 393, height: 1000))
 
-        let habitRows = Array(DayRows.rows(from: nil, minimumDays: 25).suffix(24))
-        let rowHeight = DayGridLayout.matchingCell(pageWidth: size.width)
-        let habits = state.habitStore.enabledHabits
-        let habitCellWidth = HabitLayout.cellWidth(available: size.width - 40, habitCount: habits.count, maxCell: rowHeight)
-        render(
-            VStack(spacing: 0) {
-                HabitHeaderRow(habits: habits, cellWidth: habitCellWidth)
-                HabitStreakRow(store: state.habitStore, habits: habits, cellWidth: habitCellWidth)
-                    .padding(.bottom, 8)
-                HabitDayList(store: state.habitStore, rows: habitRows, habits: habits, cellWidth: habitCellWidth)
-            },
-            name: "3b-habit-list"
-        )
+        // The habits page's grid laid flat: the last fortnight, ending today.
+        render(HabitTrailGrid(state: state, habits: state.habitStore.enabledHabits,
+                              days: Array(DayRows.rows(from: nil, minimumDays: 14).suffix(14)),
+                              scrolls: false)
+                .padding(.vertical, 16),
+               name: "3b-habit-list", canvas: CGSize(width: 480, height: 300))
 
         render(NewSessionSheet(state: state).sections.padding(24), name: "5b-new-session-sections")
         render(MorningSheet(state: state).content.padding(24), name: "5e-morning",
@@ -444,7 +453,7 @@ final class SnapshotRenderTests: XCTestCase {
                name: "4b-sleep-entry-content", canvas: CGSize(width: 480, height: 420))
         render(SettingsContent(state: state), name: "6b-settings-content")
         render(SettingsSheet(state: state), name: "6c-settings-tabs", canvas: CGSize(width: 480, height: 200))
-        render(AddMenuDropdown(state: state), name: "6e-add-menu-phone", canvas: CGSize(width: 393, height: 420))
+        render(AddMenuSheet(state: state) { _ in }, name: "6e-add-menu-phone", canvas: CGSize(width: 393, height: AddMenuSheet.height(state)))
         // The session-type table at a phone width: three switch columns and a
         // name field have to share what's left of 393pt.
         render(SettingsContent(state: state).padding(.horizontal, 24),

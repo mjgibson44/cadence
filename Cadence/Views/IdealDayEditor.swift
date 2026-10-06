@@ -1,3 +1,4 @@
+#if os(macOS)
 import SwiftUI
 
 /// Your ideal day as a short list: the hours, the few things with a time of
@@ -111,8 +112,8 @@ struct IdealDayEditor: View {
                         .scrollContentBackground(.hidden)
                         .padding(8)
                         .frame(minHeight: 90)
-                        .background(Theme.chip)
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                        .background(Theme.control)
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
                         .accessibilityLabel("Describe your \(dayType.label.lowercased())")
                     Text("Like: “I start at 8, work out around 11, lunch after, and wrap up by 4:30.”")
                         .font(SettingsFont.detail)
@@ -281,8 +282,8 @@ struct IdealDayEditor: View {
                 .foregroundStyle(selected ? Theme.onFill : Theme.textPrimary)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 9)
-                .background(selected ? Theme.accent : Theme.chip)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                .background(Capsule().fill(selected ? Theme.accent : Theme.control))
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
     }
@@ -450,3 +451,4 @@ struct IdealDayEditor: View {
         .menuChipStyle()
     }
 }
+#endif

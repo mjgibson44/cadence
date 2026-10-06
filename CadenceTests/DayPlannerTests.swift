@@ -284,4 +284,48 @@ extension DayPlannerTests {
         let items = DaySummary.dayItems(entries: [done], wake: nil, planned: [next], active: running)
         XCTAssertEqual(items.map(\.id), [done.id.uuidString, "active", "planned-focus-600"])
     }
+
+    // MARK: - A meeting ended early
+
+    private func entry(_ typeId: String, _ start: Date, _ end: Date) -> SessionEntry {
+        SessionEntry(id: UUID(), category: typeId, durationSeconds: end.timeIntervalSince(start),
+                     startDate: start, endDate: end)
+    }
+
+    /// Stand Up booked 10:00–10:30, its meeting ended at 10:20: the event is
+    /// over at 10:20, and the plan has something to do from then.
+    func testAMeetingEndedEarlyGivesItsTimeBack() {
+        let standUp = event("Stand Up", at(10), at(10, 30))
+        let log = [entry("meeting", at(10, 3), at(10, 20))]
+
+        let events = DayPlanner.attended([standUp], log: log, runningTypeId: nil)
+
+        XCTAssertEqual(events.first?.end, at(10, 20))
+        let replanned = plan(now: at(10, 21), events: events)
+        let next = replanned.blocks.filter { $0.end > at(10, 21) }.min { $0.start < $1.start }
+        XCTAssertNotNil(next)
+        XCTAssertLessThan(next!.start, at(10, 30), "something is planned before the booked end")
+        XCTAssertNotEqual(next?.title, "Stand Up")
+    }
+
+    /// While the meeting is still running, the event stands as booked.
+    func testAMeetingStillRunningKeepsItsSlot() {
+        let standUp = event("Stand Up", at(10), at(10, 30))
+        let log = [entry("meeting", at(9), at(9, 30))]
+
+        let events = DayPlanner.attended([standUp], log: log, runningTypeId: "meeting")
+
+        XCTAssertEqual(events.first?.end, at(10, 30))
+    }
+
+    /// A meeting of the same type that ended before this one began was for
+    /// something else, and says nothing about this event.
+    func testAnEarlierMeetingDoesNotEndThisOne() {
+        let standUp = event("Stand Up", at(10), at(10, 30))
+        let log = [entry("meeting", at(9), at(9, 30))]
+
+        let events = DayPlanner.attended([standUp], log: log, runningTypeId: nil)
+
+        XCTAssertEqual(events.first?.end, at(10, 30))
+    }
 }

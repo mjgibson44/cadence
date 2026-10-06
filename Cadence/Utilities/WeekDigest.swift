@@ -1,3 +1,4 @@
+#if os(macOS)
 import Foundation
 
 /// The last seven days in facts: worked out in code, shown as they are, and —
@@ -86,3 +87,4 @@ struct WeekDigest: Equatable {
         return WeekDigest(facts: facts, notes: Array(notes))
     }
 }
+#endif

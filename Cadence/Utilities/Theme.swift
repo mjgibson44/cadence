@@ -19,11 +19,28 @@ extension Theme {
         .red, .orange, .yellow, .mint, .green, .teal,
         .cyan, .blue, .indigo, .purple, .pink, .brown,
     ]
+
+    // MARK: Buttons
+    //
+    // One convention for every button, after the session row's: a word on a
+    // capsule, an icon in a circle, a quiet white wash behind either — or,
+    // for the one thing a screen is for, the accent or the session type's
+    // own colour, with dark ink on it.
+
+    /// A button's wash, at rest and under the pointer.
+    static let control = Color.white.opacity(0.10)
+    static let controlHover = Color.white.opacity(0.18)
+    /// A button's height, and an icon button's width.
+    static let controlHeight: CGFloat = 34
+    /// The rounding of things that are toggled rather than pressed — a
+    /// checkbox, a choice in a row of them — where a capsule would read as
+    /// a button.
+    static let toggleRadius: CGFloat = 8
 }
 
-/// Bare icon button — the gear, the sheets' close X, the delete-row X. The
-/// icon sits alone until hovered, when a chip-colored square fades in behind
-/// it so the whole target reads as clickable.
+/// Bare icon button — the sheets' close X, the delete-row X. The icon sits
+/// alone until hovered, when the buttons' wash fades in behind it as a
+/// circle so the whole target reads as clickable.
 struct IconButton: View {
     let symbol: String
     var size: CGFloat = 17
@@ -42,8 +59,7 @@ struct IconButton: View {
             TypeIcon(symbol: symbol, size: size)
                 .foregroundStyle(isHovered ? Theme.textPrimary : Theme.textSecondary)
                 .frame(width: box, height: box)
-                .background(isHovered ? Theme.chip : .clear)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                .background(Circle().fill(isHovered ? Theme.control : .clear))
                 .frame(height: hit ?? box)
                 .contentShape(Rectangle())
         }
@@ -72,10 +88,10 @@ struct DateChip: View {
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Theme.textPrimary)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-            .background(Theme.chip)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+            .padding(.horizontal, 12)
+            .frame(height: Theme.controlHeight)
+            .background(Capsule().fill(Theme.control))
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .cadenceDropdown(isPresented: $showPicker, sheetHeight: CadenceDatePicker.panelHeight) {
@@ -97,8 +113,8 @@ struct CheckBox: View {
             withAnimation(.easeInOut(duration: 0.15)) { isOn.toggle() }
         } label: {
             ZStack {
-                RoundedRectangle(cornerRadius: Theme.radius)
-                    .fill(isOn ? tint : Theme.chip)
+                RoundedRectangle(cornerRadius: Theme.toggleRadius)
+                    .fill(isOn ? tint : Theme.control)
                     .frame(width: 26, height: 26)
                 if isOn {
                     Image(systemName: "checkmark")
@@ -111,7 +127,8 @@ struct CheckBox: View {
     }
 }
 
-/// Small dark pill button ("Start Session", "-5m", "Switch", ...).
+/// A word on a capsule — the app's button ("+5", "Add Session Type", "Undo").
+/// `prominent` fills it for the thing the row is for.
 struct ChipButton: View {
     let label: String
     var prominent: Bool = false
@@ -127,19 +144,20 @@ struct ChipButton: View {
                 .font(.system(size: 14, weight: .semibold))
                 .lineLimit(1)
                 .fixedSize()
+                .monospacedDigit()
                 .foregroundStyle(prominent ? Theme.onFill : Theme.textPrimary)
                 .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(prominent ? tint : (isHovered ? Theme.chipPressed : Theme.chip))
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                .frame(minWidth: Theme.controlHeight, minHeight: Theme.controlHeight)
+                .background(Capsule().fill(prominent ? tint : (isHovered ? Theme.controlHover : Theme.control)))
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
     }
 }
 
-/// A chip that opens a menu: its current value and an up-down chevron, in
-/// the same chip as `ChipButton` so the two read as one family.
+/// A capsule that opens a menu: its current value and an up-down chevron, in
+/// the same capsule as `ChipButton` so the two read as one family.
 struct MenuChipLabel: View {
     let text: String
     /// Quieter text, for a value that means "nothing chosen".
@@ -155,9 +173,8 @@ struct MenuChipLabel: View {
         .font(.system(size: 14, weight: .semibold))
         .foregroundStyle(isDimmed ? Theme.textSecondary : Theme.textPrimary)
         .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(Theme.chip)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+        .frame(height: Theme.controlHeight)
+        .background(Capsule().fill(Theme.control))
     }
 }
 
@@ -182,7 +199,8 @@ extension View {
     }
 }
 
-/// Full-width Cancel / primary footer used by every bottom sheet.
+/// The Cancel and primary pair every full-screen sheet ends with: two
+/// capsules side by side across its foot.
 struct SheetFooter: View {
     let primaryLabel: String
     var primaryEnabled: Bool = true
@@ -197,58 +215,66 @@ struct SheetFooter: View {
     let onPrimary: () -> Void
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 10) {
             Button(action: onCancel) {
                 Text(cancelLabel)
-                    .font(.system(size: 14, weight: .bold))
+                    .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Theme.textPrimary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(Theme.cancelButton)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: Self.height)
+                    .background(Capsule().fill(Theme.control))
+                    .contentShape(Capsule())
             }
             .buttonStyle(.plain)
             Button(action: onPrimary) {
                 HStack(spacing: 8) {
                     Text(primaryLabel)
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.system(size: 16, weight: .semibold))
                     if showArrow {
                         Image(systemName: "arrow.right")
-                            .font(.system(size: 13, weight: .bold))
+                            .font(.system(size: 14, weight: .bold))
                     }
                 }
                 .foregroundStyle(Theme.onFill)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(tint)
+                .frame(maxWidth: .infinity)
+                .frame(height: Self.height)
+                .background(Capsule().fill(tint))
+                .contentShape(Capsule())
                 .opacity(primaryEnabled ? 1 : 0.4)
             }
             .buttonStyle(.plain)
             .disabled(!primaryEnabled)
         }
-        .frame(height: 48)
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .padding(.bottom, 12)
     }
+
+    /// Taller than the other buttons: these two end the sheet, at the foot
+    /// of the screen where a thumb is.
+    static let height: CGFloat = 50
 }
 
-/// A ChipButton that carries a symbol instead of a word, in the same box —
-/// for controls a word would only lengthen, like the session bar's expand and
-/// the expanded page's collapse.
+/// A ChipButton that carries a symbol instead of a word, in a circle — for
+/// controls a word would only lengthen: the session's X and posture, the
+/// expanded page's collapse. `tint` fills it for the thing being asked for.
 struct ChipIconButton: View {
     let symbol: String
     /// Doubles as the tooltip and the accessibility label; a symbol says
     /// nothing on its own.
     let label: String
+    var tint: Color? = nil
     let action: () -> Void
     @State private var isHovered = false
 
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.textPrimary)
-                // Matches a chip's text line, so the two sit at one height.
-                .frame(width: 17, height: 17)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .background(isHovered ? Theme.chipPressed : Theme.chip)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(tint == nil ? Theme.textPrimary : Theme.onFill)
+                .frame(width: Theme.controlHeight, height: Theme.controlHeight)
+                .background(Circle().fill(tint ?? (isHovered ? Theme.controlHover : Theme.control)))
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }

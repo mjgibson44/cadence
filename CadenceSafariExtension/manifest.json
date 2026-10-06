@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Cadence Blocker",
+  "name": "Lantern Blocker",
   "version": "1.0.0",
-  "description": "Blocks websites while a Cadence focus session is active.",
+  "description": "Blocks websites while a Lantern focus session is active.",
   "icons": {
     "48": "icon-48.png",
     "96": "icon-96.png",

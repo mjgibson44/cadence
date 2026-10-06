@@ -1,3 +1,4 @@
+#if os(macOS)
 import Foundation
 #if canImport(FoundationModels)
 import FoundationModels
@@ -124,4 +125,5 @@ struct GeneratedItem {
     @Guide(description: "How long it lasts, in minutes", .range(5...240))
     var minutes: Int
 }
+#endif
 #endif

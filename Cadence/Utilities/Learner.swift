@@ -1,3 +1,4 @@
+#if os(macOS)
 import Foundation
 
 /// Something learned from your days, with the evidence in words — nothing
@@ -305,3 +306,4 @@ struct SeededRandom: RandomNumberGenerator {
         return (-2 * log(u1)).squareRoot() * cos(2 * .pi * u2)
     }
 }
+#endif

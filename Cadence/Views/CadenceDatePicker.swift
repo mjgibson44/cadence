@@ -119,16 +119,16 @@ struct CadenceDatePicker: View {
                 .monospacedDigit()
                 .foregroundStyle(ink(isSelected: isSelected, isSelectable: isSelectable,
                                      isThisMonth: isThisMonth))
-                .frame(width: Self.cellWidth, height: Self.cellHeight)
-                .background(fill(isSelected: isSelected, isSelectable: isSelectable,
-                                 isThisMonth: isThisMonth))
+                // A circle, as the Day strip and the Calendar app draw a day:
+                // filled for the one picked, ringed for today.
+                .frame(width: Self.circle, height: Self.circle)
+                .background(Circle().fill(isSelected ? Theme.accent : .clear))
                 .overlay {
                     if isToday && !isSelected {
-                        RoundedRectangle(cornerRadius: Theme.radius)
-                            .strokeBorder(Theme.accent, lineWidth: 1)
+                        Circle().strokeBorder(Theme.accent, lineWidth: 1.5)
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                .frame(width: Self.cellWidth, height: Self.cellHeight)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -142,11 +142,7 @@ struct CadenceDatePicker: View {
         return isThisMonth ? Theme.textPrimary : Theme.textTertiary
     }
 
-    private func fill(isSelected: Bool, isSelectable: Bool, isThisMonth: Bool) -> Color {
-        if isSelected { return Theme.accent }
-        guard isSelectable, isThisMonth else { return .clear }
-        return Theme.cellEmpty
-    }
+    private static var circle: CGFloat { min(cellWidth, cellHeight) }
 
     private func monthArrow(_ symbol: String, isEnabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -198,18 +194,23 @@ extension View {
     /// the edge of the screen, and a control inside it stops taking taps.
     /// Everything that drops a panel goes through here so none of them can
     /// pick that up again.
+    /// `upward` for a button at the foot of the window, whose panel has no
+    /// room below it.
     func cadenceDropdown<Panel: View>(
         isPresented: Binding<Bool>,
         sheetHeight: CGFloat,
+        upward: Bool = false,
         @ViewBuilder panel: @escaping () -> Panel
     ) -> some View {
-        modifier(CadenceDropdown(isPresented: isPresented, sheetHeight: sheetHeight, panel: panel))
+        modifier(CadenceDropdown(isPresented: isPresented, sheetHeight: sheetHeight,
+                                 edge: upward ? PopoverEdge.upward : PopoverEdge.downward, panel: panel))
     }
 }
 
 private struct CadenceDropdown<Panel: View>: ViewModifier {
     @Binding var isPresented: Bool
     let sheetHeight: CGFloat
+    let edge: Edge
     @ViewBuilder var panel: () -> Panel
 
     #if os(iOS)
@@ -232,12 +233,12 @@ private struct CadenceDropdown<Panel: View>: ViewModifier {
                 .preferredColorScheme(.dark)
             }
         } else {
-            content.popover(isPresented: $isPresented, arrowEdge: PopoverEdge.downward) {
+            content.popover(isPresented: $isPresented, arrowEdge: edge) {
                 panel().presentationCompactAdaptation(.popover)
             }
         }
         #else
-        content.popover(isPresented: $isPresented, arrowEdge: PopoverEdge.downward) {
+        content.popover(isPresented: $isPresented, arrowEdge: edge) {
             panel()
         }
         #endif

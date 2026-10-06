@@ -51,14 +51,14 @@ struct HabitsTodayView: View {
                     }
                 }
                 if snapshot.habits.count > habits.count {
-                    Text("\(snapshot.habits.count - habits.count) more in Cadence")
+                    Text("\(snapshot.habits.count - habits.count) more in Lantern")
                         .font(.system(size: 9.5))
                         .foregroundStyle(Theme.textTertiary)
                 }
                 Spacer(minLength: 0)
             }
         } else {
-            WidgetEmptyState(message: "Add a habit in Cadence")
+            WidgetEmptyState(message: "Add a habit in Lantern")
         }
     }
 }
@@ -106,7 +106,7 @@ struct HabitWeekView: View {
                 Spacer(minLength: 0)
             }
         } else {
-            WidgetEmptyState(message: "Add a habit in Cadence")
+            WidgetEmptyState(message: "Add a habit in Lantern")
         }
     }
 
@@ -251,7 +251,7 @@ struct HabitTrailView: View {
             }
             .frame(maxHeight: .infinity)
         } else {
-            WidgetEmptyState(message: "Add a habit in Cadence")
+            WidgetEmptyState(message: "Add a habit in Lantern")
         }
     }
 

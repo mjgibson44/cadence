@@ -1,43 +1,66 @@
 import SwiftUI
 
-/// The top-level views: the day being lived, then the same days summed over
-/// the last fourteen, the last thirty, and everything on record. The summaries are
-/// rolling windows ending today rather than calendar weeks and months — which
-/// is why only the Day page has a date bar to step through. The habit grid is
-/// still here but no longer offered a tab.
-enum AppMode: String, CaseIterable, Identifiable {
-    case day, fourteenDay, thirtyDay, allTime, habit
-
-    /// The modes the header offers, in order.
-    static let tabs: [AppMode] = [.day, .fourteenDay, .thirtyDay, .allTime]
+/// The pages: Summary, the first page, and the pages its cards open — the
+/// Day, the habits, the nights, and the same days summed over the last
+/// fourteen and thirty days and everything on record. The summaries are
+/// rolling windows ending today rather than calendar weeks and months, so
+/// only the Day page steps between dates.
+enum AppMode: String, CaseIterable, Identifiable, Hashable {
+    case home, day, habit, sleep, fourteenDay, thirtyDay, allTime
 
     var id: String { rawValue }
 
     var label: String {
         switch self {
-        case .day: "Day"
-        case .fourteenDay: "14d"
-        case .thirtyDay: "30d"
-        case .allTime: "All"
-        case .habit: "Habit"
+        case .home: "Summary"
+        case .day: "Today"
+        case .habit: "Habits"
+        case .sleep: "Sleep"
+        case .fourteenDay: "14 Days"
+        case .thirtyDay: "30 Days"
+        case .allTime: "All Time"
         }
     }
 }
+
+/// Search and Settings: pages of their own, reached from the corner of every
+/// page and left by going back — not panels rising over the page.
+enum UtilityPage: Hashable {
+    case search, settings
+
+    var title: String { self == .search ? "Search" : "Settings" }
+}
+
+#if os(iOS)
+/// What the phone's navigation stack can hold over Summary: a page its cards
+/// open, or Search or Settings.
+enum PhoneRoute: Hashable {
+    case page(AppMode)
+    case utility(UtilityPage)
+
+    var isUtility: Bool {
+        if case .utility = self { return true }
+        return false
+    }
+}
+
+#endif
 
 /// The full-screen panel currently open, if any.
 enum ActivePanel {
     case newSession
     case habitEntry
     case sleepEntry
-    case settings
     /// The running session blown up to a full page.
     case activeSession
-    /// The search over every day's entries.
-    case search
+    // The day is planned on the Mac alone; the phone logs it and looks back
+    // over it.
+    #if os(macOS)
     /// The morning: what kind of day it is, and the plan for it.
     case morning
     /// The day's end: what happened, and a line about it.
     case wrapUp
+    #endif
 }
 
 /// A session being reflected on after completion or reopened from a summary.
@@ -89,7 +112,7 @@ struct SessionSuggestion {
 @Observable
 final class AppState {
     // MARK: - Navigation
-    var mode: AppMode = .day
+    var mode: AppMode = .home
     var activePanel: ActivePanel?
 
     /// The day the Day page is showing. It is the only page that navigates:
@@ -144,7 +167,12 @@ final class AppState {
     /// what was asked for.
     func showDay(_ date: Date) {
         activePanel = nil
+        closeUtility()
         mode = .day
+        #if os(iOS)
+        // Straight over Summary, so its back button leads there.
+        path = [.page(.day)]
+        #endif
         selectDay(date)
     }
 
@@ -176,9 +204,41 @@ final class AppState {
     /// The session waiting to be reflected on. Non-nil puts the prompt up.
     var pendingReflection: PendingReflection?
 
-    /// The phone's + menu, open under the header. The Mac hangs it off the
+    /// The phone's + menu, a sheet rising from its +. The Mac hangs it off the
     /// button as a popover instead.
     var isAddMenuOpen = false
+
+    #if os(iOS)
+    /// The phone's navigation stack over Summary — kept here so Search and
+    /// Settings can be pushed from any page, and a search hit can go straight
+    /// to its day.
+    var path: [PhoneRoute] = []
+    #else
+    /// Search or Settings, standing in for the page while it's open.
+    var utilityPage: UtilityPage?
+    #endif
+
+    /// Opens Search or Settings over whatever page is showing — at once,
+    /// with no slide: they're places to look something up, not a step
+    /// further into the app.
+    func openUtility(_ page: UtilityPage) {
+        #if os(iOS)
+        var instant = Transaction()
+        instant.disablesAnimations = true
+        withTransaction(instant) { path.append(.utility(page)) }
+        #else
+        utilityPage = page
+        #endif
+    }
+
+    /// Back from Search or Settings to the page they were opened over.
+    func closeUtility() {
+        #if os(iOS)
+        path.removeAll(where: \.isUtility)
+        #else
+        utilityPage = nil
+        #endif
+    }
 
     // MARK: - Posture prompt (inline banner in the Day bottom bar)
     var posturePrompt: PosturePhase? {
@@ -274,6 +334,7 @@ final class AppState {
     private var awaySince: Date?
 
     // MARK: - Learning state
+    #if os(macOS)
     /// Learning reads the whole pilot log, so it's worked out at most every
     /// few minutes rather than on every view update.
     @ObservationIgnored private var learningCache: [DayType: (at: Date, learning: Learning)] = [:]
@@ -288,6 +349,7 @@ final class AppState {
               let choices = try? JSONDecoder().decode(LearningChoices.self, from: data) else { return LearningChoices() }
         return choices
     }()
+    #endif
 
     // MARK: - Breaks state
     #if os(macOS)
@@ -405,6 +467,9 @@ final class AppState {
         if !SyncService.isRunningTests {
         let pilot = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
             self?.pilotTick(secondsSinceInput: IdleNudger.secondsSinceLastInput())
+            // Music can be paused or started from anywhere; the break's
+            // button should say which it'll do.
+            if self?.isOnNothingBreak == true { self?.breakMusic.refreshPlayerState() }
         }
         RunLoop.main.add(pilot, forMode: .common)
         pilotTimer = pilot
@@ -608,7 +673,9 @@ final class AppState {
         // nothing, and the last step says what they're for.
         guard !isOnboarding else { return }
         requestSystemPermissions()
+        #if os(macOS)
         presentMorningIfDue()
+        #endif
     }
 
     /// Asks for the two grants Cadence needs to do its job: the calendar, so a
@@ -640,7 +707,9 @@ final class AppState {
         preferences.hasCompletedOnboarding = true
         habitStore.pruneEmptyNames()
         requestSystemPermissions()
+        #if os(macOS)
         presentMorningIfDue()
+        #endif
     }
 
     // MARK: - Session Control
@@ -1101,9 +1170,14 @@ final class AppState {
 
     /// Sit/stand runs for a type that wants it, on a day that has a standing
     /// desk. The day type decides rather than the machine: a laptop is the
-    /// same machine at home and in the office.
+    /// same machine at home and in the office. The phone has no kinds of day,
+    /// so there the type alone decides.
     private func wantsSitStand(_ config: SessionTypeConfig) -> Bool {
-        config.sitStandEnabled && template(for: todayContext.resolvedDayType).sitStand
+        #if os(macOS)
+        return config.sitStandEnabled && template(for: todayContext.resolvedDayType).sitStand
+        #else
+        return config.sitStandEnabled
+        #endif
     }
 
     /// Today's calendar read again, fresh from its accounts, and the plan
@@ -1113,17 +1187,22 @@ final class AppState {
         refreshPlan()
     }
 
+    #if os(macOS)
     /// What the plan would be for a choice on the morning sheet, before it's
     /// made.
     func previewPlan(for choice: MorningChoice, now: Date = Date()) -> DayPlan {
         DayPlanner.plan(planInput(for: choice.dayType, different: choice == .different, now: now))
     }
 
+    #endif
+
     /// Replans the rest of today from scratch. Pure and cheap, so it runs
     /// whenever anything the plan depends on may have moved — a session
     /// starting or ending, the calendar, a setting, and every minute, since
-    /// the plan starts from now.
+    /// the plan starts from now. The phone never plans, so there it's a no-op
+    /// and `todayPlan` stays nil.
     func refreshPlan(now: Date = Date()) {
+        #if os(macOS)
         let key = DayRows.key(for: now)
         let context = dayContextStore.context(for: key)
         guard context.startedAt != nil, context.endedAt == nil,
@@ -1149,8 +1228,25 @@ final class AppState {
         }
         if plan != todayPlan { todayPlan = plan }
         todayPlanDayKey = key
+        #endif
     }
 
+    /// The plan's blocks still to come, as the Today page lists them — less
+    /// an event the running session is already attending, whose own row
+    /// says it. Listed as well, the meeting showed twice: once as booked, once
+    /// as running.
+    func upcomingPlan(now: Date = Date()) -> [PlannedBlock] {
+        (todayPlan?.blocks ?? []).filter { block in
+            guard block.end > now else { return false }
+            if block.source == .calendar, let session = activeSession, block.typeId == session.typeId,
+               block.start < session.targetEndDate, block.end > session.startDate {
+                return false
+            }
+            return true
+        }
+    }
+
+    #if os(macOS)
     /// Puts a moved anchor back where it was, and holds it there for the day.
     func undoPlanChange() {
         guard let change = planChange else { return }
@@ -1187,11 +1283,15 @@ final class AppState {
             sessionTypeStore.config(for: $0.typeId) != nil && !skipped.contains($0.id)
         }
 
-        let events = calendarService.eventsToday.map { event in
+        let booked = calendarService.eventsToday.map { event in
             DayPlanner.Event(id: event.event.eventIdentifier ?? "\(event.startDate.timeIntervalSince1970)",
                              title: event.title ?? "Event", start: event.startDate, end: event.endDate,
                              kind: event.kind, typeId: sessionType(for: event.kind)?.id)
         }
+        // A meeting ended early gives its time back, so there's something
+        // to do next straight away.
+        let events = DayPlanner.attended(booked, log: statsStore.today.sessionLog,
+                                         runningTypeId: activeSession?.typeId)
 
         var satisfied: [String: Date] = [:]
         func satisfy(_ typeId: String, until end: Date) {
@@ -1489,6 +1589,7 @@ final class AppState {
         selectPreset(minutes)
         startSession(via: .plan)
     }
+    #endif
 
     // MARK: - Autopilot
 
@@ -1510,6 +1611,7 @@ final class AppState {
         pilotPausedUntil.map { now < $0 } ?? false
     }
 
+    #if os(macOS)
     /// One look at the day, every few seconds on the Mac: is someone away,
     /// and is it nearly time for something else? If so, say so — and leave
     /// the doing to you.
@@ -1753,6 +1855,7 @@ final class AppState {
         }
         pilotLog.record(.pilotSkipped(typeId: offer.block.typeId ?? "", snoozed: snooze))
     }
+    #endif
 
     // MARK: - Interruptions
 
@@ -1842,24 +1945,52 @@ final class AppState {
         #endif
     }
 
-    /// Music plays through a break that wants it, and stops when the break
-    /// does — whichever way it ends. Only music the break started is paused.
+    /// Music plays through a break that wants it, and carries on after —
+    /// ending the break leaves the music to you. Once per break: music paused
+    /// partway through stays paused, rather than coming back at the next +5.
     private func updateBreakMusic() {
         #if os(macOS)
-        if isOnNothingBreak && preferences.breakPlaysMusic {
-            if !breakMusic.isPlayingForBreak { breakMusic.play(playlist: preferences.breakPlaylist) }
+        if isOnNothingBreak, let session = activeSession {
+            guard musicStartedForBreak != session.startDate else { return }
+            musicStartedForBreak = session.startDate
+            if preferences.breakPlaysMusic {
+                breakMusic.startBreak(playlist: preferences.breakPlaylist)
+            } else {
+                breakMusic.refreshPlayerState()
+            }
         } else {
-            breakMusic.pauseIfStartedByBreak()
+            musicStartedForBreak = nil
         }
         #endif
     }
 
-    /// The Music button on the break overlay and the session bar: on or off
-    /// now, and for breaks after this one.
-    func toggleBreakMusic() {
-        preferences.breakPlaysMusic.toggle()
-        updateBreakMusic()
+    #if os(macOS)
+    /// The break the music was last started (or left alone) for.
+    @ObservationIgnored private var musicStartedForBreak: Date?
+
+    /// The Play and Pause button on the break overlay and the session's
+    /// page: Music itself, now.
+    func toggleMusic() {
+        if breakMusic.isPlaying {
+            breakMusic.pause()
+        } else {
+            breakMusic.resume()
+        }
     }
+
+    /// Music was already playing when the break began, so the playlist was
+    /// left out; this puts it on.
+    func startBreakPlaylist() {
+        breakMusic.play(playlist: preferences.breakPlaylist)
+    }
+
+    /// Whether to offer the playlist: something's playing that the break
+    /// didn't start, and there's a playlist to switch to.
+    var offersBreakPlaylist: Bool {
+        isOnNothingBreak && breakMusic.isPlaying && !breakMusic.isPlayingForBreak
+            && !preferences.breakPlaylist.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+    #endif
 
     /// Puts the plan's next step to you now rather than at the next tick —
     /// after a session ends early, or the write-up that followed it closes.
@@ -1899,6 +2030,7 @@ final class AppState {
 
     // MARK: - Away
 
+    #if os(macOS)
     /// A stretch this long with no input counts as having gone.
     static let awayAfter: TimeInterval = 10 * 60
 
@@ -1965,6 +2097,7 @@ final class AppState {
         syncService.push()
         refreshPlan()
     }
+    #endif
 
     // MARK: - Posture
 
@@ -2007,11 +2140,13 @@ final class AppState {
 
     // MARK: - Day start
 
+    #if os(macOS)
     /// Called by IdleNudger the first time a day's sustained use is seen.
     func noteDayStarted(_ start: DayStartDetector.DayStart) {
         pilotLog.record(.dayStarted(restObserved: start.restObserved), at: start.at)
         presentMorningIfDue()
     }
+    #endif
 
     // MARK: - Private
 

@@ -1,33 +1,12 @@
 import SwiftUI
 
-/// The bar under the tabs on the Day page: which day is being shown on the
-/// left, and the ways to move between days on the right — a step back, a step
-/// forward (dead once the present is reached, since there is nothing recorded
-/// past it), and a calendar to jump to a date.
-///
-/// Only the Day page has one. The summary pages are rolling windows ending
-/// today, so there is nothing to step through; everything that isn't about
-/// one page — search, the add menu, settings — sits on the tab row above.
-/// Its height matches that row's, and its title starts on the same gutter as
-/// the tab labels above it.
-struct DateNavBar: View {
-    /// The lead half of the title: the day's date, or "Today".
-    let title: String
-    /// The quiet half — the weekday. Today goes without one.
-    var subtitle: String? = nil
-    /// False on the present, where the arrow has nowhere to go.
-    let canGoForward: Bool
-    /// What the calendar opens on.
-    let selection: Date
-    let onBack: () -> Void
-    let onForward: () -> Void
-    /// The day picked from the calendar.
-    let onPick: (Date) -> Void
-
+/// The measures every header row keeps — the Mac's tab row, the Day page's
+/// strip, a page's back row — so the rows read as one set: their height, and
+/// the square each control draws under itself when hovered. The controls sit
+/// flush against each other, so a row reads as one set of controls rather
+/// than a handful of scattered icons.
+enum DateNavBar {
     static let height: CGFloat = 48
-    /// The square each control draws under itself when hovered. They sit
-    /// flush against each other, so a row reads as one set of controls rather
-    /// than a handful of scattered icons.
     static let buttonBox: CGFloat = 36
     static let iconSize: CGFloat = 20
     /// What the controls actually catch: the full height of the bar, so a
@@ -38,279 +17,183 @@ struct DateNavBar: View {
     /// Pulls the end button's box off the gutter so its icon, not its hover
     /// square, lines up with the edge the content below keeps.
     static var edgeInset: CGFloat { (buttonBox - iconSize) / 2 }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: DaySummaryLayout.weekdayGap) {
-                Text(title)
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .scalableTitle()
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(Theme.textSecondary)
-                        .scalableTitle()
-                }
-                Spacer(minLength: 12)
-                HStack(spacing: 0) {
-                    NavArrow(symbol: "chevron.left", isEnabled: true,
-                             help: "Back", action: onBack)
-                    NavArrow(symbol: "chevron.right", isEnabled: canGoForward,
-                             help: "Forward", action: onForward)
-                    CalendarPickerButton(selection: selection, onPick: onPick)
-                }
-                .padding(.trailing, -Self.edgeInset)
-            }
-            .padding(.horizontal, 20)
-            .frame(height: Self.height)
-
-            Rectangle().fill(Theme.divider).frame(height: 1)
-        }
-        .background(Theme.background)
-    }
-}
-
-/// One step arrow. Disabled it stays in place rather than disappearing, so
-/// the controls don't shuffle sideways when the page reaches the present.
-private struct NavArrow: View {
-    let symbol: String
-    let isEnabled: Bool
-    let help: String
-    let action: () -> Void
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: action) {
-            TypeIcon(symbol: symbol, size: DateNavBar.iconSize)
-                .foregroundStyle(ink)
-                .frame(width: DateNavBar.buttonBox, height: DateNavBar.buttonBox)
-                .background(isHovered && isEnabled ? Theme.chip : .clear)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
-                .frame(height: DateNavBar.buttonHit)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!isEnabled)
-        .onHover { isHovered = $0 }
-        .help(isEnabled ? help : "")
-    }
-
-    private var ink: Color {
-        guard isEnabled else { return Theme.textTertiary.opacity(0.5) }
-        return isHovered ? Theme.textPrimary : Theme.textSecondary
-    }
-}
-
-/// The calendar that jumps to a date. Only past days can be picked — the
-/// pages show what happened, not what is planned.
-private struct CalendarPickerButton: View {
-    let selection: Date
-    let onPick: (Date) -> Void
-    @State private var isOpen = false
-
-    var body: some View {
-        IconButton(symbol: "calendar", size: DateNavBar.iconSize,
-                   box: DateNavBar.buttonBox, hit: DateNavBar.buttonHit) {
-            isOpen.toggle()
-        }
-        .help("Pick a date")
-        .cadenceDropdown(isPresented: $isOpen, sheetHeight: CadenceDatePicker.panelHeight) {
-            CadenceDatePicker(selection: selection) { picked in
-                isOpen = false
-                onPick(picked)
-            }
-        }
-    }
 }
 
 /// The + menu: a dropdown of the things worth adding, each coloured the way
 /// it appears in the day list.
 /// One thing the + menu offers.
 struct AddMenuItem: Identifiable {
-    let verb: String
-    let name: String
+    /// What the tile says: the kind of entry — "Sleep", "Session" — or for
+    /// the day's own items, what happens to it.
+    let title: String
     let icon: String
     let color: Color
     let action: () -> Void
 
-    var id: String { verb + name }
+    var id: String { title }
 
     static func all(_ state: AppState) -> [AddMenuItem] {
         day(state) + [
-            AddMenuItem(verb: "Add Entry", name: "Sleep", icon: "moon", color: Theme.nightBright) {
+            AddMenuItem(title: "Sleep", icon: "moon", color: Theme.nightBright) {
                 state.openSleepEntry()
             },
-            AddMenuItem(verb: "Add Entry", name: "Habit", icon: "face.smiling", color: Theme.typePurple) {
+            AddMenuItem(title: "Habit", icon: "face.smiling", color: Theme.typePurple) {
                 state.activePanel = .habitEntry
             },
-            AddMenuItem(verb: "Start", name: "Session", icon: "cursorarrow", color: Theme.accent) {
+            AddMenuItem(title: "Session", icon: "cursorarrow", color: Theme.accent) {
                 state.beginSessionFromMenu()
             },
-            AddMenuItem(verb: "Add Entry", name: "Entry", icon: "heart", color: Theme.mood) {
+            AddMenuItem(title: "Entry", icon: "heart", color: Theme.mood) {
                 state.beginNewEntry()
             },
         ]
     }
 
     /// The day's own items: plan it, then end it once it's going — or, once
-    /// it's ended, pick it back up.
+    /// it's ended, pick it back up. The Mac's alone: the phone doesn't plan
+    /// the day.
     private static func day(_ state: AppState) -> [AddMenuItem] {
+        #if os(macOS)
         if state.isDayEnded {
-            return [AddMenuItem(verb: "Resume", name: "My Day", icon: "sunrise", color: Theme.accent) {
+            return [AddMenuItem(title: "Resume Day", icon: "sunrise", color: Theme.accent) {
                 state.resumeDay()
             }]
         }
-        var items = [AddMenuItem(verb: "Plan", name: "My Day", icon: "sunrise", color: Theme.accent) {
+        var items = [AddMenuItem(title: "Plan Day", icon: "sunrise", color: Theme.accent) {
             state.openMorningSheet()
         }]
         if state.todayContext.startedAt != nil {
-            items.append(AddMenuItem(verb: "End", name: "My Day", icon: "sunset", color: Theme.nightBright) {
+            items.append(AddMenuItem(title: "End Day", icon: "sunset", color: Theme.nightBright) {
                 state.endDay()
             })
         }
         return items
-    }
-}
-
-struct AddMenuButton: View {
-    let state: AppState
-    @State private var isOpen = false
-    @State private var isHovered = false
-    #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    #endif
-
-    /// A phone opens its own menu under the header — big buttons near the
-    /// thumb that pressed +, rather than a sheet at the far end of the screen
-    /// with rows sized for a pointer.
-    private var opensUnderHeader: Bool {
-        #if os(iOS)
-        return sizeClass == .compact
         #else
-        return false
+        return []
         #endif
     }
-
-    var body: some View {
-        let isShowing = isOpen || state.isAddMenuOpen
-        Button {
-            if opensUnderHeader {
-                state.isAddMenuOpen.toggle()
-            } else {
-                isOpen.toggle()
-            }
-        } label: {
-            TypeIcon(symbol: "plus", size: DateNavBar.iconSize)
-                .foregroundStyle(isHovered || isShowing ? Theme.textPrimary : Theme.textSecondary)
-                .frame(width: DateNavBar.buttonBox, height: DateNavBar.buttonBox)
-                .background(isHovered || isShowing ? Theme.chip : .clear)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
-                .frame(height: DateNavBar.buttonHit)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-        .help("Add an entry")
-        .cadenceDropdown(isPresented: $isOpen, sheetHeight: Self.panelHeight) {
-            VStack(alignment: .leading, spacing: 2) {
-                ForEach(AddMenuItem.all(state)) { item in
-                    MenuRow(verb: item.verb, name: item.name, icon: item.icon, color: item.color) {
-                        isOpen = false
-                        item.action()
-                    }
-                }
-            }
-            .padding(8)
-            .background(Theme.background)
-        }
-    }
-
-    /// Five rows and the padding around them.
-    private static let panelHeight: CGFloat = 5 * 33 + 16
 }
 
-/// The phone's + menu: a card dropped from under the header, each choice a
-/// full-width button big enough for a thumb, over a dimmed page that closes
-/// it when tapped.
-struct AddMenuDropdown: View {
+/// The + menu's choices as a grid of rounded tiles, two to a row — each one's
+/// icon in its own colour over its name. The phone's sheet and the Mac's
+/// popover both show it.
+struct AddMenuGrid: View {
     let state: AppState
+    let onChoose: (AddMenuItem) -> Void
+
+    static let tileHeight: CGFloat = 78
+    static let gap: CGFloat = 10
+    static let edge: CGFloat = 20
+
+    /// The grid's height with the air round it.
+    static func height(_ state: AppState, top: CGFloat) -> CGFloat {
+        let rows = CGFloat((AddMenuItem.all(state).count + 1) / 2)
+        return rows * tileHeight + (rows - 1) * gap + top + edge
+    }
 
     var body: some View {
-        ZStack(alignment: .top) {
-            Color.black.opacity(0.45)
-                .ignoresSafeArea()
-                .onTapGesture { state.isAddMenuOpen = false }
-            VStack(spacing: 8) {
-                ForEach(AddMenuItem.all(state)) { item in
-                    Button {
-                        state.isAddMenuOpen = false
-                        item.action()
-                    } label: {
-                        HStack(spacing: 12) {
-                            TypeIcon(symbol: item.icon, size: 20)
-                                .foregroundStyle(item.color)
-                                .frame(width: 24)
-                            Text(item.name)
-                                .font(.system(size: 17, weight: .semibold))
-                                .foregroundStyle(Theme.textPrimary)
-                            Spacer(minLength: 8)
-                            Text(item.verb)
-                                .font(.system(size: 14))
-                                .foregroundStyle(Theme.textSecondary)
-                        }
-                        .padding(.horizontal, 16)
-                        .frame(maxWidth: .infinity, minHeight: 52)
-                        .background(Theme.chip)
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(item.verb) \(item.name)")
-                }
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: Self.gap),
+                            GridItem(.flexible(), spacing: Self.gap)],
+                  spacing: Self.gap) {
+            ForEach(AddMenuItem.all(state)) { item in
+                AddMenuTile(item: item) { onChoose(item) }
             }
-            .padding(12)
-            .background(Theme.background)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
-            .padding(.horizontal, 12)
-            .padding(.top, DateNavBar.height + 4)
         }
     }
 }
 
-/// One + menu row: the quiet verb in a fixed column, then the entry kind in
-/// its own color, so the rows read as one aligned table.
-private struct MenuRow: View {
-    let verb: String
-    let name: String
-    let icon: String
-    let color: Color
+private struct AddMenuTile: View {
+    let item: AddMenuItem
     let action: () -> Void
     @State private var isHovered = false
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 14) {
-                Text(verb)
-                    .font(.system(size: 15))
-                    .foregroundStyle(Theme.textSecondary)
-                    .frame(width: 74, alignment: .leading)
-                HStack(spacing: 8) {
-                    TypeIcon(symbol: icon, size: 15)
-                    Text(name)
-                        .font(.system(size: 15, weight: .semibold))
-                }
-                .foregroundStyle(color)
-                Spacer(minLength: 0)
+            VStack(spacing: 8) {
+                TypeIcon(symbol: item.icon, size: 22)
+                    .foregroundStyle(item.color)
+                Text(item.title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(isHovered ? Theme.chip : .clear)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
-            .contentShape(Rectangle())
+            .frame(maxWidth: .infinity)
+            .frame(height: AddMenuGrid.tileHeight)
+            .background(isHovered ? Theme.chipPressed : Theme.chip)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .contentShape(RoundedRectangle(cornerRadius: 16))
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
+        .accessibilityLabel(item.title)
+    }
+}
+
+#if os(macOS)
+/// The Mac's +: a round glass button on its own at the foot of the window,
+/// as on the phone, with the menu rising from it as a popover. The phone's +
+/// opens `AddMenuSheet` instead.
+struct AddMenuButton: View {
+    let state: AppState
+    @State private var isOpen = false
+    @State private var isHovered = false
+
+    static let size: CGFloat = 50
+
+    var body: some View {
+        Button {
+            isOpen.toggle()
+        } label: {
+            Image(systemName: "plus")
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(isHovered || isOpen ? Theme.textPrimary : Theme.textPrimary.opacity(0.85))
+                .frame(width: Self.size, height: Self.size)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .glassPill(in: Circle())
+        .onHover { isHovered = $0 }
+        .help("Add an entry")
+        .keyboardShortcut("n", modifiers: .command)
+        .cadenceDropdown(isPresented: $isOpen, sheetHeight: AddMenuGrid.height(state, top: AddMenuGrid.edge),
+                         upward: true) {
+            AddMenuGrid(state: state) { item in
+                isOpen = false
+                item.action()
+            }
+            .padding(AddMenuGrid.edge)
+            .frame(width: 320)
+            .background(Theme.background)
+        }
+    }
+
+}
+#endif
+
+/// The phone's + menu: a sheet rising from the + that opened it, its choices
+/// as a grid of tiles big enough for a thumb.
+struct AddMenuSheet: View {
+    let state: AppState
+    /// A choice is acted on by whoever presented the sheet, once it's gone —
+    /// most open a panel, and one presentation can't start while another is
+    /// still leaving.
+    let onChoose: (AddMenuItem) -> Void
+
+    /// Clear of the sheet's grabber, so the first row doesn't crowd it.
+    static let top: CGFloat = 32
+
+    /// The tiles and the air round them, for the sheet's one detent.
+    static func height(_ state: AppState) -> CGFloat {
+        AddMenuGrid.height(state, top: top)
+    }
+
+    var body: some View {
+        AddMenuGrid(state: state, onChoose: onChoose)
+            .padding(.horizontal, AddMenuGrid.edge)
+            .padding(.top, Self.top)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background(Theme.background)
     }
 }
 
@@ -321,7 +204,9 @@ private struct MenuRow: View {
 enum PopoverEdge {
     #if os(iOS)
     static let downward = Edge.top
+    static let upward = Edge.bottom
     #else
     static let downward = Edge.bottom
+    static let upward = Edge.top
     #endif
 }

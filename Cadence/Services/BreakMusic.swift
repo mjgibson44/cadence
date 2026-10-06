@@ -3,8 +3,10 @@ import AppKit
 import Observation
 
 /// Music during a break: your playlist from the Music app, shuffled, when a
-/// break starts, and paused when it's over — but only music Cadence started.
-/// Something you were already listening to is left exactly as it was.
+/// break starts. Something you were already listening to is left exactly as
+/// it was — it keeps playing, with the playlist one press away rather than
+/// switched in over it. Ending the break stops nothing: the music is yours
+/// to pause.
 ///
 /// Talks to Music over Apple Events, inside the two access groups Music
 /// declares for this (playback, and reading playlist names), so the sandbox
@@ -14,13 +16,60 @@ final class BreakMusic {
     /// Why the last attempt failed, in words — shown in Settings, since a
     /// refused permission otherwise looks exactly like silence.
     private(set) var problem: String?
-    /// Cadence started what's playing, so Cadence may pause it.
+    /// What's playing is what this break put on — so there's no playlist to
+    /// offer in its place.
     private(set) var isPlayingForBreak = false
+    /// Music is playing right now, as last seen — for the Play and Pause
+    /// button's word. Asked again every few seconds through a break, since
+    /// you can pause it from anywhere.
+    private(set) var isPlaying = false
 
     private static let bundleId = "com.apple.Music"
 
     private var isMusicRunning: Bool {
         !NSRunningApplication.runningApplications(withBundleIdentifier: Self.bundleId).isEmpty
+    }
+
+    /// Looks at whether Music is playing — without starting it to ask.
+    func refreshPlayerState() {
+        guard !SyncService.isRunningTests, isMusicRunning else {
+            isPlaying = false
+            return
+        }
+        isPlaying = runForResult("tell application id \"com.apple.Music\" to get player state as string")?
+            .stringValue == "playing"
+    }
+
+    /// A break starting: the playlist, unless something's already playing —
+    /// then that's left to play, and the playlist offered instead.
+    func startBreak(playlist: String) {
+        refreshPlayerState()
+        guard !isPlaying else {
+            // Whatever it is, this break didn't start it — even if an earlier
+            // one did — so the playlist is on offer.
+            isPlayingForBreak = false
+            return
+        }
+        play(playlist: playlist)
+    }
+
+    /// Carries on with whatever Music has queued — which may not be the
+    /// playlist, so the playlist stays on offer.
+    func resume() {
+        guard !SyncService.isRunningTests else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if self.run("tell application id \"com.apple.Music\" to play") { self.isPlaying = true }
+        }
+    }
+
+    /// Pauses whatever's playing, whoever started it — the Pause button.
+    func pause() {
+        guard !SyncService.isRunningTests, isMusicRunning else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            if self.run("tell application id \"com.apple.Music\" to pause") { self.isPlaying = false }
+        }
     }
 
     /// Plays `playlist` shuffled, or whatever's queued when it's empty.
@@ -39,17 +88,10 @@ final class BreakMusic {
         // starting Music can take a moment, and the break shouldn't wait on it.
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            if self.run(source) { self.isPlayingForBreak = true }
-        }
-    }
-
-    /// Pauses the music this break started; anything else is left alone.
-    func pauseIfStartedByBreak() {
-        guard isPlayingForBreak else { return }
-        isPlayingForBreak = false
-        guard !SyncService.isRunningTests, isMusicRunning else { return }
-        DispatchQueue.main.async { [weak self] in
-            _ = self?.run("tell application id \"com.apple.Music\" to pause")
+            if self.run(source) {
+                self.isPlayingForBreak = true
+                self.isPlaying = true
+            }
         }
     }
 
@@ -81,7 +123,7 @@ final class BreakMusic {
         if let error {
             let code = error[NSAppleScript.errorNumber] as? Int
             problem = code == -1743
-                ? "Cadence isn’t allowed to control Music. Turn it on in System Settings → Privacy & Security → Automation."
+                ? "Lantern isn’t allowed to control Music. Turn it on in System Settings → Privacy & Security → Automation."
                 : (error[NSAppleScript.errorMessage] as? String) ?? "Music didn’t respond."
             return nil
         }

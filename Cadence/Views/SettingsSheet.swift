@@ -11,6 +11,17 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    /// The tabs this platform has. The Day tab is the plan's — the ideal day,
+    /// the autopilot, the week — and only the Mac plans; the phone keeps its
+    /// calendar under General instead.
+    static var available: [SettingsTab] {
+        #if os(macOS)
+        allCases
+        #else
+        allCases.filter { $0 != .day }
+        #endif
+    }
+
     var label: String {
         switch self {
         case .day: "Day"
@@ -24,38 +35,41 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 
 struct SettingsSheet: View {
     @Bindable var state: AppState
-    @State private var tab: SettingsTab = .day
+    /// False where the page sits under a bar that already names it and has
+    /// the way back — which is everywhere now; true only for a snapshot of
+    /// the page on its own.
+    var showsHeader = true
+    @State private var tab: SettingsTab = SettingsTab.available[0]
 
     var body: some View {
         VStack(spacing: 0) {
             // Header stays put while the sections scroll. Every control saves
             // as you change it, so there's no Save/Cancel to confirm.
-            HStack {
-                Text("Settings")
-                    .font(.system(size: 22, weight: .bold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .scalableTitle()
-                Spacer(minLength: 8)
-                IconButton(symbol: "xmark", size: 20, box: 30) {
-                    state.activePanel = nil
+            if showsHeader {
+                HStack {
+                    Text("Settings")
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundStyle(Theme.textPrimary)
+                        .scalableTitle()
+                    Spacer(minLength: 8)
+                    IconButton(symbol: "xmark", size: 20, box: 30) {
+                        state.closeUtility()
+                    }
+                    // Cancels the hover box's slack so the X stays on the gutter.
+                    .padding(.trailing, -5)
                 }
-                // Cancels the hover box's slack so the X stays on the gutter.
-                .padding(.trailing, -5)
+                .settingsColumn()
+                .padding(.top, 20)
+                .padding(.bottom, 12)
             }
-            .settingsColumn()
-            .padding(.top, 20)
-            .padding(.bottom, 12)
 
-            // One line under the title: as it is when it fits, scrolling
-            // sideways on a window too narrow for it rather than wrapping.
-            ViewThatFits(in: .horizontal) {
-                tabRow
-                ScrollView(.horizontal, showsIndicators: false) { tabRow }
-            }
-            .settingsColumn()
-            .padding(.bottom, 12)
-
-            Rectangle().fill(Theme.divider).frame(height: 1)
+            // One line under the bar, scrolling sideways — edge to edge, so
+            // a tab past the screen's edge slides in rather than being cut
+            // off — where it's too wide for the screen.
+            ScrollView(.horizontal, showsIndicators: false) { tabRow }
+                .contentMargins(.horizontal, SettingsLayout.gutter, for: .scrollContent)
+                .padding(.top, 6)
+                .padding(.bottom, 8)
 
             // Unpadded, so the rules between sections run the full width of
             // the page; each section keeps to the measure itself.
@@ -69,42 +83,36 @@ struct SettingsSheet: View {
     }
 
     private var tabRow: some View {
-        HStack(spacing: 2) {
-            ForEach(SettingsTab.allCases) { option in
+        HStack(spacing: 6) {
+            ForEach(SettingsTab.available) { option in
                 SettingsTabButton(label: option.label, isSelected: tab == option) {
                     tab = option
                 }
             }
         }
-        // Pulled back out by the chip's own padding, so the first tab's text
-        // sits on the gutter the title and the sections keep.
-        .padding(.horizontal, -SettingsTabButton.horizontalPadding)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// One of the tabs under the Settings title: the chip the page's own mode
-/// tabs wear, so the two rows read as one family.
+/// One of the tabs under the bar: a capsule, lit while it's the one showing —
+/// the app's buttons, in the shape of a choice.
 private struct SettingsTabButton: View {
     let label: String
     let isSelected: Bool
     let action: () -> Void
     @State private var isHovered = false
 
-    static let horizontalPadding: CGFloat = 10
-
     var body: some View {
         Button(action: action) {
             Text(label)
-                .font(.system(size: 16, weight: .semibold))
+                .font(.system(size: 15, weight: .semibold))
                 .lineLimit(1)
                 .fixedSize()
                 .foregroundStyle(isSelected || isHovered ? Theme.textPrimary : Theme.textSecondary)
-                .padding(.horizontal, Self.horizontalPadding)
-                .padding(.vertical, 7)
-                .background(isSelected ? Theme.chip : (isHovered ? Theme.chipPressed.opacity(0.5) : .clear))
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
-                .contentShape(Rectangle())
+                .padding(.horizontal, 14)
+                .frame(height: Theme.controlHeight)
+                .background(Capsule().fill(isSelected ? Theme.controlHover
+                                           : (isHovered ? Theme.control : .clear)))
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
@@ -163,8 +171,10 @@ struct SettingsContent: View {
             case .focus: focusSections
             case .general: generalSections
             case nil:
+                #if os(macOS)
                 daySections
                 sectionDivider
+                #endif
                 sessionSections
                 sectionDivider
                 habitsSection.settingsSection()
@@ -210,6 +220,7 @@ struct SettingsContent: View {
     /// How the day goes: its shape, how much runs itself, the calendar it's
     /// planned around, and how the week went.
     @ViewBuilder private var daySections: some View {
+        #if os(macOS)
         idealDaySection.settingsSection()
         sectionDivider
         autopilotSection.settingsSection()
@@ -217,6 +228,7 @@ struct SettingsContent: View {
         calendarSection.settingsSection()
         sectionDivider
         weekSection.settingsSection()
+        #endif
     }
 
     /// What a session can be, and how it runs.
@@ -240,6 +252,10 @@ struct SettingsContent: View {
     }
 
     @ViewBuilder private var generalSections: some View {
+        #if os(iOS)
+        calendarSection.settingsSection()
+        sectionDivider
+        #endif
         syncSection.settingsSection()
         sectionDivider
         resetSection.settingsSection()
@@ -275,7 +291,7 @@ struct SettingsContent: View {
         VStack(alignment: .leading, spacing: 18) {
             SettingsSectionTitle(
                 title: "Sit / Stand",
-                detail: "How long each posture lasts before Cadence asks you to switch. "
+                detail: "How long each posture lasts before Lantern asks you to switch. "
                     + "Applies to the session types with Sit/Stand switched on above."
             )
 
@@ -314,7 +330,7 @@ struct SettingsContent: View {
         VStack(alignment: .leading, spacing: 18) {
             SettingsSectionTitle(
                 title: "Recommendations",
-                detail: "Cadence alternates focus and breaks, and steers toward whichever "
+                detail: "Lantern alternates focus and breaks, and steers toward whichever "
                     + "type is furthest from its daily goal."
             )
 
@@ -333,6 +349,20 @@ struct SettingsContent: View {
                 range: PreferencesStore.Limits.blockMinutes,
                 isEnabled: state.preferences.suggestionsEnabled
             )
+
+            #if os(iOS)
+            // The Mac keeps this with the ideal day it shapes.
+            SettingStepper(
+                label: "Break",
+                detail: "The length suggested after a focus block.",
+                value: Binding(
+                    get: { state.preferences.breakBlockMinutes },
+                    set: { state.preferences.breakBlockMinutes = $0 }
+                ),
+                range: PreferencesStore.Limits.blockMinutes,
+                isEnabled: state.preferences.suggestionsEnabled
+            )
+            #endif
 
             SettingToggle(
                 label: "Work around my calendar",
@@ -420,9 +450,9 @@ struct SettingsContent: View {
                 Spacer(minLength: 8)
                 ChipButton(label: "Set Up…") {
                     // Closing Settings first: the flow covers the whole
-                    // window, and coming out of it onto a stale sheet
+                    // window, and coming out of it onto a stale page
                     // underneath reads as the app having gone backwards.
-                    state.activePanel = nil
+                    state.closeUtility()
                     state.preferences.hasCompletedOnboarding = false
                 }
             }
@@ -435,7 +465,7 @@ struct SettingsContent: View {
                 ChipButton(label: "Reset…") { isConfirmingReset = true }
             }
         }
-        .alert("Erase all Cadence data?", isPresented: $isConfirmingReset) {
+        .alert("Erase all Lantern data?", isPresented: $isConfirmingReset) {
             Button("Cancel", role: .cancel) {}
             Button("Erase Everything", role: .destructive) {
                 state.resetAllData()
@@ -445,9 +475,9 @@ struct SettingsContent: View {
             Text("Sessions, habits, sleep, session types and settings will be deleted on this device and in iCloud — including your other devices. This can't be undone.")
         }
         .alert("Data erased", isPresented: $didReset) {
-            Button("OK") { state.activePanel = nil }
+            Button("OK") { state.closeUtility() }
         } message: {
-            Text("Quit and reopen Cadence to start fresh.")
+            Text("Quit and reopen Lantern to start fresh.")
         }
     }
 
@@ -679,8 +709,8 @@ struct SettingsContent: View {
                         .foregroundStyle(Theme.textPrimary)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
-                        .background(Theme.chip)
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                        .background(Theme.control)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
                         .onSubmit { commitNewSite() }
                     ChipButton(label: "Add", prominent: true) { commitNewSite() }
                 }
@@ -709,8 +739,7 @@ struct SettingsContent: View {
             sectionHeader("Breaks", buttonLabel: "Add Website") {
                 isAddingBreakSite = true
             }
-            Text("A Break is a few minutes of doing nothing — the plan puts one after every "
-                 + "focus block. These keep it that way.")
+            Text(Self.breaksDetail)
                 .font(SettingsFont.body)
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -735,8 +764,8 @@ struct SettingsContent: View {
                         .foregroundStyle(Theme.textPrimary)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
-                        .background(Theme.chip)
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                        .background(Theme.control)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
                         .onSubmit { commitNewBreakSite() }
                     ChipButton(label: "Add", prominent: true) { commitNewBreakSite() }
                 }
@@ -761,8 +790,9 @@ struct SettingsContent: View {
     @ViewBuilder
     private var breakMusicSettings: some View {
         SettingToggle(label: "Play music during a break",
-                      detail: "From the Music app, shuffled. Paused when the break ends; music you "
-                          + "were already playing is left alone.",
+                      detail: "From the Music app, shuffled. Music you were already playing is "
+                          + "left playing, with your playlist a button away, and nothing stops "
+                          + "when the break ends.",
                       isOn: Binding(get: { state.preferences.breakPlaysMusic },
                                     set: { state.preferences.breakPlaysMusic = $0 }))
         HStack(spacing: 10) {
@@ -799,8 +829,8 @@ struct SettingsContent: View {
             .foregroundStyle(Theme.textPrimary)
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
-            .background(Theme.chip)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+            .background(Theme.control)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
         }
         if let problem = state.breakMusic.problem {
             Text(problem)
@@ -830,8 +860,8 @@ struct SettingsContent: View {
                     .font(SettingsFont.detail)
                     .foregroundStyle(Theme.statusWarn)
                 Text(state.websiteBlocker.safariExtension == .disabled
-                     ? "Safari isn’t blocking: turn on the Cadence extension in Safari."
-                     : "Safari can’t see the Cadence extension. Keep Cadence in your Applications folder.")
+                     ? "Safari isn’t blocking: turn on the Lantern extension in Safari."
+                     : "Safari can’t see the Lantern extension. Keep Lantern in your Applications folder.")
                     .font(SettingsFont.body)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -853,6 +883,14 @@ struct SettingsContent: View {
         isAddingSite = false
     }
 
+    #if os(macOS)
+    private static let breaksDetail = "A Break is a few minutes of doing nothing — the plan puts one "
+        + "after every focus block. These keep it that way."
+    #else
+    private static let breaksDetail = "A Break is a few minutes of doing nothing. These keep it that way."
+    #endif
+
+    #if os(macOS)
     /// What you've told Cadence events are, from the morning sheet — listed
     /// so a correction is never invisible, and can be taken back.
     @ViewBuilder
@@ -959,8 +997,8 @@ struct SettingsContent: View {
                             .foregroundStyle(selected ? Theme.onFill : Theme.textPrimary)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 8)
-                            .background(selected ? Theme.accent : Theme.chip)
-                            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                            .background(Capsule().fill(selected ? Theme.accent : Theme.control))
+                            .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
                 }
@@ -985,6 +1023,8 @@ struct SettingsContent: View {
         }
     }
 
+    #endif
+
     // MARK: - Calendar
 
     private var calendarSection: some View {
@@ -1001,9 +1041,11 @@ struct SettingsContent: View {
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
                 CalendarRolesList(state: state)
+                #if os(macOS)
                 taughtEvents
+                #endif
             } else {
-                Text("Cadence needs calendar access to plan sessions around your events. Click Configure to grant it.")
+                Text("Lantern needs calendar access to plan sessions around your events. Click Configure to grant it.")
                     .font(SettingsFont.body)
                     .foregroundStyle(Theme.textSecondary)
             }

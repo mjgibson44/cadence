@@ -3,7 +3,9 @@ options:
   bundleIdPrefix: com.cadence
   deploymentTarget:
     macOS: "14.0"
-    iOS: "17.0"
+    # 18 for the phone's tab bar: SwiftUI's `Tab`, and a Search tab that the
+    # 26 releases set apart at the end of the bar.
+    iOS: "18.0"
   xcodeVersion: "16.0"
 
 # App Store signing lives in its own configuration. Putting it in Release would
@@ -43,7 +45,11 @@ targets:
         MARKETING_VERSION: "1.0.0"
         CURRENT_PROJECT_VERSION: "1"
         GENERATE_INFOPLIST_FILE: false
-        PRODUCT_NAME: Cadence
+        # The app is called Lantern; inside, it's still the Cadence it was
+        # built as — the module, the bundle ids, the iCloud container and the
+        # folders its data lives in — so nothing already saved or synced moves.
+        PRODUCT_NAME: Lantern
+        PRODUCT_MODULE_NAME: Cadence
         SWIFT_EMIT_LOC_STRINGS: "YES"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
       configs:
@@ -169,7 +175,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.cadence.tests
         GENERATE_INFOPLIST_FILE: true
-        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Cadence.app/Contents/MacOS/Cadence"
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Lantern.app/Contents/MacOS/Lantern"
         BUNDLE_LOADER: "$(TEST_HOST)"
         # Lets the widget views reach the app's types, which are same-module
         # when they are compiled into the extension instead.
@@ -196,7 +202,10 @@ targets:
         MARKETING_VERSION: "1.0.0"
         CURRENT_PROJECT_VERSION: "1"
         GENERATE_INFOPLIST_FILE: true
-        PRODUCT_NAME: Cadence
+        # Lantern outside, Cadence inside — as on the Mac.
+        PRODUCT_NAME: Lantern
+        PRODUCT_MODULE_NAME: Cadence
+        INFOPLIST_KEY_CFBundleDisplayName: Lantern
         SWIFT_EMIT_LOC_STRINGS: "YES"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_ENTITLEMENTS: CadenceiOS.entitlements
@@ -205,8 +214,8 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         INFOPLIST_KEY_UILaunchScreen_Generation: "YES"
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: "NO"
-        INFOPLIST_KEY_NSCalendarsUsageDescription: "Cadence plans your sessions around your calendar events."
-        INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription: "Cadence plans your sessions around your calendar events."
+        INFOPLIST_KEY_NSCalendarsUsageDescription: "Lantern plans your sessions around your calendar events."
+        INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription: "Lantern plans your sessions around your calendar events."
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: "YES"
         # iPad multitasking requires all four orientations; iPhone keeps
         # upside-down off.

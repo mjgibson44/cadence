@@ -22,8 +22,8 @@ struct StylePicker: View {
             TypeIcon(symbol: icon, size: iconSize)
                 .foregroundStyle(colorName.color)
                 .frame(width: box, height: box)
-                .background(Theme.chip)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                .background(Theme.control)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.toggleRadius))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Icon and colour")
@@ -99,8 +99,8 @@ struct IconColorPicker: View {
         }
         .padding(.horizontal, 10)
         .frame(height: 34)
-        .background(Theme.chip)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+        .background(Capsule().fill(Theme.control))
+        .contentShape(Capsule())
     }
 
     @ViewBuilder
@@ -155,8 +155,8 @@ struct IconColorPicker: View {
             TypeIcon(symbol: asset, size: 17)
                 .foregroundStyle(selected ? Theme.onFill : Theme.textPrimary)
                 .frame(width: Self.cell, height: Self.cell)
-                .background(selected ? colorName.color : Theme.chip)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                .background(selected ? colorName.color : Theme.control)
+                .clipShape(RoundedRectangle(cornerRadius: Theme.toggleRadius))
         }
         .buttonStyle(.plain)
     }

@@ -1,3 +1,4 @@
+#if os(macOS)
 import SwiftUI
 
 /// The day's end: what went into it, and a line about it if there's one to
@@ -95,10 +96,11 @@ struct WrapUpContent: View {
                             .allowsHitTesting(false)
                     }
                 }
-                .background(Theme.chip.opacity(0.7))
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                .background(Theme.control)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
+#endif

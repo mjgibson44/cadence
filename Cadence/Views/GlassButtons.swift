@@ -1,0 +1,65 @@
+import SwiftUI
+
+// The buttons the phone and the Mac share at the edges of every page: one
+// small glass group or circle each, the way the 26 releases draw a bar's
+// buttons.
+
+extension View {
+    /// Liquid Glass where there is some; a material that reads the same way
+    /// before it.
+    func glassPill(in shape: some Shape = Capsule()) -> some View {
+        modifier(GlassPill(shape: shape))
+    }
+}
+
+private struct GlassPill<S: Shape>: ViewModifier {
+    let shape: S
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26, macOS 26, *) {
+            content.glassEffect(.regular.interactive(), in: shape)
+        } else {
+            content
+                .background(.ultraThinMaterial, in: shape)
+                .overlay(shape.stroke(Theme.divider))
+        }
+    }
+}
+
+/// An icon in a group of glass buttons — or alone, in its own circle.
+struct GlassIconButton: View {
+    let symbol: String
+    let label: String
+    let action: () -> Void
+    @State private var isHovered = false
+
+    static let height: CGFloat = 38
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(isHovered ? Theme.textPrimary : Theme.textPrimary.opacity(0.85))
+                .frame(width: 40, height: Self.height)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .help(label)
+        .accessibilityLabel(label)
+    }
+}
+
+/// Search and Settings as one small glass pair — in the corner of every page.
+struct UtilityButtons: View {
+    let state: AppState
+
+    var body: some View {
+        HStack(spacing: 0) {
+            GlassIconButton(symbol: "magnifyingglass", label: "Search") { state.openUtility(.search) }
+            GlassIconButton(symbol: "gearshape", label: "Settings") { state.openUtility(.settings) }
+        }
+        .padding(.horizontal, 4)
+        .glassPill()
+    }
+}

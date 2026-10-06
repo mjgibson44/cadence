@@ -6,6 +6,16 @@ import AppKit
 @main
 struct CadenceApp: App {
     @State private var appState: AppState = {
+        // Under tests, before anything reads a setting: a test run mustn't
+        // touch the real app's settings or data — see `TestIsolation`.
+        TestIsolation.isolateDefaults()
+        if SyncService.isRunningTests {
+            return AppState(statsStore: StatsStore(persisted: false),
+                            habitStore: HabitStore(persisted: false),
+                            sleepStore: SleepStore(persisted: false),
+                            sessionTypeStore: SessionTypeStore(persisted: false),
+                            preferences: PreferencesStore(persisted: false))
+        }
         // Before any store reads UserDefaults.
         LegacyDefaults.migrateIfNeeded()
         return AppState()
@@ -16,7 +26,7 @@ struct CadenceApp: App {
         macScene
         #else
         WindowGroup {
-            RootView(state: appState)
+            PhoneRootView(state: appState)
                 .preferredColorScheme(.dark)
         }
         #endif
@@ -25,7 +35,7 @@ struct CadenceApp: App {
     #if os(macOS)
     @SceneBuilder private var macScene: some Scene {
 
-        Window("Cadence", id: "main") {
+        Window("Lantern", id: "main") {
             RootView(state: appState)
                 .preferredColorScheme(.dark)
                 .modifier(WindowOpener(state: appState))
@@ -86,7 +96,7 @@ private struct WindowOpener: ViewModifier {
     func body(content: Content) -> some View {
         content.onAppear {
             state.bringWindowToFront = { [openWindow] in
-                let windows = NSApp.windows.filter { $0.title == "Cadence" }
+                let windows = NSApp.windows.filter { $0.title == "Lantern" }
                 if windows.isEmpty {
                     openWindow(id: "main")
                 } else {

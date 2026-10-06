@@ -130,6 +130,32 @@ enum DayPlanner {
     /// Free time shorter than this isn't worth a block.
     static let minUsefulMinutes = 15
 
+    /// How early before an event a session can start and still be the one
+    /// for it — joining a minute or two early is still the meeting.
+    static let attendSlack: TimeInterval = 10 * 60
+
+    /// The events as they really stand: one whose session was started for it
+    /// and has since ended — the meeting that finished early — is over when
+    /// the session ended, not when the calendar said. Without this the plan
+    /// held the rest of its slot empty, and there was nothing to do next
+    /// until the calendar's end came round. An event still being attended,
+    /// or not yet, stands as booked.
+    static func attended(_ events: [Event], log: [SessionEntry], runningTypeId: String?) -> [Event] {
+        events.map { event in
+            guard let typeId = event.typeId, typeId != runningTypeId else { return event }
+            let left = log
+                .filter { !$0.isNote && $0.category == typeId
+                    && $0.startDate >= event.start.addingTimeInterval(-attendSlack)
+                    && $0.startDate < event.end }
+                .map(\.endDate)
+                .max()
+            guard let left, left < event.end else { return event }
+            var ended = event
+            ended.end = max(event.start, left)
+            return ended
+        }
+    }
+
     static func plan(_ input: Input) -> DayPlan {
         var planner = Run(input)
         return planner.run()
