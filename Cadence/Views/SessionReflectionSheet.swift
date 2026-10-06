@@ -235,8 +235,8 @@ struct SessionReflectionForm: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
-            .background(Theme.chip)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+            .background(Capsule().fill(Theme.control))
+            .contentShape(Capsule())
         }
     }
 
@@ -261,8 +261,8 @@ struct SessionReflectionForm: View {
                         .allowsHitTesting(false)
                 }
             }
-            .background(Theme.chip.opacity(0.7))
-            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+            .background(Theme.control)
+            .clipShape(RoundedRectangle(cornerRadius: 14))
         }
     }
 

@@ -136,8 +136,8 @@ struct NewSessionSheet: View {
             .foregroundStyle(selected ? Theme.onFill : Theme.textPrimary)
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
-            .background(selected ? tint : Theme.chip)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+            .background(Capsule().fill(selected ? tint : Theme.control))
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
     }
@@ -153,8 +153,8 @@ struct NewSessionSheet: View {
                 .foregroundStyle(selected ? Theme.onFill : Theme.textPrimary)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 9)
-                .background(selected ? tint : Theme.chip)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                .background(Capsule().fill(selected ? tint : Theme.control))
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
     }
@@ -190,8 +190,8 @@ struct NewSessionSheet: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
-        .background(selected ? tint : Theme.chip)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+        .background(Capsule().fill(selected ? tint : Theme.control))
+        .contentShape(Capsule())
     }
 
     private func eventChip(prefix: String, title: String, isActive: Bool, action: @escaping () -> Void) -> some View {
@@ -209,8 +209,8 @@ struct NewSessionSheet: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
-            .background(isActive ? tint : Theme.chip)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+            .background(Capsule().fill(isActive ? tint : Theme.control))
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
     }

@@ -117,8 +117,8 @@ struct MorningSheet: View {
                     }
                 }
                 .padding(12)
-                .background(Theme.chip.opacity(0.5))
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                .background(Theme.control)
+                .clipShape(RoundedRectangle(cornerRadius: 18))
                 .padding(.bottom, 20)
             }
 
@@ -297,8 +297,8 @@ struct MorningSheet: View {
                 .foregroundStyle(selected ? Theme.onFill : Theme.textPrimary)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 9)
-                .background(selected ? Theme.accent : Theme.chip)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                .background(Capsule().fill(selected ? Theme.accent : Theme.control))
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
     }

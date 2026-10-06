@@ -119,16 +119,16 @@ struct CadenceDatePicker: View {
                 .monospacedDigit()
                 .foregroundStyle(ink(isSelected: isSelected, isSelectable: isSelectable,
                                      isThisMonth: isThisMonth))
-                .frame(width: Self.cellWidth, height: Self.cellHeight)
-                .background(fill(isSelected: isSelected, isSelectable: isSelectable,
-                                 isThisMonth: isThisMonth))
+                // A circle, as the Day strip and the Calendar app draw a day:
+                // filled for the one picked, ringed for today.
+                .frame(width: Self.circle, height: Self.circle)
+                .background(Circle().fill(isSelected ? Theme.accent : .clear))
                 .overlay {
                     if isToday && !isSelected {
-                        RoundedRectangle(cornerRadius: Theme.radius)
-                            .strokeBorder(Theme.accent, lineWidth: 1)
+                        Circle().strokeBorder(Theme.accent, lineWidth: 1.5)
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                .frame(width: Self.cellWidth, height: Self.cellHeight)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -142,11 +142,7 @@ struct CadenceDatePicker: View {
         return isThisMonth ? Theme.textPrimary : Theme.textTertiary
     }
 
-    private func fill(isSelected: Bool, isSelectable: Bool, isThisMonth: Bool) -> Color {
-        if isSelected { return Theme.accent }
-        guard isSelectable, isThisMonth else { return .clear }
-        return Theme.cellEmpty
-    }
+    private static var circle: CGFloat { min(cellWidth, cellHeight) }
 
     private func monthArrow(_ symbol: String, isEnabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {

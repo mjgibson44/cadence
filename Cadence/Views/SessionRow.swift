@@ -65,21 +65,25 @@ struct SessionRow: View {
             .accessibilityLabel("\(config.name), \(clock). Open the session.")
 
             if state.posturePrompt != nil {
-                RowButton(label: "Later", help: "Not now") { state.dismissPosturePrompt() }
+                ChipButton(label: "Later") { state.dismissPosturePrompt() }
+                    .help("Not now")
             }
-            RowButton(label: "-5", help: "Five minutes less") { state.subtractFiveMinutes() }
+            ChipButton(label: "-5") { state.subtractFiveMinutes() }
+                .help("Five minutes less")
+                .accessibilityLabel("Five minutes less")
                 .disabled(state.isInOvertime)
                 .opacity(state.isInOvertime ? 0.4 : 1)
-            RowButton(label: "+5", help: "Five minutes more") { state.addFiveMinutes() }
+            ChipButton(label: "+5") { state.addFiveMinutes() }
+                .help("Five minutes more")
+                .accessibilityLabel("Five minutes more")
             if config.sitStandEnabled, state.sitStandManager.isActive {
                 let next = state.sitStandManager.currentPhase.next
-                RowButton(symbol: next.icon,
-                          help: next == .stand ? "Stand up" : "Sit down",
-                          tint: state.posturePrompt != nil ? config.color : nil) {
+                ChipIconButton(symbol: next.icon, label: next == .stand ? "Stand up" : "Sit down",
+                               tint: state.posturePrompt != nil ? config.color : nil) {
                     state.acceptPostureSwitch()
                 }
             }
-            RowButton(symbol: "xmark", help: "End session") { state.endSession() }
+            ChipIconButton(symbol: "xmark", label: "End session") { state.endSession() }
         }
         .padding(.leading, 12)
         .padding(.trailing, 10)
@@ -104,41 +108,6 @@ private struct ProgressRing: View {
                 .foregroundStyle(color)
         }
         .frame(width: 32, height: 32)
-    }
-}
-
-/// One of the row's controls: a short word or an icon on a quiet round chip,
-/// filled in `tint` when it's the thing being asked for.
-private struct RowButton: View {
-    var label: String? = nil
-    var symbol: String? = nil
-    let help: String
-    var tint: Color? = nil
-    let action: () -> Void
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: action) {
-            Group {
-                if let symbol {
-                    Image(systemName: symbol)
-                        .font(.system(size: 14, weight: .semibold))
-                } else if let label {
-                    Text(label)
-                        .font(.system(size: 14, weight: .semibold))
-                        .monospacedDigit()
-                }
-            }
-            .foregroundStyle(tint == nil ? Theme.textPrimary : Theme.onFill)
-            .padding(.horizontal, label == nil ? 0 : 10)
-            .frame(minWidth: 34, minHeight: 34)
-            .background(Capsule().fill(tint ?? Theme.textPrimary.opacity(isHovered ? 0.18 : 0.1)))
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-        .help(help)
-        .accessibilityLabel(help)
     }
 }
 

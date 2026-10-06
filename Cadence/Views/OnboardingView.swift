@@ -422,8 +422,8 @@ struct OnboardingStepBody: View {
             .foregroundStyle(isOn ? Theme.onFill : Theme.textPrimary)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background(isOn ? config.color : Theme.chip)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+            .background(Capsule().fill(isOn ? config.color : Theme.control))
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isOn ? .isSelected : [])

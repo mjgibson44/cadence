@@ -63,16 +63,13 @@ struct SettingsSheet: View {
                 .padding(.bottom, 12)
             }
 
-            // One line under the title: as it is when it fits, scrolling
-            // sideways on a window too narrow for it rather than wrapping.
-            ViewThatFits(in: .horizontal) {
-                tabRow
-                ScrollView(.horizontal, showsIndicators: false) { tabRow }
-            }
-            .settingsColumn()
-            .padding(.bottom, 12)
-
-            Rectangle().fill(Theme.divider).frame(height: 1)
+            // One line under the bar, scrolling sideways — edge to edge, so
+            // a tab past the screen's edge slides in rather than being cut
+            // off — where it's too wide for the screen.
+            ScrollView(.horizontal, showsIndicators: false) { tabRow }
+                .contentMargins(.horizontal, SettingsLayout.gutter, for: .scrollContent)
+                .padding(.top, 6)
+                .padding(.bottom, 8)
 
             // Unpadded, so the rules between sections run the full width of
             // the page; each section keeps to the measure itself.
@@ -86,42 +83,36 @@ struct SettingsSheet: View {
     }
 
     private var tabRow: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: 6) {
             ForEach(SettingsTab.available) { option in
                 SettingsTabButton(label: option.label, isSelected: tab == option) {
                     tab = option
                 }
             }
         }
-        // Pulled back out by the chip's own padding, so the first tab's text
-        // sits on the gutter the title and the sections keep.
-        .padding(.horizontal, -SettingsTabButton.horizontalPadding)
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// One of the tabs under the Settings title: the chip the page's own mode
-/// tabs wear, so the two rows read as one family.
+/// One of the tabs under the bar: a capsule, lit while it's the one showing —
+/// the app's buttons, in the shape of a choice.
 private struct SettingsTabButton: View {
     let label: String
     let isSelected: Bool
     let action: () -> Void
     @State private var isHovered = false
 
-    static let horizontalPadding: CGFloat = 10
-
     var body: some View {
         Button(action: action) {
             Text(label)
-                .font(.system(size: 16, weight: .semibold))
+                .font(.system(size: 15, weight: .semibold))
                 .lineLimit(1)
                 .fixedSize()
                 .foregroundStyle(isSelected || isHovered ? Theme.textPrimary : Theme.textSecondary)
-                .padding(.horizontal, Self.horizontalPadding)
-                .padding(.vertical, 7)
-                .background(isSelected ? Theme.chip : (isHovered ? Theme.chipPressed.opacity(0.5) : .clear))
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
-                .contentShape(Rectangle())
+                .padding(.horizontal, 14)
+                .frame(height: Theme.controlHeight)
+                .background(Capsule().fill(isSelected ? Theme.controlHover
+                                           : (isHovered ? Theme.control : .clear)))
+                .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
@@ -718,8 +709,8 @@ struct SettingsContent: View {
                         .foregroundStyle(Theme.textPrimary)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
-                        .background(Theme.chip)
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                        .background(Theme.control)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
                         .onSubmit { commitNewSite() }
                     ChipButton(label: "Add", prominent: true) { commitNewSite() }
                 }
@@ -773,8 +764,8 @@ struct SettingsContent: View {
                         .foregroundStyle(Theme.textPrimary)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
-                        .background(Theme.chip)
-                        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                        .background(Theme.control)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
                         .onSubmit { commitNewBreakSite() }
                     ChipButton(label: "Add", prominent: true) { commitNewBreakSite() }
                 }
@@ -837,8 +828,8 @@ struct SettingsContent: View {
             .foregroundStyle(Theme.textPrimary)
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
-            .background(Theme.chip)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+            .background(Theme.control)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
         }
         if let problem = state.breakMusic.problem {
             Text(problem)
@@ -1005,8 +996,8 @@ struct SettingsContent: View {
                             .foregroundStyle(selected ? Theme.onFill : Theme.textPrimary)
                             .padding(.horizontal, 12)
                             .padding(.vertical, 8)
-                            .background(selected ? Theme.accent : Theme.chip)
-                            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                            .background(Capsule().fill(selected ? Theme.accent : Theme.control))
+                            .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
                 }

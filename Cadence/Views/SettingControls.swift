@@ -55,7 +55,6 @@ struct SettingStepper: View {
     /// than disappearing.
     var isEnabled: Bool = true
 
-    private static let buttonBox: CGFloat = 28
     /// Wide enough for "120m" without the buttons shuffling as the number
     /// grows.
     private static let valueWidth: CGFloat = 46
@@ -97,9 +96,9 @@ struct SettingStepper: View {
             Image(systemName: symbol)
                 .font(.system(size: 11, weight: .bold))
                 .foregroundStyle(next == value || !isEnabled ? Theme.textTertiary : Theme.textPrimary)
-                .frame(width: Self.buttonBox, height: Self.buttonBox)
-                .background(Theme.chip)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+                .frame(width: Theme.controlHeight, height: Theme.controlHeight)
+                .background(Circle().fill(Theme.control))
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .disabled(next == value || !isEnabled)
@@ -162,7 +161,7 @@ struct SettingTimeRange: View {
     }
 }
 
-/// A wall-clock time on a chip, optionally captioned — "From 8:00".
+/// A wall-clock time on a capsule, optionally captioned — "From 8:00".
 struct TimeOfDayField: View {
     var caption: String? = nil
     @Binding var minute: Int
@@ -187,9 +186,8 @@ struct TimeOfDayField: View {
                 .frame(width: 74)
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .background(Theme.chip)
-        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+        .frame(minHeight: Theme.controlHeight)
+        .background(Capsule().fill(Theme.control))
     }
 }
 

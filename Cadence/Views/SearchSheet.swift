@@ -114,8 +114,8 @@ struct SearchSheet: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
-        .background(Theme.chip.opacity(0.7))
-        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+        .background(Capsule().fill(Theme.control))
+        .contentShape(Capsule())
     }
 }
 
