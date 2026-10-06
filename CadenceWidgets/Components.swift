@@ -31,60 +31,6 @@ struct DayBlocks: View {
     }
 }
 
-// MARK: - The day as a column
-
-/// The Day page's hour column: 24 rows down, the hour sliced across. Numbered
-/// every six hours — often enough to place yourself, rarely enough not to
-/// become a wall of digits.
-struct HourColumn: View {
-    let painter: DayPainter
-    /// Twelve five-minute cells where there's width for them; four otherwise.
-    var cellsPerHour: Int = 12
-    var labelWidth: CGFloat = 15
-    var labelSize: CGFloat = 8
-
-    var body: some View {
-        // Twenty-four rows have to fit whatever height is going, and an hour
-        // label is taller than the row it names — 142pt of widget over 24
-        // rows is about 5pt each. So the rows are measured from the space
-        // available and the label is allowed to overflow its own row: only
-        // every sixth is drawn, so it overflows into blank neighbours.
-        GeometryReader { geo in
-            let spacing: CGFloat = 1
-            let rowHeight = max(1.5, (geo.size.height - spacing * 23) / 24)
-            VStack(spacing: spacing) {
-                ForEach(0..<24, id: \.self) { hour in
-                    HStack(spacing: 6) {
-                        Text(label(hour))
-                            .font(.system(size: labelSize))
-                            .foregroundStyle(Theme.textTertiary)
-                            .fixedSize()
-                            .frame(width: labelWidth, height: rowHeight, alignment: .trailing)
-                        HStack(spacing: 1.5) {
-                            ForEach(0..<cellsPerHour, id: \.self) { slot in
-                                let minute = hour * 60 + (slot * 60 / cellsPerHour) + 30 / cellsPerHour
-                                let fill = painter.fill(at: minute)
-                                RoundedRectangle(cornerRadius: 1)
-                                    .fill(fill?.color ?? painter.emptyFill(at: minute))
-                                    .opacity(fill?.opacity ?? 1)
-                            }
-                        }
-                        .frame(height: rowHeight)
-                    }
-                    .frame(height: rowHeight)
-                }
-            }
-        }
-    }
-
-    private func label(_ hour: Int) -> String {
-        guard hour % 6 == 0 else { return "" }
-        if hour == 0 { return "12a" }
-        if hour == 12 { return "12p" }
-        return "\(hour % 12)\(hour < 12 ? "a" : "p")"
-    }
-}
-
 // MARK: - Habits
 
 /// `DayView`'s habit row: the icon in the habit's colour, its name, the tick

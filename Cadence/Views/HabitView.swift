@@ -1,167 +1,28 @@
 import SwiftUI
 
-/// Shared geometry for the habit grid.
-enum HabitLayout {
-    // Column/row gaps match the Day grid so the two read as one system.
-    static let colGap: CGFloat = 5
-    static let rowGap: CGFloat = 5
-    static let labelWidth: CGFloat = 64
-    static let labelGap: CGFloat = 12
-    static let dividerHeight: CGFloat = 28
-
-    /// Columns never shrink below this — past it the cells stop being
-    /// tappable and the streak numbers stop being readable. With many habits
-    /// the grid pans horizontally instead of squeezing.
-    static let minCellWidth: CGFloat = 22
-
-    /// Cell size: never larger than the Day grid's rendered cell (`maxCell`),
-    /// never smaller than `minCellWidth`.
-    static func cellWidth(available: CGFloat, habitCount: Int, maxCell: CGFloat) -> CGFloat {
-        let count = max(habitCount, 1)
-        let fitWidth = (available - labelWidth - labelGap - CGFloat(count - 1) * colGap) / CGFloat(count)
-        return min(maxCell, max(minCellWidth, fitWidth))
-    }
-
-    /// Width the habit columns need at this cell size.
-    static func columnsWidth(cellWidth: CGFloat, habitCount: Int) -> CGFloat {
-        let count = max(habitCount, 1)
-        return CGFloat(count) * cellWidth + CGFloat(count - 1) * colGap
-    }
-}
-
-/// Row scaffold shared by the name header, streak row, and day rows:
-/// habit columns on the left, the label column on the right.
-struct HabitGridRow<Label: View, Cell: View>: View {
-    let habits: [Habit]
-    let cellWidth: CGFloat
-    /// Shared horizontal pan. The label column is outside it, so dates stay
-    /// visible while the habit columns slide.
-    var columnOffset: CGFloat = 0
-    @ViewBuilder let cell: (Habit) -> Cell
-    @ViewBuilder let label: () -> Label
-
-    var body: some View {
-        HStack(spacing: HabitLayout.labelGap) {
-            label()
-                .frame(width: HabitLayout.labelWidth, alignment: .leading)
-            HStack(spacing: HabitLayout.colGap) {
-                ForEach(habits) { habit in
-                    cell(habit)
-                        .frame(width: cellWidth)
-                }
-            }
-            .offset(x: columnOffset)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            // Horizontal clip only: streak connectors are drawn outside the
-            // row's vertical bounds, and `.clipped()` cut them off, leaving
-            // square-cornered cells with gaps where a bar should be.
-            .mask(Rectangle().padding(.vertical, -600))
-        }
-        .padding(.horizontal, 20)
-    }
-}
-
-/// One column per habit, one row per day. Filled cells merge vertically so a
-/// streak reads as a continuous bar, and the pinned top row shows each
-/// habit's current streak count.
+/// The habits page, laid out as the habit widgets are: a row per habit — its
+/// icon and name, then its days as cells in its own colour, then its streak —
+/// with the days running sideways back to the first one on record. It opens
+/// on today, at the right; scroll left for the past. Tap a cell to tick or
+/// untick that day.
 struct HabitView: View {
     @Bindable var state: AppState
-    @State private var hoveredHabitId: String?
-    /// How far the habit columns are panned when they don't all fit.
-    @State private var columnOffset: CGFloat = 0
-    @State private var panStart: CGFloat = 0
 
     var body: some View {
         let habits = state.habitStore.enabledHabits
-        // Today reads as the last row of the list itself, so the streak bars
-        // run into it unbroken.
-        let rows = DayRows.rows(from: state.habitStore.earliestCompletionDate)
-
-        GeometryReader { geo in
-            // Cells match the Day grid's rendered cell so all pages show
-            // consistent row heights for a given window size.
-            let dayCell = DayGridLayout.matchingCell(pageWidth: geo.size.width)
-            let cellWidth = HabitLayout.cellWidth(available: geo.size.width - 40, habitCount: habits.count, maxCell: dayCell)
-            // How much the columns overflow the space left of the labels.
-            let visibleColumns = geo.size.width - 40 - HabitLayout.labelWidth - HabitLayout.labelGap
-            let overflow = max(0, HabitLayout.columnsWidth(cellWidth: cellWidth, habitCount: habits.count) - visibleColumns)
-
-            VStack(alignment: .leading, spacing: 0) {
-                if habits.isEmpty {
-                    emptyState
-                } else {
-                    VStack(alignment: .leading, spacing: 0) {
-                        HabitHeaderRow(columnOffset: columnOffset, habits: habits, cellWidth: cellWidth, hoveredHabitId: hoveredHabitId)
-                            .padding(.top, 24)
-                            .padding(.bottom, 14)
-                        Rectangle().fill(Theme.divider).frame(height: 1)
-
-                        HabitStreakRow(columnOffset: columnOffset, store: state.habitStore, habits: habits, cellWidth: cellWidth, hoveredHabitId: hoveredHabitId)
-                            .padding(.top, 16)
-                            .padding(.bottom, 24)
-
-                        ScrollViewReader { proxy in
-                            ScrollView {
-                                HabitDayList(columnOffset: columnOffset, store: state.habitStore, rows: rows, habits: habits, cellWidth: cellWidth, hoveredHabitId: hoveredHabitId)
-                                    .padding(.bottom, 16)
-                            }
-                            .onAppear {
-                                if let last = rows.last {
-                                    proxy.scrollTo(last.key, anchor: .bottom)
-                                }
-                            }
-                        }
-                    }
-                    .frame(width: geo.size.width, alignment: .leading)
-                    .contentShape(Rectangle())
-                    // Simultaneous, and only acts on clearly sideways drags:
-                    // an exclusive gesture here would block the vertical scroll
-                    // the same way it did on the Sleep page.
-                    .simultaneousGesture(
-                        overflow > 0
-                        ? DragGesture(minimumDistance: 8)
-                            .onChanged { value in
-                                guard abs(value.translation.width) > abs(value.translation.height) else { return }
-                                columnOffset = min(0, max(-overflow, panStart + value.translation.width))
-                            }
-                            .onEnded { _ in panStart = columnOffset }
-                        : nil
-                    )
-                    .onChange(of: overflow) {
-                        // Fewer habits, or a wider window: don't leave the
-                        // grid scrolled past its new end.
-                        columnOffset = min(0, max(-overflow, columnOffset))
-                        panStart = columnOffset
-                    }
-                    .onContinuousHover(coordinateSpace: .local) { phase in
-                        switch phase {
-                        case .active(let location):
-                            hoveredHabitId = habitId(atX: location.x, cellWidth: cellWidth, habits: habits)
-                        case .ended:
-                            hoveredHabitId = nil
-                        }
-                    }
+        Group {
+            if habits.isEmpty {
+                emptyState
+            } else {
+                ScrollView(.vertical) {
+                    HabitTrailGrid(state: state, habits: habits,
+                                   days: DayRows.rows(from: state.habitStore.earliestCompletionDate))
+                        .padding(.vertical, 16)
                 }
-
-                Rectangle().fill(Theme.divider).frame(height: 1)
-                bottomBar(habits: habits)
-                    .padding(.top, 16)
             }
-            // Pin to the window width so any residual overflow clips instead
-            // of widening the stack and re-centering the divider/bottom bar.
-            .frame(width: geo.size.width, alignment: .leading)
         }
-    }
-
-    /// Which habit column the pointer sits over, from its x within the grid.
-    private func habitId(atX x: CGFloat, cellWidth: CGFloat, habits: [Habit]) -> String? {
-        // Side padding plus the label column now on the left.
-        let start: CGFloat = 20 + HabitLayout.labelWidth + HabitLayout.labelGap
-        let step = cellWidth + HabitLayout.colGap
-        guard x >= start else { return nil }
-        let index = Int((x - start - columnOffset) / step)
-        guard index >= 0, index < habits.count else { return nil }
-        return habits[index].id
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Theme.background)
     }
 
     private var emptyState: some View {
@@ -173,183 +34,127 @@ struct HabitView: View {
                 .font(.system(size: 15))
                 .foregroundStyle(Theme.textSecondary)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private func bottomBar(habits: [Habit]) -> some View {
-        let done = state.habitStore.completedCount(on: DayRows.key(for: Date()))
-        return HStack(spacing: 8) {
-            Text("\(done) of \(habits.count)")
-                .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(Theme.textPrimary)
-                .scalableTitle()
-            Text("habits entered")
-                .font(.system(size: 15))
-                .foregroundStyle(Theme.textSecondary)
-                .scalableTitle()
-            Spacer(minLength: 8)
-            ChipButton(label: "Enter Habits") { state.activePanel = .habitEntry }
-                .disabled(habits.isEmpty)
-        }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 20)
     }
 }
 
-/// Rotated habit names with their icons.
-struct HabitHeaderRow: View {
-    /// Shared horizontal pan; see HabitGridRow.
-    var columnOffset: CGFloat = 0
+/// The habits and their days: the names fixed on the left, the streaks fixed
+/// on the right, and between them the days, which scroll sideways together
+/// with the dates over them.
+struct HabitTrailGrid: View {
+    let state: AppState
     let habits: [Habit]
-    let cellWidth: CGFloat
-    var hoveredHabitId: String?
+    /// Oldest first, ending today.
+    let days: [DayRow]
+    /// Snapshots render nothing inside a ScrollView, so they turn it off and
+    /// take the days laid out flat.
+    var scrolls = true
 
-    private let nameHeight: CGFloat = 100
+    static let cell: CGFloat = 24
+    static let gap: CGFloat = 4
+    static let rowGap: CGFloat = 8
+    static let headerHeight: CGFloat = 34
+    static let nameWidth: CGFloat = 112
 
     var body: some View {
-        HabitGridRow(habits: habits, cellWidth: cellWidth, columnOffset: columnOffset) { habit in
-            VStack(spacing: 10) {
-                Text(habit.name)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(width: nameHeight, alignment: .leading)
-                    .rotationEffect(.degrees(-90))
-                    .frame(width: cellWidth, height: nameHeight)
-                TypeIcon(symbol: habit.icon, size: 15)
-                    .foregroundStyle(habit.color)
+        let streaks = habits.map { state.habitStore.streak(for: $0.id) }
+        HStack(alignment: .top, spacing: 10) {
+            names
+            Group {
+                if scrolls {
+                    ScrollView(.horizontal, showsIndicators: false) { dayColumns }
+                        // Today is the day you came for.
+                        .defaultScrollAnchor(.trailing)
+                } else {
+                    dayColumns
+                }
             }
-            .padding(.vertical, 4)
-            .background(habit.id == hoveredHabitId ? Theme.cellHover : .clear)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
-        } label: {
-            // EmptyView would collapse the label column; this holds its width.
-            Color.clear.frame(height: 1)
+            streakColumn(streaks)
         }
+        .padding(.horizontal, 16)
     }
-}
 
-/// Current streak count per habit.
-struct HabitStreakRow: View {
-    /// Shared horizontal pan; see HabitGridRow.
-    var columnOffset: CGFloat = 0
-    let store: HabitStore
-    let habits: [Habit]
-    let cellWidth: CGFloat
-    var hoveredHabitId: String?
-
-    var body: some View {
-        HabitGridRow(habits: habits, cellWidth: cellWidth, columnOffset: columnOffset) { habit in
-            let streak = store.streak(for: habit.id)
-            RoundedRectangle(cornerRadius: Theme.radius)
-                .fill(streak > 0 ? habit.color : Theme.cellEmpty)
-                .brightness(habit.id == hoveredHabitId ? 0.15 : 0)
-                .frame(width: cellWidth, height: 44)
-                .overlay {
-                    Text("\(streak)")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(streak > 0 ? Theme.onFill : Theme.textSecondary)
-                        // Shrunk to fit a narrow column rather than broken
-                        // across two lines, which read "54" as a 5 over a 4.
+    private var names: some View {
+        VStack(alignment: .leading, spacing: Self.rowGap) {
+            Color.clear.frame(height: Self.headerHeight)
+            ForEach(habits) { habit in
+                HStack(spacing: 8) {
+                    TypeIcon(symbol: habit.icon, size: 15)
+                        .foregroundStyle(habit.color)
+                        .frame(width: 18)
+                    Text(habit.name)
+                        .font(.system(size: 15))
+                        .foregroundStyle(Theme.textSecondary)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.5)
-                        .padding(.horizontal, 2)
                 }
-        } label: {
-            Text("Streak")
-                .font(.system(size: 17))
-                .foregroundStyle(Theme.textSecondary)
+                .frame(height: Self.cell)
+            }
         }
+        .frame(width: Self.nameWidth, alignment: .leading)
     }
-}
 
-/// The day rows — kept ScrollView-free so snapshots can render it.
-struct HabitDayList: View {
-    /// Shared horizontal pan; see HabitGridRow.
-    var columnOffset: CGFloat = 0
-    let store: HabitStore
-    let rows: [DayRow]
-    let habits: [Habit]
-    let cellWidth: CGFloat
-    var hoveredHabitId: String?
-
-    var body: some View {
-        VStack(spacing: HabitLayout.rowGap) {
-            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                if row.isFirstOfMonth {
-                    MonthDivider(label: row.monthLabel, labelColumnWidth: HabitLayout.labelWidth)
-                        .padding(.horizontal, 20)
+    /// A column a day: its date at the top, then a cell for each habit.
+    private var dayColumns: some View {
+        LazyHStack(alignment: .top, spacing: Self.gap) {
+            ForEach(days) { day in
+                VStack(spacing: Self.rowGap) {
+                    dateHeader(day)
+                    ForEach(habits) { habit in
+                        cell(habit, day)
+                    }
                 }
-                dayRow(
-                    row,
-                    previous: index > 0 ? rows[index - 1] : nil,
-                    next: index < rows.count - 1 ? rows[index + 1] : nil
-                )
-                .id(row.key)
+                .id(day.key)
             }
         }
     }
 
-    private func dayRow(_ row: DayRow, previous: DayRow?, next: DayRow?) -> some View {
-        // Bars must flow through month dividers, so the connector above a
-        // cell spans the divider's extra height when one sits in between.
-        let gapAbove = row.isFirstOfMonth
-            ? HabitLayout.rowGap * 2 + HabitLayout.dividerHeight
-            : HabitLayout.rowGap
-        return HabitGridRow(habits: habits, cellWidth: cellWidth, columnOffset: columnOffset) { habit in
-            let completed = store.isCompleted(habit.id, on: row.key)
-            let connectedAbove = completed && previous.map {
-                store.isCompleted(habit.id, on: $0.key)
-            } == true
-            let connectedBelow = completed && next.map {
-                store.isCompleted(habit.id, on: $0.key)
-            } == true
-            habitCell(color: habit.color, completed: completed, connectedAbove: connectedAbove,
-                      connectedBelow: connectedBelow, gapAbove: gapAbove,
-                      hovered: habit.id == hoveredHabitId)
+    /// The weekday's letter — or the month's name where one starts, so the
+    /// row says where it is — over the date. Today is picked out.
+    private func dateHeader(_ day: DayRow) -> some View {
+        VStack(spacing: 2) {
+            Text(day.isFirstOfMonth ? day.monthLabel.capitalized : day.weekdayLetter)
+                .font(.system(size: 10, weight: day.isFirstOfMonth ? .bold : .regular))
+                .foregroundStyle(day.isFirstOfMonth ? Theme.textSecondary : Theme.textTertiary)
+                .fixedSize()
+            Text("\(day.dayNumber)")
+                .font(.system(size: 12, weight: day.isToday ? .bold : .medium))
+                .monospacedDigit()
+                .foregroundStyle(day.isToday ? Theme.textPrimary : Theme.textSecondary)
+        }
+        .frame(width: Self.cell, height: Self.headerHeight)
+    }
+
+    private func cell(_ habit: Habit, _ day: DayRow) -> some View {
+        let kept = state.habitStore.isCompleted(habit.id, on: day.key)
+        return Button {
+            state.habitStore.setCompleted(!kept, habitId: habit.id, on: day.key)
+        } label: {
+            RoundedRectangle(cornerRadius: Theme.radius)
+                .fill(kept ? habit.color : Theme.cellEmpty)
+                .frame(width: Self.cell, height: Self.cell)
+                .overlay {
+                    if day.isToday && !kept {
+                        RoundedRectangle(cornerRadius: Theme.radius)
+                            .strokeBorder(Theme.textPrimary.opacity(0.35), lineWidth: 1.5)
+                    }
+                }
                 .contentShape(Rectangle())
-                // Click any cell to check/uncheck that habit for that day.
-                .onTapGesture {
-                    store.setCompleted(!completed, habitId: habit.id, on: row.key)
-                }
-        } label: {
-            DayRowLabel(dayNumber: row.dayNumber, weekdayLetter: row.weekdayLetter, isToday: row.isToday)
         }
-        .overlay {
-            if row.isToday {
-                HStack {
-                    EdgeTab(side: .leading)
-                    Spacer()
-                    EdgeTab(side: .trailing)
-                }
-            }
-        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(habit.name), \(day.date.formatted(.dateTime.weekday(.wide).month(.wide).day()))")
+        .accessibilityValue(kept ? "Kept" : "Not kept")
     }
 
-    private func habitCell(color: Color, completed: Bool, connectedAbove: Bool, connectedBelow: Bool, gapAbove: CGFloat, hovered: Bool) -> some View {
-        UnevenRoundedRectangle(cornerRadii: RectangleCornerRadii(
-            topLeading: connectedAbove ? 0 : Theme.radius,
-            bottomLeading: connectedBelow ? 0 : Theme.radius,
-            bottomTrailing: connectedBelow ? 0 : Theme.radius,
-            topTrailing: connectedAbove ? 0 : Theme.radius
-        ))
-        .fill(completed ? color : Theme.cellEmpty)
-        .frame(width: cellWidth, height: cellWidth)
-        .overlay(alignment: .top) {
-            if connectedAbove {
-                // Overlaps a point into the cells at *both* ends. Butting
-                // shapes exactly leaves a 1px seam wherever an edge lands on a
-                // fractional pixel; overlapping only the lower end (as this
-                // first did) just moved the seam to the top.
-                Rectangle()
-                    .fill(color)
-                    .frame(width: cellWidth, height: gapAbove + 2)
-                    .offset(y: -gapAbove - 1)
+    private func streakColumn(_ streaks: [Int]) -> some View {
+        let width = DayLayout.streakWidth(streaks: streaks)
+        return VStack(spacing: Self.rowGap) {
+            Text("Streak")
+                .font(.system(size: 10))
+                .foregroundStyle(Theme.textTertiary)
+                .frame(height: Self.headerHeight, alignment: .bottom)
+            ForEach(Array(zip(habits, streaks)), id: \.0.id) { habit, streak in
+                StreakChip(streak: streak, color: habit.color, width: width,
+                           fontSize: 12, height: Self.cell)
             }
         }
-        // Brightening (rather than a color swap) marks the hovered column on
-        // filled and empty cells alike.
-        .brightness(hovered ? 0.15 : 0)
     }
 }

@@ -427,19 +427,12 @@ final class SnapshotRenderTests: XCTestCase {
                 .frame(height: 1000, alignment: .top).clipped(),
                name: "2n-all-time-card-phone", canvas: CGSize(width: 393, height: 1000))
 
-        let habitRows = Array(DayRows.rows(from: nil, minimumDays: 25).suffix(24))
-        let rowHeight = DayGridLayout.matchingCell(pageWidth: size.width)
-        let habits = state.habitStore.enabledHabits
-        let habitCellWidth = HabitLayout.cellWidth(available: size.width - 40, habitCount: habits.count, maxCell: rowHeight)
-        render(
-            VStack(spacing: 0) {
-                HabitHeaderRow(habits: habits, cellWidth: habitCellWidth)
-                HabitStreakRow(store: state.habitStore, habits: habits, cellWidth: habitCellWidth)
-                    .padding(.bottom, 8)
-                HabitDayList(store: state.habitStore, rows: habitRows, habits: habits, cellWidth: habitCellWidth)
-            },
-            name: "3b-habit-list"
-        )
+        // The habits page's grid laid flat: the last fortnight, ending today.
+        render(HabitTrailGrid(state: state, habits: state.habitStore.enabledHabits,
+                              days: Array(DayRows.rows(from: nil, minimumDays: 14).suffix(14)),
+                              scrolls: false)
+                .padding(.vertical, 16),
+               name: "3b-habit-list", canvas: CGSize(width: 700, height: 320))
 
         render(NewSessionSheet(state: state).sections.padding(24), name: "5b-new-session-sections")
         render(MorningSheet(state: state).content.padding(24), name: "5e-morning",

@@ -13,7 +13,6 @@ struct ModePage: View {
         case .day: DayView(state: state)
         case .habit: HabitView(state: state)
         case .sleep: SleepSummaryView(state: state)
-        case .sevenDay: SummaryView(state: state, kind: .sevenDay, trailingDays: 7)
         case .fourteenDay: SummaryView(state: state, kind: .fourteenDay, trailingDays: 14)
         case .thirtyDay: SummaryView(state: state, kind: .thirtyDay, trailingDays: 30)
         case .allTime: SummaryView(state: state, kind: .allTime, trailingDays: nil)
@@ -21,12 +20,12 @@ struct ModePage: View {
     }
 }
 
-/// The first page, after the Summary page of Apple's Fitness app: the day
-/// written small over the title, then cards in one and two columns — the
-/// habits' last seven days, last night's sleep, the last seven, fourteen and
-/// thirty days, and everything — each with its figures on its face and a tap
-/// away from its own page. Every window rolls, ending today, like the
-/// summaries and the Day strip: a Monday doesn't open on an empty week.
+/// The Summary page, after the one in Apple's Fitness app: cards in one and
+/// two columns — the habits' last fourteen days, today so
+/// far, the last fortnight of nights, the last fourteen and thirty days, and
+/// everything — each with its figures on its face and a tap away from its own
+/// page. Every window rolls, ending today, like the summaries and the Day
+/// strip: a Monday doesn't open on an empty week.
 ///
 /// The cards draw from the same snapshot the widgets do, built here from the
 /// stores as they stand, so a card and the widget it resembles never
@@ -35,8 +34,8 @@ struct HomePage: View {
     let state: AppState
 
     /// Past this a wide Mac window centres the cards rather than stretching
-    /// them: a week of habit cells pulled across a whole screen stops reading
-    /// as a week.
+    /// them: a fortnight of habit cells pulled across a whole screen stops
+    /// reading as one.
     static let maxWidth: CGFloat = 640
 
     var body: some View {
@@ -97,8 +96,8 @@ struct HomeCards: View {
                         .gridCellColumns(2)
                 }
                 GridRow {
+                    TodayCard(state: state, snapshot: snapshot, now: now)
                     SleepCard(state: state, now: now)
-                    SevenDayCard(state: state, snapshot: snapshot, now: now)
                 }
                 GridRow {
                     WindowCard(page: .fourteenDay, days: 14,
@@ -136,13 +135,25 @@ private struct HomeCard<Content: View>: View {
 
     var body: some View {
         #if os(iOS)
-        NavigationLink(value: PhoneRoute.page(page)) { face }
-            .buttonStyle(.plain)
+        if page == .day {
+            // Today isn't pushed: it's the other tab.
+            Button { openToday() } label: { face }
+                .buttonStyle(.plain)
+        } else {
+            NavigationLink(value: PhoneRoute.page(page)) { face }
+                .buttonStyle(.plain)
+        }
         #else
-        Button { state.mode = page } label: { face }
+        Button {
+            if page == .day { openToday() } else { state.mode = page }
+        } label: { face }
             .buttonStyle(.plain)
             .onHover { isHovered = $0 }
         #endif
+    }
+
+    private func openToday() {
+        state.showDay(Date())
     }
 
     private var face: some View {
@@ -200,48 +211,43 @@ private struct Figure: View {
 
 // MARK: Habits
 
-/// The Habit Week widget at full width, over the last seven days rather than
-/// the calendar week: the score so far, then each habit's days in its own
-/// colour with its streak closing the row.
+/// The Habit Trail widget at full width: the last fourteen days kept out of
+/// possible, then each habit's fortnight in its own colour with its streak
+/// closing the row.
 private struct HabitsCard: View {
     let state: AppState
     let snapshot: WidgetSnapshot
     let now: Date
 
+    static let days = 14
+
     var body: some View {
         let habits = snapshot.habits
         let column = streakWidth(for: habits)
-        HomeCard(state: state, page: .habit, tint: Theme.typePurple, trailing: "Last 7 days") {
+        HomeCard(state: state, page: .habit, tint: Theme.typePurple, trailing: "Last 14 days") {
             if habits.isEmpty {
-                Text("Add a habit from + to see its week here.")
+                Text("Add a habit from + to see its fortnight here.")
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.textSecondary)
             } else {
-                Figure(value: "\(kept)/\(habits.count * 7)", caption: "kept")
+                Figure(value: "\(kept)/\(habits.count * Self.days)", caption: "kept")
                 VStack(spacing: 7) {
                     weekdays(column: column)
                     ForEach(habits) { habit in
                         HStack(spacing: 0) {
-                            HStack(spacing: 8) {
-                                TypeIcon(symbol: habit.icon, size: 14)
-                                    .foregroundStyle(habit.color)
-                                    .frame(width: 16)
-                                Text(habit.name)
-                                    .font(.system(size: 14))
-                                    .foregroundStyle(Theme.textSecondary)
-                                    .lineLimit(1)
-                            }
-                            .frame(width: Self.nameWidth, alignment: .leading)
-                            HStack(spacing: 0) {
-                                ForEach(Array(habit.kept.suffix(7).enumerated()), id: \.offset) { _, kept in
+                            TypeIcon(symbol: habit.icon, size: 14)
+                                .foregroundStyle(habit.color)
+                                .frame(width: Self.iconWidth, alignment: .leading)
+                            HStack(spacing: Self.cellGap) {
+                                ForEach(Array(habit.kept.suffix(Self.days).enumerated()), id: \.offset) { _, kept in
                                     RoundedRectangle(cornerRadius: Theme.radius)
                                         .fill(kept ? habit.color : Theme.widgetCellEmpty)
-                                        .frame(width: 17, height: 17)
                                         .frame(maxWidth: .infinity)
+                                        .frame(height: 16)
                                 }
                             }
                             StreakChip(streak: habit.streak, color: habit.color, width: column,
-                                       fontSize: 12, height: 19)
+                                       fontSize: 12, height: 18)
                                 .padding(.leading, 8)
                         }
                     }
@@ -251,17 +257,18 @@ private struct HabitsCard: View {
         }
     }
 
-    private static let nameWidth: CGFloat = 116
+    private static let iconWidth: CGFloat = 24
+    private static let cellGap: CGFloat = 3
 
     /// The weekday letters, laid out the way the cells they name are.
     private func weekdays(column: CGFloat) -> some View {
         HStack(spacing: 0) {
-            Color.clear.frame(width: Self.nameWidth, height: 1)
-            HStack(spacing: 0) {
-                ForEach(lastSevenDays(endingOn: now), id: \.self) { day in
+            Color.clear.frame(width: Self.iconWidth, height: 1)
+            HStack(spacing: Self.cellGap) {
+                ForEach(lastDays(Self.days, endingOn: now), id: \.self) { day in
                     let isToday = Calendar.current.isDate(day, inSameDayAs: now)
                     Text(day.formatted(.dateTime.weekday(.narrow)))
-                        .font(.system(size: 11, weight: isToday ? .bold : .regular))
+                        .font(.system(size: 10, weight: isToday ? .bold : .regular))
                         .foregroundStyle(isToday ? Theme.textPrimary : Theme.textTertiary)
                         .frame(maxWidth: .infinity)
                 }
@@ -270,34 +277,54 @@ private struct HabitsCard: View {
         }
     }
 
-    /// Ticks across the seven days, today's included.
+    /// Ticks across the fortnight, today's included.
     private var kept: Int {
-        snapshot.habits.reduce(0) { $0 + $1.kept.suffix(7).filter { $0 }.count }
+        snapshot.habits.reduce(0) { $0 + $1.kept.suffix(Self.days).filter { $0 }.count }
     }
 }
 
-/// The last seven days, oldest first, ending on `now`'s.
-private func lastSevenDays(endingOn now: Date) -> [Date] {
+/// The last `count` days, oldest first, ending on `now`'s.
+private func lastDays(_ count: Int, endingOn now: Date) -> [Date] {
     let today = Calendar.current.startOfDay(for: now)
-    return (0..<7).reversed().compactMap { Calendar.current.date(byAdding: .day, value: -$0, to: today) }
+    return (0..<count).reversed().compactMap { Calendar.current.date(byAdding: .day, value: -$0, to: today) }
+}
+
+// MARK: Today
+
+/// The Today's Column widget, a size up: what's been logged so far, over the
+/// day as the Today page's hour column draws it. Opens Today.
+private struct TodayCard: View {
+    let state: AppState
+    let snapshot: WidgetSnapshot
+    let now: Date
+
+    var body: some View {
+        HomeCard(state: state, page: .day, tint: Theme.accent) {
+            Figure(value: TimeFormatting.durationLabel(minutes: snapshot.today?.totalMinutes ?? 0),
+                   caption: "Logged")
+            HourColumn(painter: DayPainter(snapshot: snapshot, key: snapshot.todayKey, now: now),
+                       cellsPerHour: 12, labelWidth: 18, labelSize: 9)
+                .frame(height: 150)
+        }
+    }
 }
 
 // MARK: Sleep
 
-/// Last night, and the week of nights before it as bars.
+/// Last night, and the fortnight of nights before it as bars.
 private struct SleepCard: View {
     let state: AppState
     let now: Date
 
     var body: some View {
-        let nights = HomeSummary.nights(count: 7, sleepStore: state.sleepStore, today: now)
+        let nights = HomeSummary.nights(count: 14, sleepStore: state.sleepStore, today: now)
         let average = HomeSummary.average(nights.map(\.minutes))
         HomeCard(state: state, page: .sleep, tint: Theme.nightBright) {
             Figure(value: nights.last?.minutes.map(TimeFormatting.durationLabel) ?? "—",
                    caption: "Last night")
             Spacer(minLength: 0)
             NightBars(nights: nights)
-                .frame(height: 46)
+                .frame(height: 64)
             Text(average.map { "Avg \(TimeFormatting.durationLabel(minutes: $0))" } ?? "No nights yet")
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.textSecondary)
@@ -314,46 +341,16 @@ private struct NightBars: View {
 
     var body: some View {
         GeometryReader { geo in
-            HStack(alignment: .bottom, spacing: 4) {
+            HStack(alignment: .bottom, spacing: 3) {
                 ForEach(nights) { night in
                     let fraction = min(1, Double(night.minutes ?? 0) / Self.scaleMinutes)
-                    RoundedRectangle(cornerRadius: 3)
+                    RoundedRectangle(cornerRadius: 2)
                         .fill(night.minutes == nil ? Theme.cellEmpty : Theme.nightBright)
                         .frame(height: night.minutes == nil ? 4 : max(4, geo.size.height * fraction))
                         .frame(maxWidth: .infinity)
                 }
             }
             .frame(maxHeight: .infinity, alignment: .bottom)
-        }
-    }
-}
-
-// MARK: Seven days
-
-/// The last seven days: what's been logged, over each day as a ribbon — the
-/// Week widget, a size up.
-private struct SevenDayCard: View {
-    let state: AppState
-    let snapshot: WidgetSnapshot
-    let now: Date
-
-    var body: some View {
-        let keys = lastSevenDays(endingOn: now).map(DayKey.key(for:))
-        let minutes = keys.compactMap { snapshot.day($0)?.totalMinutes }.reduce(0, +)
-        HomeCard(state: state, page: .sevenDay, tint: Theme.accent) {
-            Figure(value: TimeFormatting.durationLabel(minutes: minutes), caption: "Logged")
-            Spacer(minLength: 0)
-            VStack(spacing: 4) {
-                ForEach(keys, id: \.self) { key in
-                    HStack(spacing: 6) {
-                        Text(DayKey.date(for: key)?.formatted(.dateTime.weekday(.narrow)) ?? "")
-                            .font(.system(size: 10, weight: key == snapshot.todayKey ? .bold : .regular))
-                            .foregroundStyle(key == snapshot.todayKey ? Theme.textPrimary : Theme.textTertiary)
-                            .frame(width: 9)
-                        DayRibbon(painter: DayPainter(snapshot: snapshot, key: key, now: now), height: 7)
-                    }
-                }
-            }
         }
     }
 }

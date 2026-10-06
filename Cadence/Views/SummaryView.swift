@@ -6,8 +6,7 @@ import SwiftUI
 ///
 /// There is nothing to step through and nothing to pick, so unlike the Day
 /// page it carries no date bar: the window is the last fourteen days, the
-/// last thirty, or everything on record — or, from Home, the last seven —
-/// and all of them end at this moment.
+/// last thirty, or everything on record, and all three end at this moment.
 struct SummaryView: View {
     @Bindable var state: AppState
     let kind: PeriodKind

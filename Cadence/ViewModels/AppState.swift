@@ -6,7 +6,7 @@ import SwiftUI
 /// record. The summaries are rolling windows ending today rather than
 /// calendar weeks and months, so only the Day page steps between dates.
 enum AppMode: String, CaseIterable, Identifiable, Hashable {
-    case home, day, habit, sleep, sevenDay, fourteenDay, thirtyDay, allTime
+    case home, day, habit, sleep, fourteenDay, thirtyDay, allTime
 
     /// The pair at the foot of the window, in order.
     static let tabs: [AppMode] = [.day, .home]
@@ -19,7 +19,6 @@ enum AppMode: String, CaseIterable, Identifiable, Hashable {
         case .day: "Today"
         case .habit: "Habits"
         case .sleep: "Sleep"
-        case .sevenDay: "7 Days"
         case .fourteenDay: "14 Days"
         case .thirtyDay: "30 Days"
         case .allTime: "All Time"
