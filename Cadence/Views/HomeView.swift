@@ -21,8 +21,8 @@ struct ModePage: View {
 }
 
 /// The Summary page, after the one in Apple's Fitness app: cards in one and
-/// two columns — the habits' last fourteen days, today so
-/// far, the last fortnight of nights, the last fourteen and thirty days, and
+/// two columns — today so far with its habits, the habits' last fourteen
+/// days, the last fortnight of nights, the last fourteen and thirty days, and
 /// everything — each with its figures on its face and a tap away from its own
 /// page. Every window rolls, ending today, like the summaries and the Day
 /// strip: a Monday doesn't open on an empty week.
@@ -57,14 +57,14 @@ struct HomePage: View {
 
 
 #if os(iOS)
-/// The phone's Summary tab: the page, titled in its bar with Search and
-/// Settings in the corner, and the cards' pages pushed over it with a back
-/// button.
+/// The phone's first page: Summary, titled in its bar with Search and
+/// Settings in the corner, and the cards' pages — Today among them — pushed
+/// over it with a back button.
 struct HomeView: View {
     @Bindable var state: AppState
 
     var body: some View {
-        NavigationStack(path: $state.homePath) {
+        NavigationStack(path: $state.path) {
             HomePage(state: state)
                 .navigationTitle(AppMode.home.label)
                 .navigationBarTitleDisplayMode(.inline)
@@ -92,12 +92,16 @@ struct HomeCards: View {
         VStack(alignment: .leading, spacing: 12) {
             Grid(horizontalSpacing: 12, verticalSpacing: 12) {
                 GridRow {
+                    TodayCard(state: state, snapshot: snapshot, now: now)
+                        .gridCellColumns(2)
+                }
+                GridRow {
                     HabitsCard(state: state, snapshot: snapshot, now: now)
                         .gridCellColumns(2)
                 }
                 GridRow {
-                    TodayCard(state: state, snapshot: snapshot, now: now)
                     SleepCard(state: state, now: now)
+                        .gridCellColumns(2)
                 }
                 GridRow {
                     WindowCard(page: .fourteenDay, days: 14,
@@ -136,7 +140,7 @@ private struct HomeCard<Content: View>: View {
     var body: some View {
         #if os(iOS)
         if page == .day {
-            // Today isn't pushed: it's the other tab.
+            // Opens on today, whichever day the page was last left on.
             Button { openToday() } label: { face }
                 .buttonStyle(.plain)
         } else {
@@ -291,27 +295,63 @@ private func lastDays(_ count: Int, endingOn now: Date) -> [Date] {
 
 // MARK: Today
 
-/// The Today's Column widget, a size up: what's been logged so far, over the
-/// day as the Today page's hour column draws it. Opens Today.
+/// The Today widget, a size up: what's been logged so far over the day as the
+/// Today page's hour column draws it, and beside it today's habits, each
+/// with its box ticked or not. Opens Today.
 private struct TodayCard: View {
     let state: AppState
     let snapshot: WidgetSnapshot
     let now: Date
 
+    static let rowHeight: CGFloat = 22
+    static let rowGap: CGFloat = 6
+
     var body: some View {
-        HomeCard(state: state, page: .day, tint: Theme.accent) {
-            Figure(value: TimeFormatting.durationLabel(minutes: snapshot.today?.totalMinutes ?? 0),
-                   caption: "Logged")
-            HourColumn(painter: DayPainter(snapshot: snapshot, key: snapshot.todayKey, now: now),
-                       cellsPerHour: 12, labelWidth: 18, labelSize: 9)
-                .frame(height: 150)
+        let habits = snapshot.habits
+        let column = streakWidth(for: habits)
+        HomeCard(state: state, page: .day, tint: Theme.accent,
+                 trailing: now.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())) {
+            HStack(alignment: .top, spacing: 16) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Figure(value: TimeFormatting.durationLabel(minutes: snapshot.today?.totalMinutes ?? 0),
+                           caption: "Logged")
+                    HourColumn(painter: DayPainter(snapshot: snapshot, key: snapshot.todayKey, now: now),
+                               cellsPerHour: 12, labelWidth: 18, labelSize: 9)
+                        .frame(height: max(150, CGFloat(habits.count) * (Self.rowHeight + Self.rowGap)))
+                }
+                .frame(width: 150)
+
+                if !habits.isEmpty {
+                    VStack(alignment: .leading, spacing: Self.rowGap) {
+                        Figure(value: "\(snapshot.habitsKeptToday)/\(habits.count)", caption: "Habits")
+                            .padding(.bottom, 4)
+                        ForEach(habits) { habit in
+                            HStack(spacing: 8) {
+                                TypeIcon(symbol: habit.icon, size: 13)
+                                    .foregroundStyle(habit.color)
+                                    .frame(width: 16)
+                                Text(habit.name)
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(Theme.textSecondary)
+                                    .lineLimit(1)
+                                Spacer(minLength: 4)
+                                HabitTick(isOn: habit.keptToday, color: habit.color, size: 18)
+                                StreakChip(streak: habit.streak, color: habit.color, width: column,
+                                           fontSize: 11, height: 18)
+                            }
+                            .frame(height: Self.rowHeight)
+                        }
+                    }
+                }
+            }
         }
     }
 }
 
 // MARK: Sleep
 
-/// Last night, and the fortnight of nights before it as bars.
+/// Last night, and the fortnight of nights before it as bars, across the
+/// page.
 private struct SleepCard: View {
     let state: AppState
     let now: Date

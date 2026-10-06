@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// The Day page's header, after the Calendar app's day view: the day being
-/// shown written out in full, the way to jump to any date, and under them the
-/// last fourteen days as a strip — weekday over date, the chosen one in a
+/// The Day page's header, after the Calendar app's day view: the way back,
+/// the way to jump to any date, and under them the last fourteen days as a
+/// strip — weekday over date, the chosen one in a
 /// filled circle — seven at a time, ending on today. The Mac keeps a step back
 /// and forward beside the calendar too, for a mouse with no sideways swipe.
 ///
@@ -25,13 +25,19 @@ struct DayStrip: View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let today = Calendar.current.startOfDay(for: context.date)
             VStack(spacing: 0) {
+                #if os(macOS)
                 header(today: today)
+                #endif
                 strip(days: Self.days(endingOn: today), today: today)
+                    .padding(.top, 4)
                     .padding(.bottom, 10)
                 Rectangle().fill(Theme.divider).frame(height: 1)
             }
             .background(Theme.background)
         }
+        #if os(iOS)
+        .toolbar { toolbar }
+        #endif
         .onAppear { page = Self.page(for: state.selectedDay) ?? page }
         .onChange(of: state.selectedDay) { _, day in
             // A day picked elsewhere — from search, the calendar, or a new
@@ -42,23 +48,17 @@ struct DayStrip: View {
         }
     }
 
-    /// "Monday, October 5" on the left; on the right the ways to move —
-    /// back to Today once you've left it, the calendar (and on the Mac a
-    /// step either way), as one small glass group — and Search and Settings,
-    /// as every page has them.
+    #if os(macOS)
+    /// The way back to Summary on the left; on the right the ways to move —
+    /// back to Today once you've left it, the calendar and a step either way,
+    /// as one small glass group — and Search and Settings, as every page has
+    /// them. No date: the strip under it says which day it is.
     private func header(today: Date) -> some View {
         HStack(spacing: 8) {
-            Text(state.selectedDay.formatted(.dateTime.weekday(.wide).month(.wide).day()))
-                .font(.system(size: 17, weight: .bold))
-                .foregroundStyle(Theme.textPrimary)
-                .scalableTitle()
-            if state.selectedDay != today,
-               Calendar.current.component(.year, from: state.selectedDay)
-                != Calendar.current.component(.year, from: today) {
-                Text(state.selectedDay.formatted(.dateTime.year()))
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Theme.textSecondary)
-            }
+            GlassIconButton(symbol: "chevron.left", label: "Back to Summary") { state.mode = .home }
+                .frame(width: GlassIconButton.height)
+                .glassPill(in: Circle())
+                .keyboardShortcut("[", modifiers: .command)
             Spacer(minLength: 4)
             if state.selectedDay != today {
                 Button {
@@ -75,12 +75,10 @@ struct DayStrip: View {
                 .glassPill()
             }
             HStack(spacing: 0) {
-                #if os(macOS)
                 GlassIconButton(symbol: "chevron.left", label: "Back a day") { state.stepDay(by: -1) }
                 GlassIconButton(symbol: "chevron.right", label: "Forward a day") { state.stepDay(by: 1) }
                     .disabled(state.selectedDay == today)
                     .opacity(state.selectedDay == today ? 0.35 : 1)
-                #endif
                 DayCalendarButton(state: state)
             }
             .padding(.horizontal, 4)
@@ -90,6 +88,40 @@ struct DayStrip: View {
         .padding(.horizontal, 16)
         .frame(height: DateNavBar.height + 8)
     }
+    #else
+    /// The phone's bar over the strip, beside its back button: Today once
+    /// you've left it, and the calendar, as one group; Search and Settings as
+    /// the other, as every page has them. No title: the strip under it says
+    /// which day it is.
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            if state.selectedDay != Calendar.current.startOfDay(for: Date()) {
+                Button("Today") { state.selectDay(Date()) }
+                    .foregroundStyle(Theme.accent)
+            }
+            DayCalendarButton(state: state)
+        }
+        if #available(iOS 26, *) {
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        }
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            Button {
+                state.openUtility(.search)
+            } label: {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(Theme.textPrimary)
+            }
+            .accessibilityLabel("Search")
+            Button {
+                state.openUtility(.settings)
+            } label: {
+                Image(systemName: "gearshape")
+                    .foregroundStyle(Theme.textPrimary)
+            }
+            .accessibilityLabel("Settings")
+        }
+    }
+    #endif
 
     /// Two pages of seven, paged sideways, opening on the week ending today.
     private func strip(days: [Date], today: Date) -> some View {
@@ -177,19 +209,33 @@ private struct DayStripCell: View {
     }
 }
 
-/// The calendar that jumps to any past date, as one of the header's glass
-/// buttons.
+/// The calendar that jumps to any past date: one of the Mac header's glass
+/// buttons, or an item in the phone's bar.
 private struct DayCalendarButton: View {
     let state: AppState
     @State private var isOpen = false
 
     var body: some View {
-        GlassIconButton(symbol: "calendar", label: "Pick a date") { isOpen.toggle() }
+        button
             .cadenceDropdown(isPresented: $isOpen, sheetHeight: CadenceDatePicker.panelHeight) {
                 CadenceDatePicker(selection: state.selectedDay) { picked in
                     isOpen = false
                     state.selectDay(picked)
                 }
             }
+    }
+
+    @ViewBuilder private var button: some View {
+        #if os(macOS)
+        GlassIconButton(symbol: "calendar", label: "Pick a date") { isOpen.toggle() }
+        #else
+        Button {
+            isOpen.toggle()
+        } label: {
+            Image(systemName: "calendar")
+                .foregroundStyle(Theme.textPrimary)
+        }
+        .accessibilityLabel("Pick a date")
+        #endif
     }
 }

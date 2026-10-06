@@ -65,30 +65,6 @@ struct HabitRowView: View {
     }
 }
 
-/// The checkbox, at widget scale: `CheckBox` in the app, minus the animation a
-/// widget cannot run.
-struct HabitTick: View {
-    let isOn: Bool
-    let color: Color
-    let size: CGFloat
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: Theme.radius)
-            .fill(isOn ? color : Theme.widgetCellEmpty)
-            .overlay {
-                if isOn {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: size * 0.62, weight: .bold))
-                        .foregroundStyle(Theme.onFill)
-                } else {
-                    RoundedRectangle(cornerRadius: Theme.radius)
-                        .strokeBorder(Theme.textPrimary.opacity(0.14), lineWidth: 1.5)
-                }
-            }
-            .frame(width: size, height: size)
-    }
-}
-
 // MARK: - Small shared pieces
 
 /// The quarter marks under a ribbon. Four evenly spaced labels and the

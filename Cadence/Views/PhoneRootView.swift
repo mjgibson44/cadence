@@ -1,17 +1,10 @@
 #if os(iOS)
 import SwiftUI
 
-/// The phone's shell, after Apple's Fitness app: the pages, and at the foot
-/// of each one a bottom toolbar — Home and the Day as a pair of icons on the
-/// left, + on its own on the right, and while a session runs, the session
-/// between them, the way Safari puts its address between its buttons. Only
-/// as wide as they need to be, like the Search and Settings pair at the top.
-///
-/// The system tab bar always spans the width of a phone, so it's hidden and
-/// the toolbar stands in for it. The toolbar is the system's own, not drawn
-/// over the page: anything SwiftUI drew over a page's scroll view lost its
-/// taps to the page beneath. The TabView stays underneath so each tab keeps
-/// its own place — a pushed page stays pushed.
+/// The phone's shell: Summary, with the pages its cards open — Today among
+/// them — pushed over it with a back button; + on its own at the bottom
+/// right; and while a session runs, the session riding just above it.
+/// Search and Settings are a pair in the corner of every page.
 ///
 /// The Mac keeps its own shell, `RootView`; both wear `AppChrome`, so the
 /// panels, the reflection prompt and the first run behave the same on each.
@@ -21,36 +14,21 @@ struct PhoneRootView: View {
     @State private var chosenAdd: AddMenuItem?
 
     var body: some View {
-        TabView(selection: $state.phoneTab) {
-            Tab(value: PhoneTab.home) {
-                HomeView(state: state)
-            }
-            Tab(value: PhoneTab.day) {
-                NavigationStack(path: $state.dayPath) {
-                    DayView(state: state)
-                        .background(Theme.background.ignoresSafeArea())
-                        // The strip is the Day's header, Search and Settings
-                        // and all; there's no title to put over it.
-                        .toolbar(.hidden, for: .navigationBar)
-                        .phoneBottomBar(state)
-                        .phoneDestinations(state)
+        HomeView(state: state)
+            .tint(Theme.accent)
+            .sheet(isPresented: $state.isAddMenuOpen, onDismiss: {
+                chosenAdd?.action()
+                chosenAdd = nil
+            }) {
+                AddMenuSheet(state: state) { item in
+                    chosenAdd = item
+                    state.isAddMenuOpen = false
                 }
+                .presentationDetents([.height(AddMenuSheet.height(state))])
+                .presentationDragIndicator(.visible)
+                .presentationBackground(Theme.background)
             }
-        }
-        .tint(Theme.accent)
-        .sheet(isPresented: $state.isAddMenuOpen, onDismiss: {
-            chosenAdd?.action()
-            chosenAdd = nil
-        }) {
-            AddMenuSheet(state: state) { item in
-                chosenAdd = item
-                state.isAddMenuOpen = false
-            }
-            .presentationDetents([.height(AddMenuSheet.height(state))])
-            .presentationDragIndicator(.visible)
-            .presentationBackground(Theme.background)
-        }
-        .modifier(AppChrome(state: state))
+            .modifier(AppChrome(state: state))
     }
 }
 
@@ -81,12 +59,20 @@ extension View {
         }
     }
 
-    /// Everything a tab's stack can push: the pages Summary's cards open,
-    /// and Search and Settings, which push like any other page rather than
-    /// rising over it. Put on the stack's first page, once.
+    /// Everything the stack can push: the pages Summary's cards open, and
+    /// Search and Settings, which push like any other page rather than rising
+    /// over it. Put on the stack's first page, once.
     func phoneDestinations(_ state: AppState) -> some View {
         navigationDestination(for: PhoneRoute.self) { route in
             switch route {
+            case .page(.day):
+                // No title: the strip under the bar says which day it is,
+                // and its own buttons — Today, the calendar, Search and
+                // Settings — fill the bar's corner.
+                DayView(state: state)
+                    .background(Theme.background.ignoresSafeArea())
+                    .navigationBarTitleDisplayMode(.inline)
+                    .phoneBottomBar(state)
             case .page(let mode):
                 ModePage(state: state, mode: mode)
                     .background(Theme.background.ignoresSafeArea())
@@ -98,7 +84,6 @@ extension View {
                 SettingsSheet(state: state, showsHeader: false)
                     .navigationTitle(UtilityPage.settings.title)
                     .navigationBarTitleDisplayMode(.inline)
-                    .toolbar(.hidden, for: .tabBar)
             case .utility(.search):
                 PhoneSearchPage(state: state)
             }
@@ -109,7 +94,7 @@ extension View {
 /// Search, as the system's own apps have it: the field at the foot of the
 /// page, sitting just above the keyboard once it's up, with the round X
 /// beside it to put it away. Every entry that matches is listed above; a hit
-/// opens its day on the Today tab.
+/// opens its day.
 private struct PhoneSearchPage: View {
     let state: AppState
     @State private var query = ""
@@ -127,7 +112,6 @@ private struct PhoneSearchPage: View {
         .background(Theme.background.ignoresSafeArea())
         .navigationTitle(UtilityPage.search.title)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
         .searchable(text: $query, isPresented: $isSearching, prompt: "Search entries")
         .autocorrectionDisabled()
         .textInputAutocapitalization(.never)
@@ -154,9 +138,8 @@ private struct SearchFieldAtFoot: ViewModifier {
 // MARK: - The bottom bar
 
 extension View {
-    /// The tabs, the session and + along the foot of a page in a navigation
-    /// stack, and the system's own tab bar out of the way. Every page a tab
-    /// can show wears it — a pushed page as much as the tab's first.
+    /// + at the foot of a page, and the session above it — or, on a wide
+    /// screen, beside it. Every page the stack can show wears it.
     func phoneBottomBar(_ state: AppState) -> some View {
         modifier(PhoneBottomBar(state: state))
     }
@@ -165,14 +148,13 @@ extension View {
 private struct PhoneBottomBar: ViewModifier {
     @Bindable var state: AppState
     /// The page's width: wide enough — on its side, or on an iPad — and the
-    /// session sits between the buttons rather than above them.
+    /// session sits in the bar beside + rather than above it.
     @State private var width: CGFloat = 0
 
     private var isWide: Bool { width >= 700 }
 
     func body(content: Content) -> some View {
         content
-            .toolbar(.hidden, for: .tabBar)
             .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { width = $0 }
             // Inside the page's own navigation stack, where it takes its
             // taps: drawn from outside the stack, the stack beneath took them.
@@ -184,9 +166,6 @@ private struct PhoneBottomBar: ViewModifier {
                 }
             }
             .toolbar {
-                ToolbarItemGroup(placement: .bottomBar) {
-                    ForEach(PhoneTab.order, id: \.self) { tab($0) }
-                }
                 gap
                 if isWide, state.activeSession != nil {
                     ToolbarItem(placement: .bottomBar) {
@@ -217,26 +196,6 @@ private struct PhoneBottomBar: ViewModifier {
         } else {
             ToolbarItem(placement: .bottomBar) { Spacer() }
         }
-    }
-
-    /// One tab: its icon over its name, as a tab bar has them, in the accent
-    /// while it's the page showing.
-    private func tab(_ tab: PhoneTab) -> some View {
-        let isSelected = state.phoneTab == tab
-        return Button {
-            state.phoneTab = tab
-        } label: {
-            VStack(spacing: 2) {
-                Image(systemName: tab.symbol)
-                    .font(.system(size: 16, weight: .semibold))
-                Text(tab.label)
-                    .font(.system(size: 10, weight: .semibold))
-            }
-            .foregroundStyle(isSelected ? Theme.accent : Theme.textSecondary)
-            .frame(minWidth: 56)
-        }
-        .accessibilityLabel(tab.label)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 

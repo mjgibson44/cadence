@@ -1,15 +1,12 @@
 import SwiftUI
 
-/// The pages: Home and the Day, which the Mac's header offers as tabs, and
-/// the pages Home's cards open — the habits, the nights, and the same days
-/// summed over the last seven, fourteen and thirty days and everything on
-/// record. The summaries are rolling windows ending today rather than
-/// calendar weeks and months, so only the Day page steps between dates.
+/// The pages: Summary, the first page, and the pages its cards open — the
+/// Day, the habits, the nights, and the same days summed over the last
+/// fourteen and thirty days and everything on record. The summaries are
+/// rolling windows ending today rather than calendar weeks and months, so
+/// only the Day page steps between dates.
 enum AppMode: String, CaseIterable, Identifiable, Hashable {
     case home, day, habit, sleep, fourteenDay, thirtyDay, allTime
-
-    /// The pair at the foot of the window, in order.
-    static let tabs: [AppMode] = [.day, .home]
 
     var id: String { rawValue }
 
@@ -24,9 +21,6 @@ enum AppMode: String, CaseIterable, Identifiable, Hashable {
         case .allTime: "All Time"
         }
     }
-
-    /// The tab a page sits under: everything but the Day is opened from Home.
-    var tab: AppMode { self == .day ? .day : .home }
 }
 
 /// Search and Settings: pages of their own, reached from the corner of every
@@ -38,8 +32,8 @@ enum UtilityPage: Hashable {
 }
 
 #if os(iOS)
-/// What a tab's navigation stack can hold: a page Summary's cards open, or
-/// Search or Settings.
+/// What the phone's navigation stack can hold over Summary: a page its cards
+/// open, or Search or Settings.
 enum PhoneRoute: Hashable {
     case page(AppMode)
     case utility(UtilityPage)
@@ -50,17 +44,6 @@ enum PhoneRoute: Hashable {
     }
 }
 
-/// The phone's two pages. + sits beside them, but it's an action — it opens
-/// the add menu and leaves the page where it was.
-enum PhoneTab: Hashable {
-    case home, day
-
-    /// Left to right in the bar.
-    static let order: [PhoneTab] = [.day, .home]
-
-    var label: String { self == .day ? AppMode.day.label : AppMode.home.label }
-    var symbol: String { self == .day ? "calendar" : "square.grid.2x2.fill" }
-}
 #endif
 
 /// The full-screen panel currently open, if any.
@@ -129,7 +112,7 @@ struct SessionSuggestion {
 @Observable
 final class AppState {
     // MARK: - Navigation
-    var mode: AppMode = .day
+    var mode: AppMode = .home
     var activePanel: ActivePanel?
 
     /// The day the Day page is showing. It is the only page that navigates:
@@ -187,8 +170,8 @@ final class AppState {
         closeUtility()
         mode = .day
         #if os(iOS)
-        phoneTab = .day
-        dayPath = []
+        // Straight over Summary, so its back button leads there.
+        path = [.page(.day)]
         #endif
         selectDay(date)
     }
@@ -221,30 +204,28 @@ final class AppState {
     /// The session waiting to be reflected on. Non-nil puts the prompt up.
     var pendingReflection: PendingReflection?
 
-    /// The phone's + menu, a sheet over its tab bar. The Mac hangs it off the
+    /// The phone's + menu, a sheet rising from its +. The Mac hangs it off the
     /// button as a popover instead.
     var isAddMenuOpen = false
 
     #if os(iOS)
-    /// The phone's tab — kept here so a search hit can take you to its day.
-    var phoneTab: PhoneTab = .day
-    /// Each tab's navigation stack, so Search and Settings can be pushed onto
-    /// whichever one is showing, and a search hit can clear them away.
-    var homePath: [PhoneRoute] = []
-    var dayPath: [PhoneRoute] = []
+    /// The phone's navigation stack over Summary — kept here so Search and
+    /// Settings can be pushed from any page, and a search hit can go straight
+    /// to its day.
+    var path: [PhoneRoute] = []
     #else
     /// Search or Settings, standing in for the page while it's open.
     var utilityPage: UtilityPage?
     #endif
 
-    /// Opens Search or Settings over whatever page is showing.
+    /// Opens Search or Settings over whatever page is showing — at once,
+    /// with no slide: they're places to look something up, not a step
+    /// further into the app.
     func openUtility(_ page: UtilityPage) {
         #if os(iOS)
-        if phoneTab == .day {
-            dayPath.append(.utility(page))
-        } else {
-            homePath.append(.utility(page))
-        }
+        var instant = Transaction()
+        instant.disablesAnimations = true
+        withTransaction(instant) { path.append(.utility(page)) }
         #else
         utilityPage = page
         #endif
@@ -253,8 +234,7 @@ final class AppState {
     /// Back from Search or Settings to the page they were opened over.
     func closeUtility() {
         #if os(iOS)
-        homePath.removeAll(where: \.isUtility)
-        dayPath.removeAll(where: \.isUtility)
+        path.removeAll(where: \.isUtility)
         #else
         utilityPage = nil
         #endif

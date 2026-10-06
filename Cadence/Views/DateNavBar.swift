@@ -139,6 +139,8 @@ struct AddMenuButton: View {
     @State private var isOpen = false
     @State private var isHovered = false
 
+    static let size: CGFloat = 50
+
     var body: some View {
         Button {
             isOpen.toggle()
@@ -146,7 +148,7 @@ struct AddMenuButton: View {
             Image(systemName: "plus")
                 .font(.system(size: 19, weight: .semibold))
                 .foregroundStyle(isHovered || isOpen ? Theme.textPrimary : Theme.textPrimary.opacity(0.85))
-                .frame(width: WindowTabPill.height, height: WindowTabPill.height)
+                .frame(width: Self.size, height: Self.size)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

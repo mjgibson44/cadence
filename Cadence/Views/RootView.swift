@@ -1,13 +1,12 @@
 import SwiftUI
 
 #if os(macOS)
-/// The Mac's window, laid out as the phone is: the page under a bar with its
-/// name, Search and Settings in the bar's corner on every page, and floating
-/// at the page's foot whatever needs answering, the running session, and
-/// Today and Summary as a pair with + on its own beside them. A page Summary's
-/// cards open, and Search and Settings themselves, carry the way back in
-/// their bar. ⌘F and ⌘, open Search and Settings from anywhere. The phone has
-/// its own shell — `PhoneRootView`.
+/// The Mac's window, laid out as the phone is: Summary first, and the pages
+/// its cards open — Today among them — with the way back in their bar;
+/// Search and Settings in the bar's corner on every page; and floating at the
+/// page's foot whatever needs answering, the running session, and + on its
+/// own. ⌘F and ⌘, open Search and Settings from anywhere. The phone has its
+/// own shell — `PhoneRootView`.
 struct RootView: View {
     @Bindable var state: AppState
 
@@ -24,16 +23,17 @@ struct RootView: View {
                     }
                 }
                 .background(Theme.background)
-                .transition(.move(edge: .trailing))
             } else {
                 VStack(spacing: 0) {
-                    if state.mode == .day {
+                    switch state.mode {
+                    case .day:
                         // The Day's strip carries its own bar.
-                    } else if state.mode == state.mode.tab {
+                        EmptyView()
+                    case .home:
                         WindowTopBar(state: state, title: state.mode.label)
-                    } else {
+                    default:
                         WindowTopBar(state: state, title: state.mode.label) {
-                            state.mode = state.mode.tab
+                            state.mode = .home
                         }
                     }
                     ModePage(state: state, mode: state.mode)
@@ -43,10 +43,8 @@ struct RootView: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     ActiveSessionBar(state: state)
                 }
-                .transition(.move(edge: .leading))
             }
         }
-        .animation(.easeInOut(duration: 0.22), value: state.utilityPage)
         .background(Theme.background)
         .background {
             // The two everywhere-shortcuts.
@@ -66,61 +64,6 @@ struct RootView: View {
         // A resizable window needs a floor.
         .frame(minWidth: Constants.UI.minWindowWidth, minHeight: Constants.UI.minWindowHeight)
         .modifier(AppChrome(state: state))
-    }
-}
-
-/// Today and Summary as a pair in one glass pill — the phone's tabs, in the
-/// window.
-struct WindowTabPill: View {
-    @Bindable var state: AppState
-
-    static let height: CGFloat = 50
-
-    var body: some View {
-        HStack(spacing: 2) {
-            ForEach(AppMode.tabs) { tab in
-                WindowTab(tab: tab, isSelected: state.mode.tab == tab) {
-                    state.mode = tab
-                }
-            }
-        }
-        .padding(4)
-        .glassPill()
-    }
-}
-
-/// One of the pair: its icon over its name, in the accent and on a lighter
-/// capsule while it's the page showing — as the phone's bar marks it.
-private struct WindowTab: View {
-    let tab: AppMode
-    let isSelected: Bool
-    let action: () -> Void
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 2) {
-                Image(systemName: tab == .home ? "square.grid.2x2.fill" : "calendar")
-                    .font(.system(size: 15, weight: .semibold))
-                Text(tab.label)
-                    .font(.system(size: 10, weight: .semibold))
-            }
-            .foregroundStyle(isSelected ? Theme.accent
-                             : (isHovered ? Theme.textPrimary : Theme.textSecondary))
-            .frame(width: 72, height: WindowTabPill.height - 8)
-            .background {
-                if isSelected || isHovered {
-                    Capsule().fill(Theme.textPrimary.opacity(isSelected ? 0.12 : 0.06))
-                }
-            }
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-        .help(tab.label)
-        .keyboardShortcut(tab == .day ? "1" : "2", modifiers: .command)
-        .accessibilityLabel(tab.label)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
