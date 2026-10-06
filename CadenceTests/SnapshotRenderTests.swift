@@ -432,7 +432,7 @@ final class SnapshotRenderTests: XCTestCase {
                               days: Array(DayRows.rows(from: nil, minimumDays: 14).suffix(14)),
                               scrolls: false)
                 .padding(.vertical, 16),
-               name: "3b-habit-list", canvas: CGSize(width: 700, height: 320))
+               name: "3b-habit-list", canvas: CGSize(width: 480, height: 300))
 
         render(NewSessionSheet(state: state).sections.padding(24), name: "5b-new-session-sections")
         render(MorningSheet(state: state).content.padding(24), name: "5e-morning",
