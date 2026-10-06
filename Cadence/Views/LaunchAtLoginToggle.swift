@@ -15,7 +15,7 @@ struct LaunchAtLoginToggle: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             SettingToggle(
-                label: "Open Cadence at login",
+                label: "Open Lantern at login",
                 detail: "So it's already running when your day starts.",
                 isOn: Binding(get: { status == .enabled || status == .requiresApproval },
                               set: set)

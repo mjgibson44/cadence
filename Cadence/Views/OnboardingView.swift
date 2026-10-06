@@ -67,7 +67,7 @@ struct OnboardingView: View {
         .background(Theme.background)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             SheetFooter(
-                primaryLabel: isLast ? "Start Using Cadence" : "Continue",
+                primaryLabel: isLast ? "Start Using Lantern" : "Continue",
                 showArrow: !isLast,
                 cancelLabel: isFirst ? "Skip Setup" : "Back",
                 onCancel: { isFirst ? state.finishOnboarding() : back() },
@@ -148,7 +148,7 @@ struct OnboardingStepBody: View {
 
     private var title: String {
         switch step {
-        case .welcome: "Cadence"
+        case .welcome: "Lantern"
         case .types: "What do you spend time on?"
         case .rhythm: "Your rhythm"
         case .idealDay: "Your ideal day"
@@ -160,10 +160,10 @@ struct OnboardingStepBody: View {
     }
 
     #if os(macOS)
-    private static let calendarsSubtitle = "Say what each calendar is for, so Cadence can tell a meeting "
+    private static let calendarsSubtitle = "Say what each calendar is for, so Lantern can tell a meeting "
         + "from a dentist appointment and plan around both."
     #else
-    private static let calendarsSubtitle = "Say what each calendar is for, so Cadence can tell a meeting "
+    private static let calendarsSubtitle = "Say what each calendar is for, so Lantern can tell a meeting "
         + "from a dentist appointment."
     #endif
 
@@ -181,14 +181,14 @@ struct OnboardingStepBody: View {
                 + "you’re asked to stand up."
         case .idealDay:
             "Optional. When your day starts and ends, and the few things with a time "
-                + "of their own. Each morning Cadence plans the day from this and your calendar."
+                + "of their own. Each morning Lantern plans the day from this and your calendar."
         case .habits:
             "The things you want to tick off each day. They show up on every page "
                 + "next to your sessions."
         case .calendars:
             Self.calendarsSubtitle
         case .reminders:
-            "Cadence can tell when you’re at the computer without a session running."
+            "Lantern can tell when you’re at the computer without a session running."
         case .ready:
             "Everything here lives in Settings too, so nothing you’ve chosen is "
                 + "fixed. Here’s where you landed."
@@ -225,7 +225,7 @@ struct OnboardingStepBody: View {
             bullet("IconTrendingUp", Theme.typeCyan, "See the shape of it",
                    "Every session lands on a grid you can read at a glance.")
             Text("Setting up takes about a minute, and you can skip it — the "
-                 + "defaults below are what Cadence would use anyway.")
+                 + "defaults below are what Lantern would use anyway.")
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.textTertiary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -346,7 +346,7 @@ struct OnboardingStepBody: View {
             )
             SettingToggle(
                 label: "Suggest what to do next",
-                detail: "Cadence alternates focus and breaks, leaning toward whichever "
+                detail: "Lantern alternates focus and breaks, leaning toward whichever "
                     + "type is furthest from its daily goal.",
                 isOn: $prefs.suggestionsEnabled
             )
@@ -489,13 +489,13 @@ struct OnboardingStepBody: View {
                     .fixedSize(horizontal: false, vertical: true)
                 CalendarRolesList(state: state)
             } else if calendars.authorizationStatus == .denied {
-                Text("Calendar access is off. Turn it on for Cadence in System Settings "
+                Text("Calendar access is off. Turn it on for Lantern in System Settings "
                      + "under Privacy & Security, then set your calendars up in Settings.")
                     .font(.system(size: 15))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                Text("Cadence reads your calendar so a session can run until your next "
+                Text("Lantern reads your calendar so a session can run until your next "
                      + "meeting, and so appointments you have to leave for aren’t planned over. "
                      + "Nothing leaves this device.")
                     .font(.system(size: 15))
@@ -562,9 +562,9 @@ struct OnboardingStepBody: View {
             #endif
 
             Text(state.calendarService.hasAccess
-                 ? "Cadence will ask for notification access next, so it can tell "
+                 ? "Lantern will ask for notification access next, so it can tell "
                     + "you when a session ends."
-                 : "Cadence will ask for calendar and notification access next — "
+                 : "Lantern will ask for calendar and notification access next — "
                     + "calendar so a session can run until your next meeting, "
                     + "notifications so it can tell you when one ends.")
                 .font(.system(size: 14))

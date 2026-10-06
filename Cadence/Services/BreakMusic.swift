@@ -81,7 +81,7 @@ final class BreakMusic {
         if let error {
             let code = error[NSAppleScript.errorNumber] as? Int
             problem = code == -1743
-                ? "Cadence isn’t allowed to control Music. Turn it on in System Settings → Privacy & Security → Automation."
+                ? "Lantern isn’t allowed to control Music. Turn it on in System Settings → Privacy & Security → Automation."
                 : (error[NSAppleScript.errorMessage] as? String) ?? "Music didn’t respond."
             return nil
         }

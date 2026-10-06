@@ -1279,7 +1279,8 @@
 					FoundationModels,
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.mjgibson44.cadence;
-				PRODUCT_NAME = Cadence;
+				PRODUCT_MODULE_NAME = Cadence;
+				PRODUCT_NAME = Lantern;
 				SDKROOT = macosx;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 			};
@@ -1296,9 +1297,10 @@
 				DEVELOPMENT_TEAM = YP8F3MJ2Y3;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Cadence/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Lantern;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Cadence plans your sessions around your calendar events.";
-				INFOPLIST_KEY_NSCalendarsUsageDescription = "Cadence plans your sessions around your calendar events.";
+				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Lantern plans your sessions around your calendar events.";
+				INFOPLIST_KEY_NSCalendarsUsageDescription = "Lantern plans your sessions around your calendar events.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -1314,7 +1316,8 @@
 					FoundationModels,
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.mjgibson44.cadence;
-				PRODUCT_NAME = Cadence;
+				PRODUCT_MODULE_NAME = Cadence;
+				PRODUCT_NAME = Lantern;
 				PROVISIONING_PROFILE_SPECIFIER = "Cadence iOS App Store";
 				SDKROOT = iphoneos;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -1395,7 +1398,8 @@
 					FoundationModels,
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.mjgibson44.cadence;
-				PRODUCT_NAME = Cadence;
+				PRODUCT_MODULE_NAME = Cadence;
+				PRODUCT_NAME = Lantern;
 				SDKROOT = macosx;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 			};
@@ -1425,7 +1429,8 @@
 					FoundationModels,
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.mjgibson44.cadence;
-				PRODUCT_NAME = Cadence;
+				PRODUCT_MODULE_NAME = Cadence;
+				PRODUCT_NAME = Lantern;
 				PROVISIONING_PROFILE_SPECIFIER = "Cadence Mac App Store";
 				SDKROOT = macosx;
 				SWIFT_EMIT_LOC_STRINGS = YES;
@@ -1443,9 +1448,10 @@
 				DEVELOPMENT_TEAM = YP8F3MJ2Y3;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Cadence/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Lantern;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Cadence plans your sessions around your calendar events.";
-				INFOPLIST_KEY_NSCalendarsUsageDescription = "Cadence plans your sessions around your calendar events.";
+				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Lantern plans your sessions around your calendar events.";
+				INFOPLIST_KEY_NSCalendarsUsageDescription = "Lantern plans your sessions around your calendar events.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -1461,7 +1467,8 @@
 					FoundationModels,
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.mjgibson44.cadence;
-				PRODUCT_NAME = Cadence;
+				PRODUCT_MODULE_NAME = Cadence;
+				PRODUCT_NAME = Lantern;
 				SDKROOT = iphoneos;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -1503,9 +1510,10 @@
 				DEVELOPMENT_TEAM = YP8F3MJ2Y3;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Cadence/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = Lantern;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
-				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Cadence plans your sessions around your calendar events.";
-				INFOPLIST_KEY_NSCalendarsUsageDescription = "Cadence plans your sessions around your calendar events.";
+				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Lantern plans your sessions around your calendar events.";
+				INFOPLIST_KEY_NSCalendarsUsageDescription = "Lantern plans your sessions around your calendar events.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
@@ -1521,7 +1529,8 @@
 					FoundationModels,
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = com.mjgibson44.cadence;
-				PRODUCT_NAME = Cadence;
+				PRODUCT_MODULE_NAME = Cadence;
+				PRODUCT_NAME = Lantern;
 				SDKROOT = iphoneos;
 				SWIFT_EMIT_LOC_STRINGS = YES;
 				TARGETED_DEVICE_FAMILY = "1,2";
@@ -1599,7 +1608,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.cadence.tests;
 				SDKROOT = macosx;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) WIDGET_RENDER_TESTS";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Cadence.app/Contents/MacOS/Cadence";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Lantern.app/Contents/MacOS/Lantern";
 			};
 			name = Debug;
 		};
@@ -1681,7 +1690,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.cadence.tests;
 				SDKROOT = macosx;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) WIDGET_RENDER_TESTS";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Cadence.app/Contents/MacOS/Cadence";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Lantern.app/Contents/MacOS/Lantern";
 			};
 			name = Release;
 		};
@@ -1724,7 +1733,7 @@
 				PRODUCT_BUNDLE_IDENTIFIER = com.cadence.tests;
 				SDKROOT = macosx;
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) WIDGET_RENDER_TESTS";
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Cadence.app/Contents/MacOS/Cadence";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Lantern.app/Contents/MacOS/Lantern";
 			};
 			name = Distribution;
 		};

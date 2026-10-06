@@ -42,10 +42,10 @@ struct MenuBarPopover: View {
                         state.endDay()
                     }
                 }
-                MenuRow(label: "Open Cadence", shortcut: "⌘O") {
+                MenuRow(label: "Open Lantern", shortcut: "⌘O") {
                     state.bringWindowToFront?()
                 }
-                MenuRow(label: "Quit Cadence", shortcut: "⌘Q") {
+                MenuRow(label: "Quit Lantern", shortcut: "⌘Q") {
                     NSApp.terminate(nil)
                 }
             }

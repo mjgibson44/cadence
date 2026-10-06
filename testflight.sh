@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Archive, sign and upload Cadence to TestFlight.
+# Archive, sign and upload Lantern to TestFlight.
 #
 #   ./testflight.sh [ios|mac|both] [build-number]
 #

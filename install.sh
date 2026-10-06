@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build Release, replace /Applications/Cadence.app, and launch it.
+# Build Release, replace /Applications/Lantern.app, and launch it.
 #
 # This is the build to look at: run.sh builds Debug into DerivedData, which is
 # not what ends up in /Applications.
@@ -13,14 +13,16 @@ if [ ! -f "$PBX" ] || [ project.yml -nt "$PBX" ] || [ -n "$(find Cadence Cadence
     xcodegen generate
 fi
 
-echo "→ Quitting any running Cadence..."
-osascript -e 'tell application "Cadence" to quit' 2>/dev/null || true
+echo "→ Quitting any running Lantern..."
+# By bundle id, so a copy still installed under the app's old name, Cadence,
+# is quit too.
+osascript -e 'tell application id "com.mjgibson44.cadence" to quit' 2>/dev/null || true
 for _ in 1 2 3 4 5; do
-    pgrep -x Cadence >/dev/null || break
+    pgrep -x Lantern >/dev/null || pgrep -x Cadence >/dev/null || break
     sleep 0.2
 done
 
-echo "→ Building Cadence (Release)..."
+echo "→ Building Lantern (Release)..."
 xcodebuild \
     -project Cadence.xcodeproj \
     -scheme Cadence \
@@ -36,7 +38,7 @@ APP_PATH=$(xcodebuild \
     -configuration Release \
     -showBuildSettings 2>/dev/null \
     | awk -F' = ' '/ BUILT_PRODUCTS_DIR =/{print $2}' \
-    | head -n 1)/Cadence.app
+    | head -n 1)/Lantern.app
 
 if [ ! -d "$APP_PATH" ]; then
     echo "✗ Could not find built app at: $APP_PATH" >&2
@@ -44,10 +46,13 @@ if [ ! -d "$APP_PATH" ]; then
 fi
 
 echo "→ Installing to /Applications..."
+rm -rf /Applications/Lantern.app
+# The app was called Cadence before; two copies would mean two of everything
+# — login items, Safari extensions, menu bar icons.
 rm -rf /Applications/Cadence.app
-ditto "$APP_PATH" /Applications/Cadence.app
+ditto "$APP_PATH" /Applications/Lantern.app
 # ditto inherits the source bundle's mtime, so Finder would show a stale date.
-touch /Applications/Cadence.app
+touch /Applications/Lantern.app
 
 # Safari lists one entry per app bundle it can see carrying the extension, and
 # Xcode registers every build directory copy with LaunchServices. Three
@@ -57,11 +62,11 @@ touch /Applications/Cadence.app
 LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
 if [ -x "$LSREGISTER" ]; then
     "$LSREGISTER" -dump 2>/dev/null \
-        | grep -o "/[^ ]*Cadence\.app" \
+        | grep -oE "/[^ ]*(Cadence|Lantern)\.app" \
         | sort -u \
         | while read -r bundle; do
             case "$bundle" in
-                /Applications/Cadence.app) continue ;;
+                /Applications/Lantern.app) continue ;;
             esac
             [ -d "$bundle/Contents/PlugIns/CadenceSafariExtension.appex" ] || continue
             echo "→ Unregistering duplicate extension host: $bundle"
@@ -69,5 +74,5 @@ if [ -x "$LSREGISTER" ]; then
         done
 fi
 
-echo "→ Launching /Applications/Cadence.app"
-open /Applications/Cadence.app
+echo "→ Launching /Applications/Lantern.app"
+open /Applications/Lantern.app

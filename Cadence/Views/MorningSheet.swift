@@ -107,7 +107,7 @@ struct MorningSheet: View {
                 .padding(.bottom, learnedLine == nil ? 24 : 8)
             if !isStarted, let oddDay = state.oddYesterday() {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Yesterday looked different from usual. Leave it out of what Cadence learns?")
+                    Text("Yesterday looked different from usual. Leave it out of what Lantern learns?")
                         .font(.system(size: 15))
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -201,7 +201,7 @@ struct MorningSheet: View {
     private var explanation: String {
         switch choice {
         case .different:
-            return "Planned around your calendar and nothing else, and left out of what Cadence learns."
+            return "Planned around your calendar and nothing else, and left out of what Lantern learns."
         case .home, .office:
             if choice.dayType == guess.dayType, let reason = guess.reason { return reason + "." }
             let template = state.template(for: choice.dayType)

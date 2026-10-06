@@ -95,7 +95,7 @@ struct PromptPanelView: View {
         // comes to the front.
         .contentShape(Rectangle())
         .onTapGesture { state.bringWindowToFront?() }
-        .help("Open Cadence")
+        .help("Open Lantern")
         .overlay(RoundedRectangle(cornerRadius: Theme.radius).stroke(Theme.divider, lineWidth: 1))
         .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
         .preferredColorScheme(.dark)

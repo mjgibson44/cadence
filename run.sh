@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the latest Cadence and launch it. Quits any running instance first.
+# Build the latest Lantern and launch it. Quits any running instance first.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -18,15 +18,17 @@ if [ "$NEEDS_REGEN" = "1" ]; then
     xcodegen generate
 fi
 
-echo "→ Quitting any running Cadence..."
-osascript -e 'tell application "Cadence" to quit' 2>/dev/null || true
+echo "→ Quitting any running Lantern..."
+# By bundle id, so a copy still installed under the app's old name, Cadence,
+# is quit too.
+osascript -e 'tell application id "com.mjgibson44.cadence" to quit' 2>/dev/null || true
 # Give it a moment to exit cleanly.
 for _ in 1 2 3 4 5; do
-    pgrep -x Cadence >/dev/null || break
+    pgrep -x Lantern >/dev/null || pgrep -x Cadence >/dev/null || break
     sleep 0.2
 done
 
-echo "→ Building Cadence (Debug)..."
+echo "→ Building Lantern (Debug)..."
 xcodebuild \
     -project Cadence.xcodeproj \
     -scheme Cadence \
@@ -41,7 +43,7 @@ APP_PATH=$(xcodebuild \
     -configuration Debug \
     -showBuildSettings 2>/dev/null \
     | awk -F' = ' '/ BUILT_PRODUCTS_DIR =/{print $2}' \
-    | head -n 1)/Cadence.app
+    | head -n 1)/Lantern.app
 
 if [ ! -d "$APP_PATH" ]; then
     echo "✗ Could not find built app at: $APP_PATH" >&2

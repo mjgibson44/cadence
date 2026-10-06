@@ -300,7 +300,7 @@ struct SettingsContent: View {
         VStack(alignment: .leading, spacing: 18) {
             SettingsSectionTitle(
                 title: "Sit / Stand",
-                detail: "How long each posture lasts before Cadence asks you to switch. "
+                detail: "How long each posture lasts before Lantern asks you to switch. "
                     + "Applies to the session types with Sit/Stand switched on above."
             )
 
@@ -339,7 +339,7 @@ struct SettingsContent: View {
         VStack(alignment: .leading, spacing: 18) {
             SettingsSectionTitle(
                 title: "Recommendations",
-                detail: "Cadence alternates focus and breaks, and steers toward whichever "
+                detail: "Lantern alternates focus and breaks, and steers toward whichever "
                     + "type is furthest from its daily goal."
             )
 
@@ -474,7 +474,7 @@ struct SettingsContent: View {
                 ChipButton(label: "Reset…") { isConfirmingReset = true }
             }
         }
-        .alert("Erase all Cadence data?", isPresented: $isConfirmingReset) {
+        .alert("Erase all Lantern data?", isPresented: $isConfirmingReset) {
             Button("Cancel", role: .cancel) {}
             Button("Erase Everything", role: .destructive) {
                 state.resetAllData()
@@ -486,7 +486,7 @@ struct SettingsContent: View {
         .alert("Data erased", isPresented: $didReset) {
             Button("OK") { state.closeUtility() }
         } message: {
-            Text("Quit and reopen Cadence to start fresh.")
+            Text("Quit and reopen Lantern to start fresh.")
         }
     }
 
@@ -868,8 +868,8 @@ struct SettingsContent: View {
                     .font(SettingsFont.detail)
                     .foregroundStyle(Theme.statusWarn)
                 Text(state.websiteBlocker.safariExtension == .disabled
-                     ? "Safari isn’t blocking: turn on the Cadence extension in Safari."
-                     : "Safari can’t see the Cadence extension. Keep Cadence in your Applications folder.")
+                     ? "Safari isn’t blocking: turn on the Lantern extension in Safari."
+                     : "Safari can’t see the Lantern extension. Keep Lantern in your Applications folder.")
                     .font(SettingsFont.body)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1053,7 +1053,7 @@ struct SettingsContent: View {
                 taughtEvents
                 #endif
             } else {
-                Text("Cadence needs calendar access to plan sessions around your events. Click Configure to grant it.")
+                Text("Lantern needs calendar access to plan sessions around your events. Click Configure to grant it.")
                     .font(SettingsFont.body)
                     .foregroundStyle(Theme.textSecondary)
             }

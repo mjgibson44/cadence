@@ -25,7 +25,7 @@ struct CadenceApp: App {
     #if os(macOS)
     @SceneBuilder private var macScene: some Scene {
 
-        Window("Cadence", id: "main") {
+        Window("Lantern", id: "main") {
             RootView(state: appState)
                 .preferredColorScheme(.dark)
                 .modifier(WindowOpener(state: appState))
@@ -86,7 +86,7 @@ private struct WindowOpener: ViewModifier {
     func body(content: Content) -> some View {
         content.onAppear {
             state.bringWindowToFront = { [openWindow] in
-                let windows = NSApp.windows.filter { $0.title == "Cadence" }
+                let windows = NSApp.windows.filter { $0.title == "Lantern" }
                 if windows.isEmpty {
                     openWindow(id: "main")
                 } else {

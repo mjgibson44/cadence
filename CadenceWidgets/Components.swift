@@ -204,7 +204,7 @@ struct ActiveProgress: View {
 /// What the widgets say when there is nothing to say yet — a fresh install, or
 /// one that has never been opened since the widget was added.
 struct WidgetEmptyState: View {
-    var message = "Open Cadence to get started"
+    var message = "Open Lantern to get started"
 
     var body: some View {
         VStack(spacing: 8) {
