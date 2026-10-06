@@ -1,19 +1,22 @@
 import SwiftUI
 
-/// The Today page's header, on one row: the way back, three days as circles
-/// — each its weekday's letter over its date — then the calendar for any date
-/// further back, and Search and Settings.
+/// The Today page's header, on one row: the way back; three days as circles
+/// — each its weekday's letter over its date — with Today and the calendar
+/// beside them; and on the right, Search and Settings.
 ///
-/// The three are the day being shown and the days either side of it — or, on
-/// today, the two before it — so the left one is always a step back. The
-/// day being shown is the filled circle — the accent for today, white for any
-/// other — and today keeps the accent when it isn't the one shown. Once today
-/// is out of the three, Today comes back to it.
+/// The three are the latest three days, and stay put as you pick between
+/// them. A day further back, picked from the calendar or from search, moves
+/// them to that stretch — the day in the middle — until a day outside it is
+/// picked in turn. The day being shown is the filled circle — the accent for
+/// today, white for any other — and today keeps the accent when it isn't the
+/// one shown. Today appears whenever another day is.
 ///
 /// It only runs back, never forward: the pages show what happened, and today
 /// is the end of it.
 struct DayStrip: View {
     let state: AppState
+    /// The last of the three days on show. Nil for the latest three.
+    @State private var lastShown: Date?
 
     static let dayCount = 3
 
@@ -21,7 +24,7 @@ struct DayStrip: View {
         // Periodic so the strip rolls over to a new today at midnight.
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let today = Calendar.current.startOfDay(for: context.date)
-            let days = Self.days(around: state.selectedDay, today: today)
+            let days = Self.days(endingOn: min(lastShown ?? today, today))
             VStack(spacing: 0) {
                 HStack(spacing: 8) {
                     GlassIconButton(symbol: "chevron.left", label: "Back to Summary") { goBack() }
@@ -38,26 +41,30 @@ struct DayStrip: View {
                             }
                         }
                     }
-                    Spacer(minLength: 0)
-                    if !days.contains(today) {
-                        Button {
-                            state.selectDay(today)
-                        } label: {
-                            Text("Today")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(Theme.accent)
-                                .lineLimit(1)
-                                .fixedSize()
-                                .padding(.horizontal, 12)
-                                .frame(height: GlassIconButton.height)
-                                .contentShape(Capsule())
+                    // Today, once you've left it, and the calendar: one group.
+                    HStack(spacing: 0) {
+                        if state.selectedDay != today {
+                            Button {
+                                state.selectDay(today)
+                            } label: {
+                                Text("Today")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .foregroundStyle(Theme.accent)
+                                    .lineLimit(1)
+                                    .fixedSize()
+                                    .padding(.leading, 10)
+                                    .padding(.trailing, 2)
+                                    .frame(height: GlassIconButton.height)
+                                    .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .buttonStyle(.plain)
-                        .glassPill()
+                        DayCalendarButton(state: state)
                     }
-                    DayCalendarButton(state: state)
-                        .frame(width: GlassIconButton.height)
-                        .glassPill(in: Circle())
+                    .padding(.horizontal, state.selectedDay != today ? 4 : 0)
+                    .frame(minWidth: GlassIconButton.height)
+                    .glassPill()
+                    Spacer(minLength: 0)
                     UtilityButtons(state: state)
                 }
                 .padding(.horizontal, 12)
@@ -65,7 +72,19 @@ struct DayStrip: View {
                 Rectangle().fill(Theme.divider).frame(height: 1)
             }
             .background(Theme.background)
+            .onAppear { follow(state.selectedDay, today: today) }
+            .onChange(of: state.selectedDay) { _, day in follow(day, today: today) }
         }
+    }
+
+    /// Moves the three to a day picked outside them — that day in the middle,
+    /// or at the end if it's today — and leaves them where they are for one
+    /// already on show.
+    private func follow(_ day: Date, today: Date) {
+        let shownEnd = min(lastShown ?? today, today)
+        guard !Self.days(endingOn: shownEnd).contains(day) else { return }
+        let next = Calendar.current.date(byAdding: .day, value: 1, to: day) ?? day
+        lastShown = next >= today ? nil : next
     }
 
     /// Back to Summary, which opened the page.
@@ -77,13 +96,10 @@ struct DayStrip: View {
         #endif
     }
 
-    /// The three days to show, oldest first: `day` in the middle, or on
-    /// today — which has no tomorrow to show — at the end.
-    static func days(around day: Date, today: Date, calendar: Calendar = .current) -> [Date] {
-        let shown = calendar.startOfDay(for: day)
-        let last = shown >= today ? today : calendar.date(byAdding: .day, value: 1, to: shown) ?? today
-        return (0..<dayCount).reversed().compactMap {
-            calendar.date(byAdding: .day, value: -$0, to: last)
+    /// Three days, oldest first, ending on `last`.
+    static func days(endingOn last: Date, calendar: Calendar = .current) -> [Date] {
+        (0..<dayCount).reversed().compactMap {
+            calendar.date(byAdding: .day, value: -$0, to: calendar.startOfDay(for: last))
         }
     }
 }
