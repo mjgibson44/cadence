@@ -125,6 +125,7 @@
 		6C17DD2563DDCB6C8804E01A /* CadenceWidgetsBundle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 356CDE18F45A3797819826D7 /* CadenceWidgetsBundle.swift */; };
 		6CA1A431215455B81DA1C3FC /* PilotLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FB0E4B281C3E54FCBBCF29F /* PilotLog.swift */; };
 		6DE5D1B9DBDAD55AF68E4CDA /* DayPlanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED3037E1FD6923CC63BB8614 /* DayPlanner.swift */; };
+		6E96A0434EC9F23EF5BEE9AC /* TestIsolation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A4C43BFD2FB1D26ED2F381B /* TestIsolation.swift */; };
 		727385FA312184F1FFB60A2C /* DayDraft.swift in Sources */ = {isa = PBXBuildFile; fileRef = B28B92B58713D8B7AD171CBE /* DayDraft.swift */; };
 		734B65D9C76E638372FABDA9 /* PilotPauseMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A2276E997094F3E1FA1C9BD /* PilotPauseMenu.swift */; };
 		76197A7B7D59BD42AE6D41EE /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A749C288E5597F383050F5CC /* Assets.xcassets */; };
@@ -209,6 +210,7 @@
 		CBCA49ECFF47CE2C950248C1 /* CalendarService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EC08D80DD8285CABA23E7B5 /* CalendarService.swift */; };
 		CD89691EEB8838B3F442DA9F /* PostureState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43F8CC0F280308BA57462EEF /* PostureState.swift */; };
 		CE361A913A11202560E816A7 /* PeriodCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = F63E5996F1AC9F7690B9381F /* PeriodCard.swift */; };
+		D0AC93842980A95DA8B1107D /* TestIsolation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8A4C43BFD2FB1D26ED2F381B /* TestIsolation.swift */; };
 		D1A56C13F061FDC4D269CA9A /* WeekWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = A496F3CF0D8DFADB11D82CD0 /* WeekWidgets.swift */; };
 		D1C2A88FD19E5266A4793508 /* IconCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = B32E2FB3ACF4788DC696E1F7 /* IconCatalog.swift */; };
 		D1FC853445366BA46FC1FC0F /* DayStartDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4822CB34CE597DFA1824E5D /* DayStartDetector.swift */; };
@@ -394,6 +396,7 @@
 		7A025D8000030BAE6BB1A692 /* CalendarRolesList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarRolesList.swift; sourceTree = "<group>"; };
 		7F4FEE746EC50805236F4880 /* DailyStatsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DailyStatsTests.swift; sourceTree = "<group>"; };
 		8251A192BF5D737EBCC3CCA3 /* CadenceiOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = CadenceiOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		8A4C43BFD2FB1D26ED2F381B /* TestIsolation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestIsolation.swift; sourceTree = "<group>"; };
 		8B012122BF26AA781619EF70 /* SleepEntrySheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SleepEntrySheet.swift; sourceTree = "<group>"; };
 		8B1BAB3DB90BB2A3E34527DE /* EventClassifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EventClassifier.swift; sourceTree = "<group>"; };
 		8B8DE37F2D5223ABFE5204ED /* HabitView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HabitView.swift; sourceTree = "<group>"; };
@@ -669,6 +672,7 @@
 				F47D236EFD6B746143915A50 /* SleepStore.swift */,
 				238E7F9734A5CEA63749A373 /* StatsStore.swift */,
 				2AAA9964F8E1F1875EE741A1 /* SyncService.swift */,
+				8A4C43BFD2FB1D26ED2F381B /* TestIsolation.swift */,
 				AFD76045DE8F1E42D6E4846C /* TimerEngine.swift */,
 				2EA6B6EC2A2FA4E4684ADF13 /* WebsiteBlocker.swift */,
 				E717FC73079DB0378C03408F /* WidgetBridge.swift */,
@@ -991,6 +995,7 @@
 				5249AF92FD33840BB90847D1 /* StylePicker.swift in Sources */,
 				1B5EEBBBF738278EF17E2B62 /* SummaryView.swift in Sources */,
 				1DC8C2C2ADC1539C16BE54A4 /* SyncService.swift in Sources */,
+				6E96A0434EC9F23EF5BEE9AC /* TestIsolation.swift in Sources */,
 				6BA81C1329FF7DB529958AD2 /* Theme.swift in Sources */,
 				E48E7616A1FFE43F8EECD676 /* TimeFormatting.swift in Sources */,
 				0C080FDF0146956F93E96566 /* TimerEngine.swift in Sources */,
@@ -1094,6 +1099,7 @@
 				D3D952EA761FE60D04C6F555 /* StylePicker.swift in Sources */,
 				971D78FCD29FBC6FCEF281E2 /* SummaryView.swift in Sources */,
 				1FE507D2BAE1E63C691B45C1 /* SyncService.swift in Sources */,
+				D0AC93842980A95DA8B1107D /* TestIsolation.swift in Sources */,
 				61FB3A71204F789E6F8525BC /* Theme.swift in Sources */,
 				BCBCEAEFB94412499784101B /* TimeFormatting.swift in Sources */,
 				F3A8D87A3398700CE99AC65B /* TimerEngine.swift in Sources */,

@@ -6,6 +6,16 @@ import AppKit
 @main
 struct CadenceApp: App {
     @State private var appState: AppState = {
+        // Under tests, before anything reads a setting: a test run mustn't
+        // touch the real app's settings or data — see `TestIsolation`.
+        TestIsolation.isolateDefaults()
+        if SyncService.isRunningTests {
+            return AppState(statsStore: StatsStore(persisted: false),
+                            habitStore: HabitStore(persisted: false),
+                            sleepStore: SleepStore(persisted: false),
+                            sessionTypeStore: SessionTypeStore(persisted: false),
+                            preferences: PreferencesStore(persisted: false))
+        }
         // Before any store reads UserDefaults.
         LegacyDefaults.migrateIfNeeded()
         return AppState()
