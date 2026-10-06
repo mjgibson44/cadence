@@ -34,6 +34,7 @@
 		1B5EEBBBF738278EF17E2B62 /* SummaryView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CACFA82E59DC8104E3205840 /* SummaryView.swift */; };
 		1CF09F7DBB5E6C01249E8D3C /* icon-96.png in Resources */ = {isa = PBXBuildFile; fileRef = 2ABA4CD8C63CCA7993BC8C62 /* icon-96.png */; };
 		1D8B0EBC982E4227094783F8 /* GlassButtons.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0CB0FFDAA7D828E2C0D94C24 /* GlassButtons.swift */; };
+		1DAAB22B66E2A2CF740B27AD /* HabitKeptChart.swift in Sources */ = {isa = PBXBuildFile; fileRef = E81ACE580203EBF2CC2B2155 /* HabitKeptChart.swift */; };
 		1DAD9F86BC2F2A79962567E8 /* ActiveSessionScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 038CE50D201E695DA3F74AB5 /* ActiveSessionScreen.swift */; };
 		1DC8C2C2ADC1539C16BE54A4 /* SyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2AAA9964F8E1F1875EE741A1 /* SyncService.swift */; };
 		1E86DE4CDF27CD263D788873 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 31D3728902B09B37567B5B1C /* RootView.swift */; };
@@ -197,6 +198,7 @@
 		BCBCEAEFB94412499784101B /* TimeFormatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41E7084B37CCD42CC9594178 /* TimeFormatting.swift */; };
 		BE73AA0C7CA39C0B4A0E73E1 /* WidgetCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69BB0B1D7211255A1D226A98 /* WidgetCommands.swift */; };
 		C00FA53DB82CE49FE6086650 /* DayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B8FB29A47F1AE1F1BDE8A9C /* DayView.swift */; };
+		C068C323AA5CD3311B7A5C1E /* HabitKeptChart.swift in Sources */ = {isa = PBXBuildFile; fileRef = E81ACE580203EBF2CC2B2155 /* HabitKeptChart.swift */; };
 		C12464EB6D24CA57EA2163A4 /* SearchSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A6435DA699A5AF51BBAE654 /* SearchSheet.swift */; };
 		C22F8A6B8B72E9B832B34776 /* SitStandManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC28EF1A32D75BD08DE1DF78 /* SitStandManager.swift */; };
 		C305290FC218DDB083D90BC5 /* DaySummary.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C0D5B85A8C4893F91BA9E4C /* DaySummary.swift */; };
@@ -451,6 +453,7 @@
 		E4822CB34CE597DFA1824E5D /* DayStartDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayStartDetector.swift; sourceTree = "<group>"; };
 		E717FC73079DB0378C03408F /* WidgetBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetBridge.swift; sourceTree = "<group>"; };
 		E7874021EA916F30E22466EC /* DayTemplate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayTemplate.swift; sourceTree = "<group>"; };
+		E81ACE580203EBF2CC2B2155 /* HabitKeptChart.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HabitKeptChart.swift; sourceTree = "<group>"; };
 		E97E5F1EC9B0877DEAF23BE7 /* DayKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayKeys.swift; sourceTree = "<group>"; };
 		EA778EF8EB1AF969A97E16D0 /* PreferencesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesTests.swift; sourceTree = "<group>"; };
 		EBD2F0C1599D0411666049F1 /* AwayChoices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AwayChoices.swift; sourceTree = "<group>"; };
@@ -623,6 +626,7 @@
 				3B8FB29A47F1AE1F1BDE8A9C /* DayView.swift */,
 				0CB0FFDAA7D828E2C0D94C24 /* GlassButtons.swift */,
 				CDD63EFD9D165010740E22C7 /* HabitEntrySheet.swift */,
+				E81ACE580203EBF2CC2B2155 /* HabitKeptChart.swift */,
 				8B8DE37F2D5223ABFE5204ED /* HabitView.swift */,
 				B0E5E1BBC622FCD28533A6E0 /* HomeView.swift */,
 				F10F27B73B21E2A7035D5B0A /* IdealDayEditor.swift */,
@@ -943,6 +947,7 @@
 				1D8B0EBC982E4227094783F8 /* GlassButtons.swift in Sources */,
 				ABBAC1AB37403D845658277D /* Habit.swift in Sources */,
 				6153F1CFAF99B3617CC198F7 /* HabitEntrySheet.swift in Sources */,
+				C068C323AA5CD3311B7A5C1E /* HabitKeptChart.swift in Sources */,
 				AC3F82005BEB0E1F54C99F98 /* HabitStore.swift in Sources */,
 				4E1C1B2C2C8EC9BC264E9A36 /* HabitView.swift in Sources */,
 				DCA7E17B56187BC86D680762 /* HomeSummary.swift in Sources */,
@@ -1047,6 +1052,7 @@
 				30E7FAAA03EA12E5701E7855 /* GlassButtons.swift in Sources */,
 				D48C991944AFA40D938EC1AC /* Habit.swift in Sources */,
 				9A8422FDEDB50A127C58B66F /* HabitEntrySheet.swift in Sources */,
+				1DAAB22B66E2A2CF740B27AD /* HabitKeptChart.swift in Sources */,
 				987F2E4761206EC6FE8A297F /* HabitStore.swift in Sources */,
 				259233C0B49839EFF7FD3845 /* HabitView.swift in Sources */,
 				97E287C5053F1DAF1AC05852 /* HomeSummary.swift in Sources */,
