@@ -207,13 +207,19 @@ final class WebsiteBlocker {
 
     // MARK: - Server
 
+    /// The Mac's alone: the browsers asking are on the Mac, and a phone has
+    /// none to ask it. The iOS simulator shares the Mac's network, so an iOS
+    /// build listening here took the port from the Mac app, and both
+    /// blockers quietly asked the wrong app. Not under tests either, which
+    /// run while the real app may need the port.
     private func startServer() {
-        do {
-            try server.start()
-            serverRunning = true
-        } catch {
-            serverRunning = false
+        #if os(macOS)
+        guard !SyncService.isRunningTests else { return }
+        server.onRunningChange = { [weak self] running in
+            DispatchQueue.main.async { self?.serverRunning = running }
         }
+        server.start()
+        #endif
     }
 }
 
@@ -230,22 +236,60 @@ final class LocalControlServer: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.cadence.localControl", qos: .utility)
 
     var stateProvider: () -> ControlState = { ControlState(active: false, sites: []) }
+    /// Told whenever the listener comes up or goes down.
+    var onRunningChange: ((Bool) -> Void)?
+    /// False once stopped on purpose, so a retry doesn't bring it back.
+    private var wantsRunning = false
+
+    /// How long to wait before trying the port again. Something else holding
+    /// it — a copy of the app still quitting, another build — usually lets
+    /// go within seconds, and nothing blocks until it's ours.
+    private static let retryDelay: TimeInterval = 5
 
     init(port: UInt16) {
         self.port = port
     }
 
-    func start() throws {
-        guard listener == nil else { return }
+    /// Starts listening, and keeps trying until it can: a port that's taken
+    /// when the app launches used to leave it without a server, silently,
+    /// for as long as it ran.
+    func start() {
+        queue.async { [weak self] in
+            self?.wantsRunning = true
+            self?.listen()
+        }
+    }
+
+    func stop() {
+        queue.async { [weak self] in
+            self?.wantsRunning = false
+            self?.listener?.cancel()
+            self?.listener = nil
+        }
+    }
+
+    private func listen() {
+        guard wantsRunning, listener == nil else { return }
         let params = NWParameters.tcp
         params.acceptLocalOnly = true
-        guard let nwPort = NWEndpoint.Port(rawValue: port) else {
-            throw NSError(domain: "Cadence.LocalControlServer", code: 1)
+        guard let nwPort = NWEndpoint.Port(rawValue: port),
+              let listener = try? NWListener(using: params, on: nwPort) else {
+            retry()
+            return
         }
-        let listener = try NWListener(using: params, on: nwPort)
-        listener.stateUpdateHandler = { state in
-            if case let .failed(error) = state {
-                NSLog("[Cadence] LocalControlServer failed: \(error)")
+        listener.stateUpdateHandler = { [weak self] state in
+            guard let self else { return }
+            switch state {
+            case .ready:
+                self.onRunningChange?(true)
+            case .failed(let error):
+                NSLog("[Cadence] LocalControlServer failed: \(error) — retrying")
+                listener.cancel()
+                self.listener = nil
+                self.onRunningChange?(false)
+                self.retry()
+            default:
+                break
             }
         }
         listener.newConnectionHandler = { [weak self] connection in
@@ -255,9 +299,10 @@ final class LocalControlServer: @unchecked Sendable {
         self.listener = listener
     }
 
-    func stop() {
-        listener?.cancel()
-        listener = nil
+    private func retry() {
+        queue.asyncAfter(deadline: .now() + Self.retryDelay) { [weak self] in
+            self?.listen()
+        }
     }
 
     /// One route. Both extensions ask the same question — is a session
