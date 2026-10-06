@@ -467,6 +467,9 @@ final class AppState {
         if !SyncService.isRunningTests {
         let pilot = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
             self?.pilotTick(secondsSinceInput: IdleNudger.secondsSinceLastInput())
+            // Music can be paused or started from anywhere; the break's
+            // button should say which it'll do.
+            if self?.isOnNothingBreak == true { self?.breakMusic.refreshPlayerState() }
         }
         RunLoop.main.add(pilot, forMode: .common)
         pilotTimer = pilot
@@ -1942,24 +1945,52 @@ final class AppState {
         #endif
     }
 
-    /// Music plays through a break that wants it, and stops when the break
-    /// does — whichever way it ends. Only music the break started is paused.
+    /// Music plays through a break that wants it, and carries on after —
+    /// ending the break leaves the music to you. Once per break: music paused
+    /// partway through stays paused, rather than coming back at the next +5.
     private func updateBreakMusic() {
         #if os(macOS)
-        if isOnNothingBreak && preferences.breakPlaysMusic {
-            if !breakMusic.isPlayingForBreak { breakMusic.play(playlist: preferences.breakPlaylist) }
+        if isOnNothingBreak, let session = activeSession {
+            guard musicStartedForBreak != session.startDate else { return }
+            musicStartedForBreak = session.startDate
+            if preferences.breakPlaysMusic {
+                breakMusic.startBreak(playlist: preferences.breakPlaylist)
+            } else {
+                breakMusic.refreshPlayerState()
+            }
         } else {
-            breakMusic.pauseIfStartedByBreak()
+            musicStartedForBreak = nil
         }
         #endif
     }
 
-    /// The Music button on the break overlay and the session bar: on or off
-    /// now, and for breaks after this one.
-    func toggleBreakMusic() {
-        preferences.breakPlaysMusic.toggle()
-        updateBreakMusic()
+    #if os(macOS)
+    /// The break the music was last started (or left alone) for.
+    @ObservationIgnored private var musicStartedForBreak: Date?
+
+    /// The Play and Pause button on the break overlay and the session's
+    /// page: Music itself, now.
+    func toggleMusic() {
+        if breakMusic.isPlaying {
+            breakMusic.pause()
+        } else {
+            breakMusic.resume()
+        }
     }
+
+    /// Music was already playing when the break began, so the playlist was
+    /// left out; this puts it on.
+    func startBreakPlaylist() {
+        breakMusic.play(playlist: preferences.breakPlaylist)
+    }
+
+    /// Whether to offer the playlist: something's playing that the break
+    /// didn't start, and there's a playlist to switch to.
+    var offersBreakPlaylist: Bool {
+        isOnNothingBreak && breakMusic.isPlaying && !breakMusic.isPlayingForBreak
+            && !preferences.breakPlaylist.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+    #endif
 
     /// Puts the plan's next step to you now rather than at the next tick —
     /// after a session ends early, or the write-up that followed it closes.

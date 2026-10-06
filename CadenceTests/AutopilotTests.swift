@@ -319,18 +319,19 @@ extension AutopilotTests {
 }
 
 extension AutopilotTests {
-    /// The Music button flips the setting for this break and the next.
-    func testTheMusicButtonTurnsBreakMusicOnAndOff() {
+    /// The music button plays and pauses Music itself; whether a break
+    /// starts music is Settings' to say, and the button leaves it alone.
+    func testTheMusicButtonLeavesTheSettingAlone() {
         let state = makeState(level: .suggest)
         state.selectedTypeId = "break"
         state.selectPreset(5)
         state.startSession()
         XCTAssertTrue(state.isOnNothingBreak)
+        state.toggleMusic()
+        state.toggleMusic()
         XCTAssertTrue(state.preferences.breakPlaysMusic)
-        state.toggleBreakMusic()
-        XCTAssertFalse(state.preferences.breakPlaysMusic)
-        state.toggleBreakMusic()
-        XCTAssertTrue(state.preferences.breakPlaysMusic)
+        // Nothing plays under tests, so there's nothing to switch from.
+        XCTAssertFalse(state.offersBreakPlaylist)
     }
 }
 

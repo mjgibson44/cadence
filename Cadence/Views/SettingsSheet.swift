@@ -790,8 +790,9 @@ struct SettingsContent: View {
     @ViewBuilder
     private var breakMusicSettings: some View {
         SettingToggle(label: "Play music during a break",
-                      detail: "From the Music app, shuffled. Paused when the break ends; music you "
-                          + "were already playing is left alone.",
+                      detail: "From the Music app, shuffled. Music you were already playing is "
+                          + "left playing, with your playlist a button away, and nothing stops "
+                          + "when the break ends.",
                       isOn: Binding(get: { state.preferences.breakPlaysMusic },
                                     set: { state.preferences.breakPlaysMusic = $0 }))
         HStack(spacing: 10) {

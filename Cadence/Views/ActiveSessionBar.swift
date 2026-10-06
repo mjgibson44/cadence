@@ -209,8 +209,11 @@ func sessionControlChips(state: AppState, config: SessionTypeConfig) -> some Vie
     ChipButton(label: "+5m") { state.addFiveMinutes() }
     #if os(macOS)
     if state.isOnNothingBreak {
-        ChipButton(label: state.preferences.breakPlaysMusic ? "Music off" : "Music on") {
-            state.toggleBreakMusic()
+        if state.offersBreakPlaylist {
+            ChipButton(label: "Start playlist") { state.startBreakPlaylist() }
+        }
+        ChipButton(label: state.breakMusic.isPlaying ? "Pause music" : "Play music") {
+            state.toggleMusic()
         }
     }
     #endif
