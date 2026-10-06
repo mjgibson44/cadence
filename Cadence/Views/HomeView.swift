@@ -231,7 +231,7 @@ private struct HabitsCard: View {
                     .foregroundStyle(Theme.textSecondary)
             } else {
                 Figure(value: "\(kept)/\(habits.count * Self.days)", caption: "kept")
-                VStack(spacing: 5) {
+                VStack(spacing: Self.cellGap) {
                     ForEach(habits) { habit in
                         HStack(spacing: 6) {
                             TypeIcon(symbol: habit.icon, size: 12)
@@ -253,7 +253,9 @@ private struct HabitsCard: View {
         }
     }
 
-    private static let cellGap: CGFloat = 2
+    /// The same across as down, so the cells read as a grid rather than as
+    /// rows or columns.
+    static let cellGap: CGFloat = 3
 
     /// Ticks across the fortnight, today's included.
     private var kept: Int {
@@ -263,9 +265,10 @@ private struct HabitsCard: View {
 
 // MARK: Today
 
-/// The Today widget, a size up, in two even columns: what's been logged so
-/// far over the day as the Today page's hour column draws it, and beside it
-/// today's habits, each with its box ticked or not. Opens Today.
+/// The Today widget, a size up, in two even columns: today's hours as the
+/// Today page's grid draws them — what's happened, what's running, and what's
+/// still planned, dimmed — and beside it today's habits, each with its box
+/// ticked or not. Opens Today.
 private struct TodayCard: View {
     let state: AppState
     let snapshot: WidgetSnapshot
@@ -283,9 +286,8 @@ private struct TodayCard: View {
                 VStack(alignment: .leading, spacing: 10) {
                     Figure(value: TimeFormatting.durationLabel(minutes: snapshot.today?.totalMinutes ?? 0),
                            caption: "Logged")
-                    HourColumn(painter: DayPainter(snapshot: snapshot, key: snapshot.todayKey, now: now),
-                               cellsPerHour: 12, labelWidth: 18, labelSize: 9)
-                        .frame(height: max(150, CGFloat(habits.count) * (Self.rowHeight + Self.rowGap)))
+                    TodayGrid(state: state, now: now)
+                        .frame(height: max(170, CGFloat(habits.count) * (Self.rowHeight + Self.rowGap)))
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -303,7 +305,8 @@ private struct TodayCard: View {
                                     .foregroundStyle(Theme.textSecondary)
                                     .lineLimit(1)
                                 Spacer(minLength: 4)
-                                HabitTick(isOn: habit.keptToday, color: habit.color, size: 18)
+                                HabitTick(isOn: habit.keptToday, color: habit.color, size: 18,
+                                          outlined: false)
                                 StreakChip(streak: habit.streak, color: habit.color, width: column,
                                            fontSize: 11, height: 18)
                             }
@@ -313,6 +316,61 @@ private struct TodayCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
+        }
+    }
+}
+
+/// Today's hours as the Today page's grid colours them, an hour a row of
+/// five-minute cells, with the clock's cell ringed. The cells are spaced as
+/// the habits card's are, across and down alike, which keeps them near square
+/// at any width the card takes.
+private struct TodayGrid: View {
+    let state: AppState
+    let now: Date
+
+    var body: some View {
+        GeometryReader { geo in
+            let labelWidth: CGFloat = 18
+            let gap = HabitsCard.cellGap
+            let cells = 12
+            let colors = DaySummary.gridColors(state: state, day: Calendar.current.startOfDay(for: now),
+                                               stats: state.statsStore.today, isToday: true,
+                                               cellsPerHour: cells, now: now)
+            let rowHeight = max(2, (geo.size.height - gap * 23) / 24)
+            let nowCell = TimeFormatting.minutesFromMidnight(of: now) * cells / 60
+            VStack(spacing: gap) {
+                ForEach(0..<24, id: \.self) { hour in
+                    HStack(spacing: 6) {
+                        Text(Self.label(hour))
+                            .font(.system(size: 9))
+                            .foregroundStyle(Theme.textTertiary)
+                            .fixedSize()
+                            .frame(width: labelWidth, height: rowHeight, alignment: .trailing)
+                        HStack(spacing: gap) {
+                            ForEach(0..<cells, id: \.self) { index in
+                                let position = hour * cells + index
+                                RoundedRectangle(cornerRadius: 1.5)
+                                    .fill((position < colors.count ? colors[position] : nil) ?? Theme.cellEmpty)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: rowHeight)
+                                    .nowRing(position == nowCell)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Only the quarters of the day are written; the rows between are left
+    /// to be counted.
+    private static func label(_ hour: Int) -> String {
+        switch hour {
+        case 0: "12a"
+        case 6: "6a"
+        case 12: "12p"
+        case 18: "6p"
+        default: ""
         }
     }
 }
@@ -332,7 +390,7 @@ private struct SleepCard: View {
                    caption: "Last night")
             Spacer(minLength: 0)
             NightBars(nights: nights)
-                .frame(height: 64)
+                .frame(height: 96)
             Text(average.map { "Avg \(TimeFormatting.durationLabel(minutes: $0))" } ?? "No nights yet")
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.textSecondary)
@@ -341,25 +399,35 @@ private struct SleepCard: View {
     }
 }
 
-/// A bar a night, as tall as the night was long, against ten hours. A night
-/// with nothing logged keeps its place as a stub.
+/// A column of cells a night, an hour a cell from the bottom, against ten
+/// hours — a half hour's remainder dimmed in the cell it reaches. A night
+/// with nothing logged keeps its place, empty. Spaced as the habits card's
+/// cells are.
 private struct NightBars: View {
     let nights: [HomeSummary.Night]
-    private static let scaleMinutes = 10.0 * 60
+    private static let hours = 10
 
     var body: some View {
-        GeometryReader { geo in
-            HStack(alignment: .bottom, spacing: 3) {
-                ForEach(nights) { night in
-                    let fraction = min(1, Double(night.minutes ?? 0) / Self.scaleMinutes)
-                    RoundedRectangle(cornerRadius: 2)
-                        .fill(night.minutes == nil ? Theme.cellEmpty : Theme.nightBright)
-                        .frame(height: night.minutes == nil ? 4 : max(4, geo.size.height * fraction))
-                        .frame(maxWidth: .infinity)
+        let gap = HabitsCard.cellGap
+        HStack(alignment: .bottom, spacing: gap) {
+            ForEach(nights) { night in
+                let minutes = night.minutes ?? 0
+                VStack(spacing: gap) {
+                    ForEach((0..<Self.hours).reversed(), id: \.self) { hour in
+                        RoundedRectangle(cornerRadius: 1.5)
+                            .fill(fill(minutes: minutes, hour: hour))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
                 }
             }
-            .frame(maxHeight: .infinity, alignment: .bottom)
         }
+    }
+
+    private func fill(minutes: Int, hour: Int) -> Color {
+        let into = minutes - hour * 60
+        if into >= 60 || (hour == Self.hours - 1 && into > 0) { return Theme.nightBright }
+        if into >= 30 { return Theme.nightBright.opacity(0.5) }
+        return Theme.cellEmpty
     }
 }
 

@@ -195,6 +195,9 @@ struct HabitTick: View {
     let isOn: Bool
     let color: Color
     let size: CGFloat
+    /// The widgets ring an empty box so it reads against their background;
+    /// on a card the empty fill is enough.
+    var outlined = true
 
     var body: some View {
         RoundedRectangle(cornerRadius: Theme.radius)
@@ -204,7 +207,7 @@ struct HabitTick: View {
                     Image(systemName: "checkmark")
                         .font(.system(size: size * 0.62, weight: .bold))
                         .foregroundStyle(Theme.onFill)
-                } else {
+                } else if outlined {
                     RoundedRectangle(cornerRadius: Theme.radius)
                         .strokeBorder(Theme.textPrimary.opacity(0.14), lineWidth: 1.5)
                 }

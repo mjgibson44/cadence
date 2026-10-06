@@ -8,6 +8,8 @@ import SwiftUI
 struct HabitView: View {
     @Bindable var state: AppState
 
+    static let maxWidth: CGFloat = 760
+
     var body: some View {
         let habits = state.habitStore.enabledHabits
         Group {
@@ -18,6 +20,10 @@ struct HabitView: View {
                     HabitTrailGrid(state: state, habits: habits,
                                    days: DayRows.rows(from: state.habitStore.earliestCompletionDate))
                         .padding(.vertical, 16)
+                        // Past this a wide window centres the grid rather
+                        // than stretching the days across it.
+                        .frame(maxWidth: Self.maxWidth)
+                        .frame(maxWidth: .infinity)
                 }
             }
         }

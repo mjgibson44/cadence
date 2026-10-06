@@ -11,6 +11,7 @@ struct SleepSummaryView: View {
     static let nightCount = 14
     /// The axis every row shares: 8pm the evening before to noon.
     static let axis = (start: -240, end: 720)
+    static let maxWidth: CGFloat = 640
 
     var body: some View {
         ScrollView {
@@ -31,6 +32,10 @@ struct SleepSummaryView: View {
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 16)
+                // Past this a wide window centres the nights rather than
+                // stretching them across it.
+                .frame(maxWidth: Self.maxWidth)
+                .frame(maxWidth: .infinity)
             }
         }
         .background(Theme.background.ignoresSafeArea())
@@ -134,38 +139,35 @@ struct SleepSummaryView: View {
     }
 }
 
-/// One night on the shared axis: the track, midnight marked, and the night
-/// from bedtime to wake. With only one end logged, that end is a tick.
+/// One night on the shared axis, as the sleep entry draws it: a cell every
+/// half hour, the night's asleep cells dim — blue before three, gold after,
+/// as the entry's two windows are — with the bedtime cell bright blue and the
+/// waking one bright gold. With only one end logged, that end alone is lit.
 private struct NightTrack: View {
     let night: HomeSummary.Night
 
+    static let slotMinutes = 30
+    static var slots: Int { (SleepSummaryView.axis.end - SleepSummaryView.axis.start) / slotMinutes }
+
     var body: some View {
-        GeometryReader { geo in
-            let width = geo.size.width
-            ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: 3).fill(Theme.cellEmpty)
-                Rectangle()
-                    .fill(Theme.divider)
-                    .frame(width: 1)
-                    .offset(x: x(0, width))
-                if let bed = night.bedMinutes, let wake = night.wakeMinutes, wake > bed {
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(Theme.nightBright)
-                        .frame(width: max(3, x(wake, width) - x(bed, width)))
-                        .offset(x: x(bed, width))
-                } else if let end = night.bedMinutes ?? night.wakeMinutes {
-                    RoundedRectangle(cornerRadius: 1)
-                        .fill(Theme.nightBright)
-                        .frame(width: 3)
-                        .offset(x: x(end, width))
-                }
+        HStack(spacing: 2) {
+            ForEach(0..<Self.slots, id: \.self) { slot in
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(color(slot))
+                    .frame(maxWidth: .infinity)
             }
         }
     }
 
-    private func x(_ minutes: Int, _ width: CGFloat) -> CGFloat {
-        let axis = SleepSummaryView.axis
-        let clamped = min(max(minutes, axis.start), axis.end)
-        return width * CGFloat(clamped - axis.start) / CGFloat(axis.end - axis.start)
+    private func color(_ slot: Int) -> Color {
+        let start = SleepSummaryView.axis.start + slot * Self.slotMinutes
+        let end = start + Self.slotMinutes
+        let isMorning = start >= SleepEntry.morningWindow.0
+        if let bed = night.bedMinutes, bed >= start, bed < end { return Theme.nightBright }
+        if let wake = night.wakeMinutes, wake > start, wake <= end { return Theme.morningBright }
+        if let bed = night.bedMinutes, let wake = night.wakeMinutes, start >= bed, end <= wake {
+            return isMorning ? Theme.morningDim : Theme.nightDim
+        }
+        return Theme.cellEmpty
     }
 }
