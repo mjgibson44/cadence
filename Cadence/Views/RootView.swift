@@ -1,34 +1,59 @@
 import SwiftUI
 
 #if os(macOS)
-/// The Mac's window, laid out as the phone is: the page, and floating at its
-/// foot whatever needs answering, the running session, and Home and the Day
-/// as a pair with + on its own beside them. Search and Settings are a pair in
-/// Home's top corner — and ⌘F and ⌘, from anywhere. A page Home's cards open
-/// carries the way back at its top. The phone has its own shell —
-/// `PhoneRootView`.
+/// The Mac's window, laid out as the phone is: the page under a bar with its
+/// name, Search and Settings in the bar's corner on every page, and floating
+/// at the page's foot whatever needs answering, the running session, and
+/// Today and Summary as a pair with + on its own beside them. A page Summary's
+/// cards open, and Search and Settings themselves, carry the way back in
+/// their bar. ⌘F and ⌘, open Search and Settings from anywhere. The phone has
+/// its own shell — `PhoneRootView`.
 struct RootView: View {
     @Bindable var state: AppState
 
     var body: some View {
-        VStack(spacing: 0) {
-            if state.mode != state.mode.tab {
-                PageBackBar(title: state.mode.label) { state.mode = state.mode.tab }
+        ZStack {
+            if let utility = state.utilityPage {
+                VStack(spacing: 0) {
+                    WindowTopBar(state: state, title: utility.title, showsUtilities: false) {
+                        state.closeUtility()
+                    }
+                    switch utility {
+                    case .search: SearchSheet(state: state, showsHeader: false)
+                    case .settings: SettingsSheet(state: state, showsHeader: false)
+                    }
+                }
+                .background(Theme.background)
+                .transition(.move(edge: .trailing))
+            } else {
+                VStack(spacing: 0) {
+                    if state.mode == .day {
+                        // The Day's strip carries its own bar.
+                    } else if state.mode == state.mode.tab {
+                        WindowTopBar(state: state, title: state.mode.label)
+                    } else {
+                        WindowTopBar(state: state, title: state.mode.label) {
+                            state.mode = state.mode.tab
+                        }
+                    }
+                    ModePage(state: state, mode: state.mode)
+                }
+                // Over the page rather than under it, so the page runs to the
+                // foot of the window behind the glass, as it does on the phone.
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    ActiveSessionBar(state: state)
+                }
+                .transition(.move(edge: .leading))
             }
-            ModePage(state: state, mode: state.mode)
         }
-        // Over the page rather than under it, so the page runs to the foot of
-        // the window behind the glass, as it does on the phone.
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            ActiveSessionBar(state: state)
-        }
+        .animation(.easeInOut(duration: 0.22), value: state.utilityPage)
         .background(Theme.background)
         .background {
-            // The two everywhere-shortcuts the header's buttons used to carry.
+            // The two everywhere-shortcuts.
             Group {
-                Button("Search") { state.activePanel = .search }
+                Button("Search") { state.openUtility(.search) }
                     .keyboardShortcut("f", modifiers: .command)
-                Button("Settings") { state.activePanel = .settings }
+                Button("Settings") { state.openUtility(.settings) }
                     .keyboardShortcut(",", modifiers: .command)
             }
             .opacity(0)
@@ -44,32 +69,28 @@ struct RootView: View {
     }
 }
 
-/// Home and the Day as a pair of icons in one glass pill, and + on its own in
-/// a glass circle at the other end — the phone's bar, in the window.
-struct WindowTabControls: View {
+/// Today and Summary as a pair in one glass pill — the phone's tabs, in the
+/// window.
+struct WindowTabPill: View {
     @Bindable var state: AppState
 
-    static let height: CGFloat = 46
+    static let height: CGFloat = 50
 
     var body: some View {
-        HStack {
-            HStack(spacing: 2) {
-                ForEach(AppMode.tabs) { tab in
-                    WindowTab(tab: tab, isSelected: state.mode.tab == tab) {
-                        state.mode = tab
-                    }
+        HStack(spacing: 2) {
+            ForEach(AppMode.tabs) { tab in
+                WindowTab(tab: tab, isSelected: state.mode.tab == tab) {
+                    state.mode = tab
                 }
             }
-            .padding(4)
-            .glassPill()
-            Spacer(minLength: 0)
-            AddMenuButton(state: state)
         }
+        .padding(4)
+        .glassPill()
     }
 }
 
-/// One of the pair: its icon, in the accent and on a lighter capsule while
-/// it's the page showing — as the phone's bar marks it.
+/// One of the pair: its icon over its name, in the accent and on a lighter
+/// capsule while it's the page showing — as the phone's bar marks it.
 private struct WindowTab: View {
     let tab: AppMode
     let isSelected: Bool
@@ -78,33 +99,40 @@ private struct WindowTab: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: tab == .home ? "square.grid.2x2.fill" : "calendar")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(isSelected ? Theme.accent
-                                 : (isHovered ? Theme.textPrimary : Theme.textSecondary))
-                .frame(width: 54, height: WindowTabControls.height - 8)
-                .background {
-                    if isSelected || isHovered {
-                        Capsule().fill(Theme.textPrimary.opacity(isSelected ? 0.12 : 0.06))
-                    }
+            VStack(spacing: 2) {
+                Image(systemName: tab == .home ? "square.grid.2x2.fill" : "calendar")
+                    .font(.system(size: 15, weight: .semibold))
+                Text(tab.label)
+                    .font(.system(size: 10, weight: .semibold))
+            }
+            .foregroundStyle(isSelected ? Theme.accent
+                             : (isHovered ? Theme.textPrimary : Theme.textSecondary))
+            .frame(width: 72, height: WindowTabPill.height - 8)
+            .background {
+                if isSelected || isHovered {
+                    Capsule().fill(Theme.textPrimary.opacity(isSelected ? 0.12 : 0.06))
                 }
-                .contentShape(Capsule())
+            }
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
         .help(tab.label)
-        .keyboardShortcut(tab == .home ? "1" : "2", modifiers: .command)
+        .keyboardShortcut(tab == .day ? "1" : "2", modifiers: .command)
         .accessibilityLabel(tab.label)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
-/// The row over a page Home opened, as the phone's navigation bar has it: a
-/// round back button on the left, the page's name in the middle. ⌘[ goes back
+/// The bar over a page, as the phone's navigation bar has it: a round back
+/// button on the left where there's somewhere to go back to, the page's name
+/// in the middle, and Search and Settings as a pair on the right. ⌘[ goes back
 /// too, as it does in any Mac app that pages.
-private struct PageBackBar: View {
+private struct WindowTopBar: View {
+    let state: AppState
     let title: String
-    let onBack: () -> Void
+    var showsUtilities = true
+    var onBack: (() -> Void)? = nil
     @State private var isHovered = false
 
     var body: some View {
@@ -114,22 +142,27 @@ private struct PageBackBar: View {
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)
             HStack {
-                Button(action: onBack) {
-                    Image(systemName: "chevron.left")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(isHovered ? Theme.textPrimary : Theme.textPrimary.opacity(0.85))
-                        .frame(width: 38, height: 38)
-                        .contentShape(Circle())
+                if let onBack {
+                    Button(action: onBack) {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(isHovered ? Theme.textPrimary : Theme.textPrimary.opacity(0.85))
+                            .frame(width: GlassIconButton.height, height: GlassIconButton.height)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .glassPill(in: Circle())
+                    .onHover { isHovered = $0 }
+                    .keyboardShortcut("[", modifiers: .command)
+                    .help("Back")
+                    .accessibilityLabel("Back")
                 }
-                .buttonStyle(.plain)
-                .glassPill(in: Circle())
-                .onHover { isHovered = $0 }
-                .keyboardShortcut("[", modifiers: .command)
-                .help("Back to Home")
-                .accessibilityLabel("Back to Home")
                 Spacer()
+                if showsUtilities {
+                    UtilityButtons(state: state)
+                }
             }
-            .padding(.leading, 16)
+            .padding(.horizontal, 16)
         }
         .frame(height: DateNavBar.height + 8)
         .background(Theme.background)
@@ -211,12 +244,8 @@ struct AppChrome: ViewModifier {
             full(HabitEntrySheet(state: state))
         case .sleepEntry:
             full(SleepEntrySheet(state: state))
-        case .settings:
-            full(SettingsSheet(state: state))
         case .activeSession:
             full(ActiveSessionScreen(state: state))
-        case .search:
-            full(SearchSheet(state: state))
         #if os(macOS)
         case .morning:
             full(MorningSheet(state: state))
@@ -242,9 +271,7 @@ struct AppChrome: ViewModifier {
         case .newSession: 1
         case .habitEntry: 2
         case .sleepEntry: 3
-        case .settings: 4
         case .activeSession: 5
-        case .search: 6
         #if os(macOS)
         case .morning: 7
         case .wrapUp: 8

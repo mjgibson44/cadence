@@ -35,27 +35,33 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 
 struct SettingsSheet: View {
     @Bindable var state: AppState
+    /// False where the page sits under a bar that already names it and has
+    /// the way back — which is everywhere now; true only for a snapshot of
+    /// the page on its own.
+    var showsHeader = true
     @State private var tab: SettingsTab = SettingsTab.available[0]
 
     var body: some View {
         VStack(spacing: 0) {
             // Header stays put while the sections scroll. Every control saves
             // as you change it, so there's no Save/Cancel to confirm.
-            HStack {
-                Text("Settings")
-                    .font(.system(size: 22, weight: .bold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .scalableTitle()
-                Spacer(minLength: 8)
-                IconButton(symbol: "xmark", size: 20, box: 30) {
-                    state.activePanel = nil
+            if showsHeader {
+                HStack {
+                    Text("Settings")
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundStyle(Theme.textPrimary)
+                        .scalableTitle()
+                    Spacer(minLength: 8)
+                    IconButton(symbol: "xmark", size: 20, box: 30) {
+                        state.closeUtility()
+                    }
+                    // Cancels the hover box's slack so the X stays on the gutter.
+                    .padding(.trailing, -5)
                 }
-                // Cancels the hover box's slack so the X stays on the gutter.
-                .padding(.trailing, -5)
+                .settingsColumn()
+                .padding(.top, 20)
+                .padding(.bottom, 12)
             }
-            .settingsColumn()
-            .padding(.top, 20)
-            .padding(.bottom, 12)
 
             // One line under the title: as it is when it fits, scrolling
             // sideways on a window too narrow for it rather than wrapping.
@@ -453,9 +459,9 @@ struct SettingsContent: View {
                 Spacer(minLength: 8)
                 ChipButton(label: "Set Up…") {
                     // Closing Settings first: the flow covers the whole
-                    // window, and coming out of it onto a stale sheet
+                    // window, and coming out of it onto a stale page
                     // underneath reads as the app having gone backwards.
-                    state.activePanel = nil
+                    state.closeUtility()
                     state.preferences.hasCompletedOnboarding = false
                 }
             }
@@ -478,7 +484,7 @@ struct SettingsContent: View {
             Text("Sessions, habits, sleep, session types and settings will be deleted on this device and in iCloud — including your other devices. This can't be undone.")
         }
         .alert("Data erased", isPresented: $didReset) {
-            Button("OK") { state.activePanel = nil }
+            Button("OK") { state.closeUtility() }
         } message: {
             Text("Quit and reopen Cadence to start fresh.")
         }

@@ -332,11 +332,12 @@ final class SnapshotRenderTests: XCTestCase {
         render(RootView(state: state), name: "4-sleep-entry")
         state.activePanel = .habitEntry
         render(RootView(state: state), name: "5c-habit-entry")
-        state.activePanel = .settings
-        render(RootView(state: state), name: "6-settings")
-        state.activePanel = .search
-        render(RootView(state: state), name: "8-search")
         state.activePanel = nil
+        state.openUtility(.settings)
+        render(RootView(state: state), name: "6-settings")
+        state.openUtility(.search)
+        render(RootView(state: state), name: "8-search")
+        state.closeUtility()
 
         // The search with something typed: the page itself, then its hits on
         // their own — they sit in a ScrollView, which ImageRenderer leaves

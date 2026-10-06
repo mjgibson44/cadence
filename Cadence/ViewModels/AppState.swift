@@ -8,15 +8,15 @@ import SwiftUI
 enum AppMode: String, CaseIterable, Identifiable, Hashable {
     case home, day, habit, sleep, sevenDay, fourteenDay, thirtyDay, allTime
 
-    /// The modes the Mac's header offers, in order.
-    static let tabs: [AppMode] = [.home, .day]
+    /// The pair at the foot of the window, in order.
+    static let tabs: [AppMode] = [.day, .home]
 
     var id: String { rawValue }
 
     var label: String {
         switch self {
-        case .home: "Home"
-        case .day: "Day"
+        case .home: "Summary"
+        case .day: "Today"
         case .habit: "Habits"
         case .sleep: "Sleep"
         case .sevenDay: "7 Days"
@@ -30,11 +30,37 @@ enum AppMode: String, CaseIterable, Identifiable, Hashable {
     var tab: AppMode { self == .day ? .day : .home }
 }
 
+/// Search and Settings: pages of their own, reached from the corner of every
+/// page and left by going back — not panels rising over the page.
+enum UtilityPage: Hashable {
+    case search, settings
+
+    var title: String { self == .search ? "Search" : "Settings" }
+}
+
 #if os(iOS)
+/// What a tab's navigation stack can hold: a page Summary's cards open, or
+/// Search or Settings.
+enum PhoneRoute: Hashable {
+    case page(AppMode)
+    case utility(UtilityPage)
+
+    var isUtility: Bool {
+        if case .utility = self { return true }
+        return false
+    }
+}
+
 /// The phone's two pages. + sits beside them, but it's an action — it opens
 /// the add menu and leaves the page where it was.
 enum PhoneTab: Hashable {
     case home, day
+
+    /// Left to right in the bar.
+    static let order: [PhoneTab] = [.day, .home]
+
+    var label: String { self == .day ? AppMode.day.label : AppMode.home.label }
+    var symbol: String { self == .day ? "calendar" : "square.grid.2x2.fill" }
 }
 #endif
 
@@ -43,11 +69,8 @@ enum ActivePanel {
     case newSession
     case habitEntry
     case sleepEntry
-    case settings
     /// The running session blown up to a full page.
     case activeSession
-    /// The search over every day's entries.
-    case search
     // The day is planned on the Mac alone; the phone logs it and looks back
     // over it.
     #if os(macOS)
@@ -107,7 +130,7 @@ struct SessionSuggestion {
 @Observable
 final class AppState {
     // MARK: - Navigation
-    var mode: AppMode = .home
+    var mode: AppMode = .day
     var activePanel: ActivePanel?
 
     /// The day the Day page is showing. It is the only page that navigates:
@@ -162,9 +185,11 @@ final class AppState {
     /// what was asked for.
     func showDay(_ date: Date) {
         activePanel = nil
+        closeUtility()
         mode = .day
         #if os(iOS)
         phoneTab = .day
+        dayPath = []
         #endif
         selectDay(date)
     }
@@ -203,8 +228,38 @@ final class AppState {
 
     #if os(iOS)
     /// The phone's tab — kept here so a search hit can take you to its day.
-    var phoneTab: PhoneTab = .home
+    var phoneTab: PhoneTab = .day
+    /// Each tab's navigation stack, so Search and Settings can be pushed onto
+    /// whichever one is showing, and a search hit can clear them away.
+    var homePath: [PhoneRoute] = []
+    var dayPath: [PhoneRoute] = []
+    #else
+    /// Search or Settings, standing in for the page while it's open.
+    var utilityPage: UtilityPage?
     #endif
+
+    /// Opens Search or Settings over whatever page is showing.
+    func openUtility(_ page: UtilityPage) {
+        #if os(iOS)
+        if phoneTab == .day {
+            dayPath.append(.utility(page))
+        } else {
+            homePath.append(.utility(page))
+        }
+        #else
+        utilityPage = page
+        #endif
+    }
+
+    /// Back from Search or Settings to the page they were opened over.
+    func closeUtility() {
+        #if os(iOS)
+        homePath.removeAll(where: \.isUtility)
+        dayPath.removeAll(where: \.isUtility)
+        #else
+        utilityPage = nil
+        #endif
+    }
 
     // MARK: - Posture prompt (inline banner in the Day bottom bar)
     var posturePrompt: PosturePhase? {

@@ -19,60 +19,6 @@ enum DateNavBar {
     static var edgeInset: CGFloat { (buttonBox - iconSize) / 2 }
 }
 
-/// One step arrow. Disabled it stays in place rather than disappearing, so
-/// the controls don't shuffle sideways when the page reaches the present.
-struct NavArrow: View {
-    let symbol: String
-    let isEnabled: Bool
-    let help: String
-    let action: () -> Void
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: action) {
-            TypeIcon(symbol: symbol, size: DateNavBar.iconSize)
-                .foregroundStyle(ink)
-                .frame(width: DateNavBar.buttonBox, height: DateNavBar.buttonBox)
-                .background(isHovered && isEnabled ? Theme.chip : .clear)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
-                .frame(height: DateNavBar.buttonHit)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!isEnabled)
-        .onHover { isHovered = $0 }
-        .help(isEnabled ? help : "")
-    }
-
-    private var ink: Color {
-        guard isEnabled else { return Theme.textTertiary.opacity(0.5) }
-        return isHovered ? Theme.textPrimary : Theme.textSecondary
-    }
-}
-
-/// The calendar that jumps to a date. Only past days can be picked — the
-/// pages show what happened, not what is planned. The phone's day strip
-/// carries one too.
-struct CalendarPickerButton: View {
-    let selection: Date
-    let onPick: (Date) -> Void
-    @State private var isOpen = false
-
-    var body: some View {
-        IconButton(symbol: "calendar", size: DateNavBar.iconSize,
-                   box: DateNavBar.buttonBox, hit: DateNavBar.buttonHit) {
-            isOpen.toggle()
-        }
-        .help("Pick a date")
-        .cadenceDropdown(isPresented: $isOpen, sheetHeight: CadenceDatePicker.panelHeight) {
-            CadenceDatePicker(selection: selection) { picked in
-                isOpen = false
-                onPick(picked)
-            }
-        }
-    }
-}
-
 /// The + menu: a dropdown of the things worth adding, each coloured the way
 /// it appears in the day list.
 /// One thing the + menu offers.
@@ -143,7 +89,7 @@ struct AddMenuButton: View {
             Image(systemName: "plus")
                 .font(.system(size: 19, weight: .semibold))
                 .foregroundStyle(isHovered || isOpen ? Theme.textPrimary : Theme.textPrimary.opacity(0.85))
-                .frame(width: WindowTabControls.height, height: WindowTabControls.height)
+                .frame(width: WindowTabPill.height, height: WindowTabPill.height)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)

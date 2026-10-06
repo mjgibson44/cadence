@@ -47,89 +47,31 @@ struct HomePage: View {
                 HomeCards(state: state, now: context.date)
             }
             .padding(.horizontal, 16)
+            .padding(.top, 8)
             .padding(.bottom, 24)
             .frame(maxWidth: Self.maxWidth)
             .frame(maxWidth: .infinity)
         }
         .background(Theme.background.ignoresSafeArea())
-        #if os(macOS)
-        // Where the phone's navigation bar puts them: Search and Settings as
-        // one small glass pair in the corner, staying put as the cards scroll.
-        .overlay(alignment: .topTrailing) {
-            HStack(spacing: 0) {
-                CornerButton(symbol: "magnifyingglass", label: "Search") { state.activePanel = .search }
-                CornerButton(symbol: "gearshape", label: "Settings") { state.activePanel = .settings }
-            }
-            .padding(.horizontal, 4)
-            .glassPill()
-            .padding(.top, 10)
-            .padding(.trailing, 16)
-        }
-        #endif
     }
 }
 
-#if os(macOS)
-/// One of Home's corner pair.
-private struct CornerButton: View {
-    let symbol: String
-    let label: String
-    let action: () -> Void
-    @State private var isHovered = false
-
-    var body: some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(isHovered ? Theme.textPrimary : Theme.textPrimary.opacity(0.85))
-                .frame(width: 40, height: 38)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
-        .help(label)
-        .accessibilityLabel(label)
-    }
-}
-#endif
 
 #if os(iOS)
-/// The phone's Home tab: the page, with Search and Settings as a pair in its
-/// corner and the cards' pages pushed over it with a back button.
+/// The phone's Summary tab: the page, titled in its bar with Search and
+/// Settings in the corner, and the cards' pages pushed over it with a back
+/// button.
 struct HomeView: View {
     @Bindable var state: AppState
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $state.homePath) {
             HomePage(state: state)
+                .navigationTitle(AppMode.home.label)
+                .navigationBarTitleDisplayMode(.inline)
                 .phoneBottomBar(state)
-                .toolbar {
-                    // One group, so the 26 releases draw the two as a single
-                    // small bar rather than two separate circles.
-                    ToolbarItemGroup(placement: .topBarTrailing) {
-                        Button {
-                            state.activePanel = .search
-                        } label: {
-                            Image(systemName: "magnifyingglass")
-                                .foregroundStyle(Theme.textPrimary)
-                        }
-                        .accessibilityLabel("Search")
-                        Button {
-                            state.activePanel = .settings
-                        } label: {
-                            Image(systemName: "gearshape")
-                                .foregroundStyle(Theme.textPrimary)
-                        }
-                        .accessibilityLabel("Settings")
-                    }
-                }
-                .navigationDestination(for: AppMode.self) { mode in
-                    ModePage(state: state, mode: mode)
-                        .background(Theme.background.ignoresSafeArea())
-                        .navigationTitle(mode.label)
-                        .navigationBarTitleDisplayMode(.inline)
-                        .phoneBottomBar(state)
-                }
+                .phoneUtilityButtons(state)
+                .phoneDestinations(state)
         }
     }
 }
@@ -137,8 +79,7 @@ struct HomeView: View {
 
 // MARK: - The cards
 
-/// The page's header and cards — kept ScrollView-free so snapshots can
-/// render them.
+/// The page's cards — kept ScrollView-free so snapshots can render them.
 struct HomeCards: View {
     let state: AppState
     let now: Date
@@ -150,7 +91,6 @@ struct HomeCards: View {
             active: state.activeSession, suggestion: nil, now: now)
         let statsByDay = statsByDay
         VStack(alignment: .leading, spacing: 12) {
-            header
             Grid(horizontalSpacing: 12, verticalSpacing: 12) {
                 GridRow {
                     HabitsCard(state: state, snapshot: snapshot, now: now)
@@ -181,20 +121,6 @@ struct HomeCards: View {
         days[state.statsStore.today.date] = state.statsStore.today
         return days
     }
-
-    /// "MONDAY, OCTOBER 5" over the title, as Fitness heads its Summary.
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(now.formatted(.dateTime.weekday(.wide).month(.wide).day()).uppercased())
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.textSecondary)
-            Text("Home")
-                .font(.system(size: 34, weight: .bold))
-                .foregroundStyle(Theme.textPrimary)
-        }
-        .padding(.top, 4)
-        .padding(.bottom, 4)
-    }
 }
 
 /// One card: its title in its colour with the way in beside it, then what it
@@ -210,7 +136,7 @@ private struct HomeCard<Content: View>: View {
 
     var body: some View {
         #if os(iOS)
-        NavigationLink(value: page) { face }
+        NavigationLink(value: PhoneRoute.page(page)) { face }
             .buttonStyle(.plain)
         #else
         Button { state.mode = page } label: { face }

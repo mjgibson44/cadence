@@ -7,6 +7,8 @@ import SwiftUI
 /// opens that day, so the entry can be read in context.
 struct SearchSheet: View {
     let state: AppState
+    /// False under a bar that already names the page and has the way back.
+    var showsHeader = true
     @State private var query: String
     @FocusState private var isFieldFocused: Bool
 
@@ -15,29 +17,32 @@ struct SearchSheet: View {
     private static let keyboardDelay: TimeInterval = 0.35
 
     /// `initialQuery` is for snapshots; in the app the field starts empty.
-    init(state: AppState, initialQuery: String = "") {
+    init(state: AppState, showsHeader: Bool = true, initialQuery: String = "") {
         self.state = state
+        self.showsHeader = showsHeader
         _query = State(initialValue: initialQuery)
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text("Search")
-                    .font(.system(size: 22, weight: .bold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .scalableTitle()
-                Spacer(minLength: 8)
-                IconButton(symbol: "xmark", size: 20, box: 30) {
-                    state.activePanel = nil
+            if showsHeader {
+                HStack {
+                    Text("Search")
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundStyle(Theme.textPrimary)
+                        .scalableTitle()
+                    Spacer(minLength: 8)
+                    IconButton(symbol: "xmark", size: 20, box: 30) {
+                        state.closeUtility()
+                    }
+                    // Cancels the hover box's slack so the X stays on the gutter.
+                    .padding(.trailing, -5)
                 }
-                // Cancels the hover box's slack so the X stays on the gutter.
-                .padding(.trailing, -5)
+                .padding(.horizontal, 24)
+                .padding(.top, 20)
+                .padding(.bottom, 20)
+                .sheetContentWidth()
             }
-            .padding(.horizontal, 24)
-            .padding(.top, 20)
-            .padding(.bottom, 20)
-            .sheetContentWidth()
 
             Rectangle().fill(Theme.divider).frame(height: 1)
 

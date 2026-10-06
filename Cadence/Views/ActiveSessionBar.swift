@@ -3,8 +3,8 @@ import SwiftUI
 /// The foot of the Mac's window, after the phone's: anything that needs an
 /// answer — the plan's prompt, coming back from time away, a paused
 /// autopilot, a moved plan, the idle reminder — as a card, the running
-/// session as the phone's row, and under them Home and the Day as a pair,
-/// with + on its own. Nothing running and nothing to answer, it's only the
+/// session as the phone's row, and under them Today and Summary as a pair,
+/// with + on its own — the session between them, when the window is wide. Nothing running and nothing to answer, it's only the
 /// buttons: what to start lives behind +, as on the phone.
 ///
 /// The session's own controls are a click away, on its page.
@@ -39,12 +39,35 @@ struct ActiveSessionBar: View {
                 idleNudgeBanner
             }
 
-            if state.activeSession != nil || state.posturePrompt != nil {
+            #if os(macOS)
+            // A wide window has room for the session between the buttons;
+            // a narrow one stacks it above them.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    WindowTabPill(state: state)
+                    Spacer(minLength: 12)
+                    if state.activeSession != nil {
+                        SessionRow(state: state)
+                            .frame(width: 460)
+                        Spacer(minLength: 12)
+                    }
+                    AddMenuButton(state: state)
+                }
+                VStack(spacing: 10) {
+                    if state.activeSession != nil {
+                        SessionRow(state: state)
+                    }
+                    HStack {
+                        WindowTabPill(state: state)
+                        Spacer(minLength: 0)
+                        AddMenuButton(state: state)
+                    }
+                }
+            }
+            #else
+            if state.activeSession != nil {
                 SessionRow(state: state)
             }
-
-            #if os(macOS)
-            WindowTabControls(state: state)
             #endif
         }
         .padding(.horizontal, 16)

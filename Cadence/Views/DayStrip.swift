@@ -42,9 +42,12 @@ struct DayStrip: View {
         }
     }
 
-    /// "Monday, October 5", and the calendar beside it.
+    /// "Monday, October 5" on the left; on the right the ways to move —
+    /// back to Today once you've left it, the calendar (and on the Mac a
+    /// step either way), as one small glass group — and Search and Settings,
+    /// as every page has them.
     private func header(today: Date) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
             Text(state.selectedDay.formatted(.dateTime.weekday(.wide).month(.wide).day()))
                 .font(.system(size: 17, weight: .bold))
                 .foregroundStyle(Theme.textPrimary)
@@ -56,27 +59,36 @@ struct DayStrip: View {
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Theme.textSecondary)
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: 4)
             if state.selectedDay != today {
-                Button("Today") { state.selectDay(today) }
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(Theme.accent)
+                Button {
+                    state.selectDay(today)
+                } label: {
+                    Text("Today")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.accent)
+                        .padding(.horizontal, 12)
+                        .frame(height: GlassIconButton.height)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .glassPill()
             }
             HStack(spacing: 0) {
                 #if os(macOS)
-                NavArrow(symbol: "chevron.left", isEnabled: true, help: "Back") {
-                    state.stepDay(by: -1)
-                }
-                NavArrow(symbol: "chevron.right", isEnabled: state.selectedDay != today, help: "Forward") {
-                    state.stepDay(by: 1)
-                }
+                GlassIconButton(symbol: "chevron.left", label: "Back a day") { state.stepDay(by: -1) }
+                GlassIconButton(symbol: "chevron.right", label: "Forward a day") { state.stepDay(by: 1) }
+                    .disabled(state.selectedDay == today)
+                    .opacity(state.selectedDay == today ? 0.35 : 1)
                 #endif
-                CalendarPickerButton(selection: state.selectedDay) { state.selectDay($0) }
+                DayCalendarButton(state: state)
             }
-            .padding(.trailing, -DateNavBar.edgeInset)
+            .padding(.horizontal, 4)
+            .glassPill()
+            UtilityButtons(state: state)
         }
-        .padding(.horizontal, 20)
-        .frame(height: DateNavBar.height)
+        .padding(.horizontal, 16)
+        .frame(height: DateNavBar.height + 8)
     }
 
     /// Two pages of seven, paged sideways, opening on the week ending today.
@@ -162,5 +174,22 @@ private struct DayStripCell: View {
     private var numberColor: Color {
         if isSelected { return isToday ? Theme.onFill : Theme.background }
         return isToday ? Theme.accent : Theme.textPrimary
+    }
+}
+
+/// The calendar that jumps to any past date, as one of the header's glass
+/// buttons.
+private struct DayCalendarButton: View {
+    let state: AppState
+    @State private var isOpen = false
+
+    var body: some View {
+        GlassIconButton(symbol: "calendar", label: "Pick a date") { isOpen.toggle() }
+            .cadenceDropdown(isPresented: $isOpen, sheetHeight: CadenceDatePicker.panelHeight) {
+                CadenceDatePicker(selection: state.selectedDay) { picked in
+                    isOpen = false
+                    state.selectDay(picked)
+                }
+            }
     }
 }
