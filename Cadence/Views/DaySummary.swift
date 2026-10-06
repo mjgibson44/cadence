@@ -122,8 +122,11 @@ enum DaySummary {
     ///
     /// A meeting therefore fades away cell by cell as it is lived through or
     /// worked over, rather than vanishing whole.
+    /// `sleepColor` for a grid drawn beside Summary's sleep card, which
+    /// should read as the same sleep.
     static func gridColors(state: AppState, day: Date, stats: DailyStats?,
-                           isToday: Bool, cellsPerHour: Int, now: Date) -> [Color?] {
+                           isToday: Bool, cellsPerHour: Int, now: Date,
+                           sleepColor: Color = Theme.typeBlue) -> [Color?] {
         let dayKey = DayRows.key(for: day)
         let actual = actualBlocks(state: state, day: day, dayKey: dayKey, stats: stats,
                                   isToday: isToday, now: now)
@@ -146,7 +149,9 @@ enum DaySummary {
         let planned = isToday ? plannedBlocks(state.todayPlan, day: day, now: now) : []
 
         let colors: [Color?] = (0..<DayTimeline.blocksPerDay).map { index in
-            if let typeId = actual[index] { return color(for: typeId, state: state) }
+            if let typeId = actual[index] {
+                return typeId == DayTimeline.sleepTypeId ? sleepColor : color(for: typeId, state: state)
+            }
             if let typeId = projected[index] { return color(for: typeId, state: state).opacity(0.4) }
             if let kind = preview.kinds[index] { return placeholderColor(for: kind, state: state) }
             if index < planned.count, let typeId = planned[index] {

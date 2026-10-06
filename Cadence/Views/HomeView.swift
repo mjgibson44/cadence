@@ -335,7 +335,8 @@ private struct TodayGrid: View {
             let cells = 12
             let colors = DaySummary.gridColors(state: state, day: Calendar.current.startOfDay(for: now),
                                                stats: state.statsStore.today, isToday: true,
-                                               cellsPerHour: cells, now: now)
+                                               cellsPerHour: cells, now: now,
+                                               sleepColor: Theme.nightBright)
             let rowHeight = max(2, (geo.size.height - gap * 23) / 24)
             let nowCell = TimeFormatting.minutesFromMidnight(of: now) * cells / 60
             VStack(spacing: gap) {
@@ -384,17 +385,12 @@ private struct SleepCard: View {
 
     var body: some View {
         let nights = HomeSummary.nights(count: 14, sleepStore: state.sleepStore, today: now)
-        let average = HomeSummary.average(nights.map(\.minutes))
         HomeCard(state: state, page: .sleep, tint: Theme.nightBright) {
             Figure(value: nights.last?.minutes.map(TimeFormatting.durationLabel) ?? "—",
                    caption: "Last night")
             Spacer(minLength: 0)
             NightBars(nights: nights)
                 .frame(height: 96)
-            Text(average.map { "Avg \(TimeFormatting.durationLabel(minutes: $0))" } ?? "No nights yet")
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.textSecondary)
-                .lineLimit(1)
         }
     }
 }
@@ -447,7 +443,6 @@ private struct WindowCard: View {
         let totals = HomeSummary.dayTotals(period: period, statsByDay: statsByDay,
                                            typeOrder: state.sessionTypeStore.orderedTypes.map(\.id),
                                            today: now)
-        let sleep = HomeSummary.average(period.days.map { state.sleepStore.nightDuration(forDayKey: $0.key) })
         HomeCard(state: state, page: page, tint: Theme.accent) {
             Figure(value: TimeFormatting.durationLabel(
                         minutes: HomeSummary.dailyAverage(totals, period: period, today: now)),
@@ -455,10 +450,6 @@ private struct WindowCard: View {
             Spacer(minLength: 0)
             StackedDayBars(totals: totals, state: state)
                 .frame(height: 46)
-            Text(sleep.map { "Sleep \(TimeFormatting.durationLabel(minutes: $0))" } ?? "No nights yet")
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.textSecondary)
-                .lineLimit(1)
         }
     }
 }
