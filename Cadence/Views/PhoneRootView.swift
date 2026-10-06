@@ -101,6 +101,31 @@ private struct PhoneSearchPage: View {
     @State private var isSearching = false
 
     var body: some View {
+        SearchResultsPage(state: state, query: query)
+            .background(Theme.background.ignoresSafeArea())
+            .navigationTitle(UtilityPage.search.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $query, isPresented: $isSearching, prompt: "Search entries")
+            .autocorrectionDisabled()
+            .textInputAutocapitalization(.never)
+            .modifier(SearchFieldAtFoot())
+            // Straight to typing, as opening search anywhere else does.
+            .task { isSearching = true }
+    }
+}
+
+/// The hits, inside the search so they can tell when the field is put away:
+/// the X with nothing typed means done with searching, and goes back to the
+/// page Search was opened from. With something typed it only clears.
+private struct SearchResultsPage: View {
+    let state: AppState
+    let query: String
+    @Environment(\.isSearching) private var isSearching
+    /// What the field held before the X put it away — which clears it as it
+    /// goes, so by the time the field has gone it reads empty either way.
+    @State private var lastTyped = ""
+
+    var body: some View {
         ScrollView {
             SearchResultsList(state: state, query: query)
                 .padding(.horizontal, 20)
@@ -109,15 +134,24 @@ private struct PhoneSearchPage: View {
         // The keyboard covers half a phone; the first scroll of the results
         // puts it away.
         .scrollDismissesKeyboard(.immediately)
-        .background(Theme.background.ignoresSafeArea())
-        .navigationTitle(UtilityPage.search.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, isPresented: $isSearching, prompt: "Search entries")
-        .autocorrectionDisabled()
-        .textInputAutocapitalization(.never)
-        .modifier(SearchFieldAtFoot())
-        // Straight to typing, as opening search anywhere else does.
-        .task { isSearching = true }
+        .onChange(of: query) { old, new in
+            // A field emptied all at once was cleared, not typed back to
+            // nothing: remember what it held.
+            lastTyped = new.isEmpty && old.count > 1 ? old : new
+        }
+        .onChange(of: isSearching) { _, searching in
+            guard !searching else { return }
+            if lastTyped.isEmpty {
+                // After the field has finished putting itself away: a pop
+                // asked for while it's still going is dropped, the path
+                // emptied and the page left standing.
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(600))
+                    state.closeUtility()
+                }
+            }
+            lastTyped = ""
+        }
     }
 }
 
