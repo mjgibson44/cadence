@@ -184,7 +184,7 @@ struct SummaryView: View {
     }
 }
 
-/// The 30 Days and Sessions pages: one card over the last so-many days,
+/// The Sessions page: one card over the last so-many days,
 /// ending today. There is nothing to step through and nothing to pick, so
 /// the card says for itself which days it covers.
 struct WindowSummaryView: View {

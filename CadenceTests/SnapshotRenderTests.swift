@@ -393,10 +393,8 @@ final class SnapshotRenderTests: XCTestCase {
                           pageWidth: 1000),
                name: "2f-sessions-card-wide", canvas: CGSize(width: 1000, height: 1200))
 
-        // The 30d card: the same again over thirty days — the cells close up,
-        // and the day rows break into weeks.
-        state.mode = .thirtyDay
-        render(RootView(state: state), name: "2g-thirty-day")
+        // The 30d card, which no page opens any more but the kind still
+        // draws: the cells close up, and the day rows break into weeks.
         let thirtyDay = TrailingRows.row(days: 30)
         render(PeriodCard(state: state, kind: .thirtyDay, period: thirtyDay, statsByDay: statsByDay,
                           pageWidth: size.width),

@@ -1,12 +1,12 @@
 import SwiftUI
 
 /// The pages: Summary, the first page, and the pages its cards open — the
-/// Day, the habits, the nights, and the same days summed over the last
-/// fourteen and thirty days and everything on record. The summaries are
-/// rolling windows ending today rather than calendar weeks and months, so
-/// only the Day page steps between dates.
+/// Day, the habits, the nights, the last twenty-eight days' sessions, and
+/// the Summary of everything on record. The windows roll, ending today,
+/// rather than running calendar weeks and months, so only the Day page and
+/// the Summary step between dates.
 enum AppMode: String, CaseIterable, Identifiable, Hashable {
-    case home, day, habit, sleep, thirtyDay, sessions, summary
+    case home, day, habit, sleep, sessions, summary
 
     var id: String { rawValue }
 
@@ -16,7 +16,6 @@ enum AppMode: String, CaseIterable, Identifiable, Hashable {
         case .day: "Today"
         case .habit: "Habits"
         case .sleep: "Sleep"
-        case .thirtyDay: "30 Days"
         case .sessions: "Sessions"
         case .summary: "Summary"
         }

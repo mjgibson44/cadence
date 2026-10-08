@@ -13,7 +13,6 @@ struct ModePage: View {
         case .day: DayView(state: state)
         case .habit: HabitView(state: state)
         case .sleep: SleepSummaryView(state: state)
-        case .thirtyDay: WindowSummaryView(state: state, kind: .thirtyDay, days: 30)
         case .sessions: WindowSummaryView(state: state, kind: .sessions, days: 28)
         case .summary: SummaryView(state: state)
         }
@@ -22,8 +21,8 @@ struct ModePage: View {
 
 /// The Summary page, after the one in Apple's Fitness app: cards in one and
 /// two columns — today so far with its habits, the habits' last twenty-eight
-/// days, the last twenty-eight nights, the last thirty days and the last
-/// twenty-eight days' sessions, and the Summary of everything — each with its
+/// days, the last twenty-eight nights, the last twenty-eight days' sessions,
+/// and the Summary of everything — each with its
 /// figures on its face and a tap away from its own page. Every window rolls,
 /// ending today, like the summaries: a Monday doesn't open on an empty week.
 ///
@@ -105,10 +104,9 @@ struct HomeCards: View {
                         .gridCellColumns(2)
                 }
                 GridRow {
-                    WindowCard(page: .thirtyDay, days: 30,
-                               state: state, statsByDay: statsByDay, now: now)
                     WindowCard(page: .sessions, days: 28,
                                state: state, statsByDay: statsByDay, now: now)
+                        .gridCellColumns(2)
                 }
                 GridRow {
                     AllTimeCard(state: state, statsByDay: statsByDay, now: now)
@@ -436,8 +434,8 @@ private struct NightBars: View {
 
 // MARK: The windows
 
-/// The last thirty days, or the Sessions page's twenty-eight: the daily
-/// average, over a bar a day stacked in each type's colour.
+/// The Sessions page's twenty-eight days: the daily average, over a bar a
+/// day stacked in each type's colour.
 private struct WindowCard: View {
     let page: AppMode
     let days: Int
