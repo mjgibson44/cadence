@@ -232,7 +232,9 @@ private struct HabitsCard: View {
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.textSecondary)
             } else {
-                Figure(value: "\(kept)/\(habits.count * Self.days)", caption: "kept")
+                let possible = habits.count * Self.days
+                Figure(value: "\(Self.percent(kept, of: possible))%",
+                       caption: "kept · \(kept) of \(possible)")
                 VStack(spacing: Self.cellGap) {
                     ForEach(habits) { habit in
                         HStack(spacing: 6) {
@@ -259,6 +261,11 @@ private struct HabitsCard: View {
     /// rows or columns.
     static let cellGap: CGFloat = 3
 
+    /// A share as a whole percentage, the way the Habits page rounds it.
+    static func percent(_ part: Int, of whole: Int) -> Int {
+        whole == 0 ? 0 : Int((Double(part) / Double(whole) * 100).rounded())
+    }
+
     /// Ticks across the four weeks, today's included.
     private var kept: Int {
         snapshot.habits.reduce(0) { $0 + $1.trail.suffix(Self.days).filter { $0 }.count }
@@ -284,7 +291,9 @@ private struct TodayCard: View {
         let column = streakWidth(for: habits)
         HomeCard(state: state, page: .day, tint: Theme.accent,
                  trailing: now.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())) {
-            HStack(alignment: .top, spacing: 16) {
+            // Wide enough apart that the grid's last column and the habit
+            // names read as two things, not one run of marks.
+            HStack(alignment: .top, spacing: 36) {
                 VStack(alignment: .leading, spacing: 10) {
                     Figure(value: TimeFormatting.durationLabel(minutes: snapshot.today?.totalMinutes ?? 0),
                            caption: "Logged")
