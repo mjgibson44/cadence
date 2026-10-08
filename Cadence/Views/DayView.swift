@@ -81,8 +81,8 @@ enum DayLayout {
 }
 
 /// The Day page: one day at a time — the day's 24 hours down the left, and
-/// everything it holds down the right. The strip at the top says which day it
-/// is and steps between the last two weeks.
+/// everything it holds down the right. The header at the top says which day
+/// it is, and its calendar picks another.
 struct DayView: View {
     @Bindable var state: AppState
 
@@ -106,14 +106,13 @@ struct DayView: View {
 
 /// The day's two columns: the whole day's grid on the left, always in view,
 /// and the day's list on the right, which scrolls under it when there's more
-/// than a page of it. The rule between them runs the height of the page, not
-/// of its content, so a quiet day still reads as two columns.
+/// than a page of it. Nothing is drawn between them: the list's headings and
+/// the air either side are enough to keep the two apart.
 struct DayColumns: View {
     let state: AppState
     let day: Date
     let pageWidth: CGFloat
-    /// The page's height: what the grid sizes its rows to fit, and what the
-    /// divider spans.
+    /// The page's height: what the grid sizes its rows to fit.
     var viewportHeight: CGFloat = 900
     var now: Date = Date()
     /// Snapshots render nothing inside a ScrollView, so they turn it off and
@@ -158,14 +157,6 @@ struct DayColumns: View {
             }
         }
         .frame(height: viewportHeight, alignment: .top)
-        // Drawn over the pair rather than between them, so it spans the whole
-        // page height however short either column is.
-        .overlay(alignment: .leading) {
-            Rectangle()
-                .fill(Theme.divider)
-                .frame(width: 1)
-                .offset(x: columnWidth)
-        }
         .frame(maxWidth: .infinity)
     }
 }
@@ -284,9 +275,9 @@ extension View {
     }
 }
 
-/// The day's right column: everything logged on it in the order it happened,
-/// then — under a rule — the habits, each with the streak it stands at and a
-/// box to tick it off.
+/// The day's right column, in two headed sections: everything logged on it in
+/// the order it happened, then the habits, each with the streak it stands at
+/// and a box to tick it off.
 struct DayEntryList: View {
     let state: AppState
     let day: Date
@@ -304,6 +295,7 @@ struct DayEntryList: View {
                                         wake: wakeDate, bed: bedDate, planned: planned, active: active)
         let habits = state.habitStore.enabledHabits
         VStack(alignment: .leading, spacing: 0) {
+            heading(isToday ? "Today's Sessions" : "Sessions")
             if items.isEmpty {
                 Text("No sessions yet.")
                     .font(.system(size: 15))
@@ -327,8 +319,8 @@ struct DayEntryList: View {
                 // of them, and every row would otherwise count its own again.
                 let streaks = habits.map { state.habitStore.streak(for: $0.id, asOf: day) }
                 let streakWidth = DayLayout.streakWidth(streaks: streaks)
-                Rectangle().fill(Theme.divider).frame(height: 1)
-                    .padding(.vertical, 22)
+                heading(isToday ? "Today's Habits" : "Habits")
+                    .padding(.top, 30)
                 VStack(alignment: .leading, spacing: DayLayout.listRowGap) {
                     ForEach(Array(zip(habits, streaks)), id: \.0.id) { habit, streak in
                         habitRow(habit, streak: streak, streakWidth: streakWidth)
@@ -337,6 +329,20 @@ struct DayEntryList: View {
             }
         }
         .padding(DayLayout.gutter)
+    }
+
+    /// Whether the day shown is today, which the headings say by name.
+    private var isToday: Bool {
+        Calendar.current.isDateInToday(day)
+    }
+
+    /// A section's name, over what it heads.
+    private func heading(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 16, weight: .bold))
+            .foregroundStyle(Theme.textPrimary)
+            .lineLimit(1)
+            .padding(.bottom, 14)
     }
 
     /// When this day's sleep entry says the day started, or nil before one

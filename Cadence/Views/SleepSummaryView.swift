@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Two weeks of nights, from Home: what they averaged — how long,
+/// Four weeks of nights, from Home: what they averaged — how long,
 /// to bed when, up when — then each night newest first, its bedtime-to-wake
 /// bar on one evening-to-noon axis shared by every row, so a late night
 /// reads as one at a glance. A night with nothing logged keeps its row. Tap a
@@ -8,7 +8,7 @@ import SwiftUI
 struct SleepSummaryView: View {
     let state: AppState
 
-    static let nightCount = 14
+    static let nightCount = 28
     /// The axis every row shares: 8pm the evening before to noon.
     static let axis = (start: -240, end: 720)
     static let maxWidth: CGFloat = 640
@@ -102,16 +102,14 @@ struct SleepSummaryView: View {
             state.openSleepEntry(for: night.date)
         } label: {
             HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(Calendar.current.isDate(night.date, inSameDayAs: today)
-                         ? "Today" : night.date.formatted(.dateTime.weekday(.abbreviated)))
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Theme.textPrimary)
-                    Text(night.date.formatted(.dateTime.month(.abbreviated).day()))
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.textSecondary)
-                }
-                .frame(width: Self.dateWidth, alignment: .leading)
+                // One line, so twenty-eight rows stay short: today by name,
+                // any other night by its date.
+                Text(Calendar.current.isDate(night.date, inSameDayAs: today)
+                     ? "Today" : night.date.formatted(.dateTime.month(.abbreviated).day()))
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+                    .frame(width: Self.dateWidth, alignment: .leading)
                 NightTrack(night: night)
                     .frame(height: 14)
                 Text(night.minutes.map(TimeFormatting.durationLabel) ?? "—")
@@ -120,13 +118,10 @@ struct SleepSummaryView: View {
                     .foregroundStyle(night.minutes == nil ? Theme.textTertiary : Theme.textPrimary)
                     .frame(width: Self.hoursWidth, alignment: .trailing)
             }
-            .padding(.vertical, 10)
+            .padding(.vertical, 7)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .overlay(alignment: .bottom) {
-            Rectangle().fill(Theme.divider).frame(height: 1)
-        }
         .accessibilityLabel("\(night.date.formatted(.dateTime.weekday(.wide).month(.wide).day())), "
                             + (night.minutes.map(TimeFormatting.durationLabel) ?? "nothing logged"))
     }

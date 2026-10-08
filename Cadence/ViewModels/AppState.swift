@@ -6,7 +6,7 @@ import SwiftUI
 /// rolling windows ending today rather than calendar weeks and months, so
 /// only the Day page steps between dates.
 enum AppMode: String, CaseIterable, Identifiable, Hashable {
-    case home, day, habit, sleep, fourteenDay, thirtyDay, allTime
+    case home, day, habit, sleep, thirtyDay, sessions, summary
 
     var id: String { rawValue }
 
@@ -16,9 +16,9 @@ enum AppMode: String, CaseIterable, Identifiable, Hashable {
         case .day: "Today"
         case .habit: "Habits"
         case .sleep: "Sleep"
-        case .fourteenDay: "14 Days"
         case .thirtyDay: "30 Days"
-        case .allTime: "All Time"
+        case .sessions: "Sessions"
+        case .summary: "Summary"
         }
     }
 }

@@ -35,6 +35,41 @@ final class PeriodSummaryTests: XCTestCase {
                        ["2026-08-10", "2026-08-17", "2026-08-24", "2026-08-31"])
     }
 
+    // MARK: - The Summary page's stretches
+
+    /// A week runs Monday to Sunday, the days still to come included, and a
+    /// step back is the whole week before.
+    func testSummaryWeekRunsMondayToSundayAndStepsBack() {
+        let week = SummaryRange.week.period(offset: 0, today: today)
+        XCTAssertEqual(week.days.map(\.key).first, "2026-08-31")
+        XCTAssertEqual(week.days.map(\.key).last, "2026-09-06")
+        XCTAssertTrue(week.isCurrent)
+        let before = SummaryRange.week.period(offset: -1, today: today)
+        XCTAssertEqual(before.days.first?.key, "2026-08-24")
+        XCTAssertEqual(before.days.count, 7)
+        XCTAssertFalse(before.isCurrent)
+    }
+
+    func testSummaryMonthAndYearCoverTheWholeCalendarStretch() {
+        let month = SummaryRange.month.period(offset: -1, today: today)
+        XCTAssertEqual(month.days.first?.key, "2026-08-01")
+        XCTAssertEqual(month.days.count, 31)
+        let year = SummaryRange.year.period(offset: 0, today: today)
+        XCTAssertEqual(year.days.first?.key, "2026-01-01")
+        XCTAssertEqual(year.days.last?.key, "2026-12-31")
+        XCTAssertEqual(year.label, "2026")
+    }
+
+    /// The figures stop at today; a stretch already over is left whole.
+    func testSummaryElapsedStopsAtToday() {
+        let week = SummaryRange.week.period(offset: 0, today: today)
+        let soFar = SummaryRange.elapsed(week, today: today)
+        XCTAssertEqual(soFar.days.map(\.key), ["2026-08-31", "2026-09-01", "2026-09-02"])
+        XCTAssertEqual(soFar.label, week.label)
+        let before = SummaryRange.week.period(offset: -1, today: today)
+        XCTAssertEqual(SummaryRange.elapsed(before, today: today), before)
+    }
+
     func testWindowLabelNamesBothEnds() {
         XCTAssertEqual(TrailingRows.row(days: 10, today: today).label, "Aug 24 – Sep 2")
     }
