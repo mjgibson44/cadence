@@ -561,16 +561,13 @@ struct OnboardingStepBody: View {
             summaryRow("Reminder", reminderSummary)
             #endif
 
-            Text(state.calendarService.hasAccess
-                 ? "Lantern will ask for notification access next, so it can tell "
-                    + "you when a session ends."
-                 : "Lantern will ask for calendar and notification access next — "
-                    + "calendar so a session can run until your next meeting, "
-                    + "notifications so it can tell you when one ends.")
-                .font(.system(size: 14))
-                .foregroundStyle(Theme.textTertiary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 6)
+            if let note = permissionNote {
+                Text(note)
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.textTertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 6)
+            }
         }
     }
 
@@ -598,6 +595,23 @@ struct OnboardingStepBody: View {
             .sorted { $0.sortOrder < $1.sortOrder }
             .map(\.name)
         return names.isEmpty ? "None yet" : names.joined(separator: ", ")
+    }
+
+    /// What Lantern is about to ask for, and why — calendar so a session can
+    /// run until the next meeting, and on the phone notifications for the
+    /// sit/stand prompt. Nil when there's nothing left to ask.
+    private var permissionNote: String? {
+        let calendar = "calendar so a session can run until your next meeting"
+        #if os(iOS)
+        let notifications = "notifications so it can tell you when to sit or stand"
+        return state.calendarService.hasAccess
+            ? "Lantern will ask for notification access next, so it can tell you when to sit or stand."
+            : "Lantern will ask for calendar and notification access next — \(calendar), \(notifications)."
+        #else
+        return state.calendarService.hasAccess
+            ? nil
+            : "Lantern will ask for calendar access next, \(calendar)."
+        #endif
     }
 
     #if os(macOS)

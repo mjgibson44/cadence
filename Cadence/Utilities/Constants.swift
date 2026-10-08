@@ -23,10 +23,7 @@ enum Constants {
     }
 
     enum Notification {
-        static let sessionCompleteID = "cadence.session.complete"
         static let postureSwitch = "cadence.posture.switch"
-        static let meetingWarningID = "cadence.meeting.warning"
-        static let meetingWarningLeadTime: TimeInterval = 5 * 60 // 5 minutes
     }
 
     enum UI {
