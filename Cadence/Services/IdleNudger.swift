@@ -88,7 +88,6 @@ final class IdleNudger {
         lastNudgeAt = now
         DispatchQueue.main.async { [weak appState] in
             appState?.showIdleNudge()
-            NotificationService.shared.sendIdleNudge()
         }
     }
 

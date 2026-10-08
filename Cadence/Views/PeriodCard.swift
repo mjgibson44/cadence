@@ -1,23 +1,35 @@
 import SwiftUI
 
-/// Which page a summary card is drawn for: the last fourteen days, the last
-/// thirty, or everything on record.
+/// Which page a summary card is drawn for: the last thirty days, the last
+/// twenty-eight days' sessions alone, or the Summary page over whichever
+/// stretch is picked on it.
 ///
-/// The two fixed windows are the same card at two lengths. The All page is
-/// the one that differs: its window grows without limit, so anything drawn
-/// once per day — the day rows, a habit's cells — is dropped rather than
-/// squeezed, and each habit reports three figures instead.
-enum PeriodKind {
-    case fourteenDay, thirtyDay, allTime
+/// The 30 Days page draws a mark per day — a habit's cells, a timeline per
+/// day. The Sessions page keeps the timelines and the session table and
+/// leaves the habits out. The Summary page's stretch can run to a year, so
+/// it draws nothing per day: each habit reports three figures instead, and
+/// the graph under Overall carries the days.
+enum PeriodKind: Equatable {
+    case thirtyDay
+    case sessions
+    case summary(SummaryRange)
 
-    /// Fourteen rows read straight down; thirty are broken into weeks so a
-    /// wall of day rows doesn't read as one long column.
-    var breaksIntoWeeks: Bool { self == .thirtyDay }
+    /// Long enough a wall of day rows to break into weeks.
+    var breaksIntoWeeks: Bool { drawsPerDay }
 
-    /// Whether the card draws anything with one mark per day. The All page
-    /// never does: a window of a few hundred days draws cells a fraction of a
-    /// point wide and a list of rows nobody can read down.
-    var drawsPerDay: Bool { self != .allTime }
+    /// Whether the card draws anything with one mark per day.
+    var drawsPerDay: Bool {
+        if case .summary = self { return false }
+        return true
+    }
+
+    /// The sleep and habit figures, and every habit's row. The Sessions page
+    /// is the sessions alone.
+    var showsOverallAndHabits: Bool { self != .sessions }
+
+    /// The Summary page names its stretch in its own controls; the others
+    /// carry no controls, so the card says for itself which days it covers.
+    var showsLabel: Bool { drawsPerDay }
 }
 
 /// Shared geometry for the Week and Month cards, matched to the Day page's
@@ -70,14 +82,14 @@ struct PeriodLayout {
     /// The figure sits in this much room at the right end of its bar.
     static let barFigureWidth: CGFloat = 52
 
-    /// One of the All page's two streak columns. The floor is what "Longest"
+    /// One of the Summary page's two streak columns. The floor is what "Longest"
     /// needs to sit in without touching the heading beside it — narrower and
     /// the two column names run together into one word on a phone.
     var habitStreakColumnWidth: CGFloat {
         min(76, max(68, valueWidth / 4))
     }
 
-    /// The All page's "Kept" column, which draws a bar rather than a figure:
+    /// The Summary page's "Kept" column, which draws a bar rather than a figure:
     /// whatever the name and the two streak columns leave, between the same
     /// bounds the session table's bars keep.
     var habitKeptBarWidth: CGFloat {
@@ -102,22 +114,23 @@ struct PeriodLayout {
         max(Self.barColumnMin, (valueWidth - Self.valueGap) / 2)
     }
 
-    /// How many days one column of the table averages over: a day over ten
-    /// days, a week over thirty, a month over everything.
+    /// How many days one column of the table averages over: a day over a
+    /// fortnight or a week, a week over four of them or a month, a month over
+    /// a year.
     var averageUnitDays: Double {
         switch kind {
-        case .fourteenDay: 1
-        case .thirtyDay: 7
-        case .allTime: 365.0 / 12
+        case .thirtyDay, .sessions, .summary(.twentyEightDays), .summary(.month): 7
+        case .summary(.fourteenDays), .summary(.week): 1
+        case .summary(.year): 365.0 / 12
         }
     }
 
     /// What that column is called.
     var averageColumnLabel: String {
-        switch kind {
-        case .fourteenDay: "Daily avg"
-        case .thirtyDay: "Weekly avg"
-        case .allTime: "Monthly avg"
+        switch averageUnitDays {
+        case 1: "Daily avg"
+        case 7: "Weekly avg"
+        default: "Monthly avg"
         }
     }
 
@@ -164,11 +177,11 @@ struct PeriodLayout {
 }
 
 /// One period's body, in named sections divided by a rule: Overall — the
-/// sleep and habit totals; Habits — every habit's run of days; Sessions —
-/// what each type averaged and came to; Sessions by Day — the days as
-/// full-day timelines on a shared 24-hour axis; and Themes — the words the
-/// period came in for. Shared by the 10d, 30d and All pages, which differ
-/// only in the `kind` they pass.
+/// sleep and habit totals; on the Summary page, a graph of the stretch;
+/// Habits — every habit's run of days; Sessions — what each type averaged
+/// and came to; and Sessions by Day — the days as full-day timelines on a
+/// shared 24-hour axis. Shared by the 30 Days, Sessions and Summary pages,
+/// which differ only in the `kind` they pass.
 struct PeriodCard: View {
     let state: AppState
     let kind: PeriodKind
@@ -177,6 +190,10 @@ struct PeriodCard: View {
     let statsByDay: [String: DailyStats]
     let pageWidth: CGFloat
     var now: Date = Date()
+    /// The Summary page's graph runs the whole of a week, month or year still
+    /// being lived, where the figures stop at today: the stretch it draws.
+    /// Nil for the period itself.
+    var chartPeriod: PeriodRow? = nil
 
     private var layout: PeriodLayout {
         PeriodLayout(kind: kind, pageWidth: pageWidth)
@@ -185,34 +202,44 @@ struct PeriodCard: View {
     var body: some View {
         let stats = PeriodSummary.stats(period: period, habitStore: state.habitStore,
                                         sleepStore: state.sleepStore, today: now)
+        let types = PeriodSummary.typeStats(
+            period: period, statsByDay: statsByDay,
+            averageOver: layout.averageUnitDays, today: now
+        )
         VStack(alignment: .leading, spacing: 0) {
-            // The pages carry no date bar, so the card says for itself which
-            // stretch of days it is reporting on.
-            Text(period.label)
-                .font(.system(size: 14))
-                .foregroundStyle(Theme.textSecondary)
-                .lineLimit(1)
-                .padding(.bottom, PeriodLayout.headingGap)
-            section("Overall") { statBlock(stats) }
+            if kind.showsLabel {
+                Text(period.label)
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(1)
+                    .padding(.bottom, PeriodLayout.headingGap)
+            }
 
-            if !stats.habits.isEmpty {
+            if kind.showsOverallAndHabits {
+                section("Overall") { statBlock(stats) }
+            }
+
+            if case .summary(let range) = kind {
+                sectionRule
+                SummaryChart(state: state, range: range, period: chartPeriod ?? period,
+                             statsByDay: statsByDay, width: layout.contentWidth, now: now)
+                    .frame(width: layout.contentWidth)
+            }
+
+            if kind.showsOverallAndHabits, !stats.habits.isEmpty {
                 sectionRule
                 habitSection(stats)
             }
 
-            let types = PeriodSummary.typeStats(
-                period: period, statsByDay: statsByDay,
-                averageOver: layout.averageUnitDays, today: now
-            )
             if !types.isEmpty {
-                sectionRule
+                if kind.showsOverallAndHabits { sectionRule }
                 sessionSection(types)
             }
 
-            // Never on the All page: the table above says what an unbounded
-            // list of day rows would.
+            // Never on the Summary page: its stretch can run to a year, and
+            // the graph says what a list of day rows that long would.
             if kind.drawsPerDay {
-                sectionRule
+                if kind.showsOverallAndHabits || !types.isEmpty { sectionRule }
                 section("Sessions by Day") { dayRows }
             }
         }
@@ -335,11 +362,11 @@ struct PeriodCard: View {
 
     /// Every habit the period was tracking, one to a row.
     ///
-    /// The fixed windows draw the days themselves — a cell per day, and the
+    /// The 30 Days page draws the days themselves — a cell per day, and the
     /// streak closing the row on the same edge the totals above end on. The
-    /// All page can't: its window grows without limit, so it reports each
+    /// Summary page can't: its stretch can run to a year, so it reports each
     /// habit as three figures instead — how much of the stretch it was kept,
-    /// where the run stands now, and the best run it ever managed.
+    /// where the run stands now, and the best run it managed in it.
     @ViewBuilder
     private func habitSection(_ stats: PeriodStats) -> some View {
         let habits = state.habitStore.enabledHabits
@@ -386,7 +413,7 @@ struct PeriodCard: View {
         }
     }
 
-    /// One habit on the All page: the habit, how much of the stretch it was
+    /// One habit on the Summary page: the habit, how much of the stretch it was
     /// kept as a bar, then the run it stands at and the best it managed.
     ///
     /// The share is a bar rather than a third chip — it is a proportion, and
@@ -430,7 +457,7 @@ struct PeriodCard: View {
         .frame(width: width, height: DaySummaryLayout.cellHeight)
     }
 
-    /// Names one of the All page's habit columns, over what it names.
+    /// Names one of the Summary page's habit columns, over what it names.
     private func habitColumnHeading(_ label: String, width: CGFloat,
                                     alignment: Alignment) -> some View {
         Text(label)

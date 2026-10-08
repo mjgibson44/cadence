@@ -1,12 +1,12 @@
 import SwiftUI
 
 /// The pages: Summary, the first page, and the pages its cards open — the
-/// Day, the habits, the nights, and the same days summed over the last
-/// fourteen and thirty days and everything on record. The summaries are
-/// rolling windows ending today rather than calendar weeks and months, so
-/// only the Day page steps between dates.
+/// Day, the habits, the nights, the last twenty-eight days' sessions, and
+/// the Summary of everything on record. The windows roll, ending today,
+/// rather than running calendar weeks and months, so only the Day page and
+/// the Summary step between dates.
 enum AppMode: String, CaseIterable, Identifiable, Hashable {
-    case home, day, habit, sleep, fourteenDay, thirtyDay, allTime
+    case home, day, habit, sleep, sessions, summary
 
     var id: String { rawValue }
 
@@ -16,9 +16,8 @@ enum AppMode: String, CaseIterable, Identifiable, Hashable {
         case .day: "Today"
         case .habit: "Habits"
         case .sleep: "Sleep"
-        case .fourteenDay: "14 Days"
-        case .thirtyDay: "30 Days"
-        case .allTime: "All Time"
+        case .sessions: "Sessions"
+        case .summary: "Summary"
         }
     }
 }
@@ -388,8 +387,6 @@ final class AppState {
     /// ended at its target rather than resumed with hours of phantom overtime.
     private static let restoreGrace: TimeInterval = 60 * 60
 
-    // MARK: - Meeting warning
-    private var meetingWarningFired = false
     /// Keeps sit/stand ticking and the menu bar fresh once the countdown
     /// engine has completed but the session is still running in overtime.
     private var overtimeTimer: Timer?
@@ -684,7 +681,11 @@ final class AppState {
     func requestSystemPermissions() {
         Task { @MainActor in
             await calendarService.requestAccess()
+            // Only the phone posts notifications — the sit/stand prompt. The
+            // Mac puts its prompts in a panel of its own and asks for nothing.
+            #if os(iOS)
             await notificationService.requestPermission()
+            #endif
         }
     }
 
@@ -747,7 +748,6 @@ final class AppState {
         let session = Session(typeId: config.id, mode: config.mode, totalDuration: duration,
                               startDate: begins, targetEndDate: begins.addingTimeInterval(duration))
         activeSession = session
-        meetingWarningFired = false
         timerEngine.start(until: session.targetEndDate)
 
         if wantsSitStand(config) {
@@ -2155,19 +2155,13 @@ final class AppState {
             guard let self else { return }
             self.sitStandManager.tick()
             self.updateMenuBarTitle()
-            self.checkMeetingWarning()
         }
 
         timerEngine.onComplete = { [weak self] in
-            guard let self, let session = self.activeSession else { return }
-            // Under the autopilot the end of a block is the start of the
-            // next, and its countdown already says so — one notification,
-            // not two.
-            if self.isPiloting {
-                self.notificationService.playSessionEndSound()
-            } else {
-                self.notificationService.sendSessionComplete(mode: session.mode)
-            }
+            guard let self, self.activeSession != nil else { return }
+            // A sound, not a notification: the planner says what comes next,
+            // and the session runs on into overtime until you move on.
+            self.notificationService.playSessionEndSound()
             self.beginOvertime()
         }
 
@@ -2362,25 +2356,6 @@ final class AppState {
             menuBarTimerText = TimeFormatting.sessionClock(timerEngine.remaining)
         } else {
             menuBarTimerText = nil
-        }
-    }
-
-    private func checkMeetingWarning() {
-        // Time you've held for your own work isn't worth an interruption.
-        guard !meetingWarningFired,
-              let event = calendarService.nextEvent,
-              event.kind != .focusHold,
-              timerEngine.isRunning
-        else { return }
-
-        let secondsUntil = event.startDate.timeIntervalSince(Date())
-        if secondsUntil <= Constants.Notification.meetingWarningLeadTime && secondsUntil > 0 {
-            meetingWarningFired = true
-            notificationService.sendMeetingWarning(
-                heading: event.kind == .meeting ? "Meeting Soon" : "Coming Up",
-                eventTitle: event.title ?? "Upcoming event",
-                minutesAway: max(1, Int(secondsUntil / 60))
-            )
         }
     }
 }

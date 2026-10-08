@@ -61,12 +61,12 @@ final class SummaryResizeTests: XCTestCase {
         return nil
     }
 
-    /// The All page sums every session, habit and night on record onto one
-    /// card. Hosts it for real and scrolls it: work that heavy hangs or
-    /// crashes here rather than in the user's hands.
+    /// The Summary page sums a stretch's sessions, habits and nights onto one
+    /// card and graphs them. Hosts it for real and scrolls it: work that
+    /// heavy hangs or crashes here rather than in the user's hands.
     func testAllTimePageHostsAndScrolls() {
         let state = seededState()
-        state.mode = .allTime
+        state.mode = .summary
 
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 700, height: 900),
@@ -78,7 +78,7 @@ final class SummaryResizeTests: XCTestCase {
         pump(0.4)
 
         let scrollView = findScrollView(in: window.contentView!)
-        XCTAssertNotNil(scrollView, "The All page should host a scroll view")
+        XCTAssertNotNil(scrollView, "The Summary page should host a scroll view")
         for fraction in [0.0, 0.25, 0.5, 0.85, 1.0] {
             guard let scrollView, let doc = scrollView.documentView else { break }
             let maxY = max(0, doc.frame.height - scrollView.contentSize.height)

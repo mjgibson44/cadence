@@ -301,9 +301,9 @@ final class SnapshotRenderTests: XCTestCase {
         // so they're rendered on their own: the Mac's default width, and a
         // wide window, where they stop growing.
         render(HomeCards(state: state, now: Date()).padding(16), name: "0-home-cards",
-               canvas: CGSize(width: 480, height: 1150))
+               canvas: CGSize(width: 480, height: 1500))
         render(HomeCards(state: state, now: Date()).padding(16).frame(maxWidth: HomePage.maxWidth),
-               name: "0a-home-cards-wide", canvas: CGSize(width: 900, height: 1150))
+               name: "0a-home-cards-wide", canvas: CGSize(width: 900, height: 1500))
         state.mode = .home
         render(RootView(state: state), name: "0b-home")
         state.mode = .sleep
@@ -315,13 +315,13 @@ final class SnapshotRenderTests: XCTestCase {
         render(RootView(state: state), name: "1g-day-phone",
                canvas: CGSize(width: 393, height: 852))
 
-        state.mode = .fourteenDay
-        render(RootView(state: state), name: "2-ten-day")
-        render(RootView(state: state), name: "2a-ten-day-phone",
+        state.mode = .sessions
+        render(RootView(state: state), name: "2-sessions")
+        render(RootView(state: state), name: "2a-sessions-phone",
                canvas: CGSize(width: 393, height: 852))
 
-        state.mode = .allTime
-        render(RootView(state: state), name: "2k-all-time")
+        state.mode = .summary
+        render(RootView(state: state), name: "2k-summary")
         state.mode = .habit
         render(RootView(state: state), name: "3-habit")
 
@@ -376,26 +376,25 @@ final class SnapshotRenderTests: XCTestCase {
                           viewportHeight: 900, scrolls: false),
                name: "1j-day-columns-past", canvas: CGSize(width: 700, height: 900))
 
-        // The 10d card: ten day rows, habit cells, the session table.
-        let fourteenDay = TrailingRows.row(days: 14)
+        // The Sessions card: twenty-eight day rows and the session table,
+        // and no habits.
+        let sessions = TrailingRows.row(days: 28)
         let statsByDay = state.statsByDay
         // Tall canvases: a stacked (single-column) card is much taller than a
         // paired one, and a canvas it overflows compresses the text rather
         // than spilling — the titles render a size small.
-        render(PeriodCard(state: state, kind: .fourteenDay, period: fourteenDay, statsByDay: statsByDay,
+        render(PeriodCard(state: state, kind: .sessions, period: sessions, statsByDay: statsByDay,
                           pageWidth: size.width),
-               name: "2d-fourteen-day-card", canvas: CGSize(width: 480, height: 1100))
-        render(PeriodCard(state: state, kind: .fourteenDay, period: fourteenDay, statsByDay: statsByDay,
+               name: "2d-sessions-card", canvas: CGSize(width: 480, height: 1300))
+        render(PeriodCard(state: state, kind: .sessions, period: sessions, statsByDay: statsByDay,
                           pageWidth: 393),
-               name: "2e-fourteen-day-card-phone", canvas: CGSize(width: 393, height: 1100))
-        render(PeriodCard(state: state, kind: .fourteenDay, period: fourteenDay, statsByDay: statsByDay,
+               name: "2e-sessions-card-phone", canvas: CGSize(width: 393, height: 1300))
+        render(PeriodCard(state: state, kind: .sessions, period: sessions, statsByDay: statsByDay,
                           pageWidth: 1000),
-               name: "2f-fourteen-day-card-wide", canvas: CGSize(width: 1000, height: 800))
+               name: "2f-sessions-card-wide", canvas: CGSize(width: 1000, height: 1200))
 
-        // The 30d card: the same again over thirty days — the cells close up,
-        // and the day rows break into weeks.
-        state.mode = .thirtyDay
-        render(RootView(state: state), name: "2g-thirty-day")
+        // The 30d card, which no page opens any more but the kind still
+        // draws: the cells close up, and the day rows break into weeks.
         let thirtyDay = TrailingRows.row(days: 30)
         render(PeriodCard(state: state, kind: .thirtyDay, period: thirtyDay, statsByDay: statsByDay,
                           pageWidth: size.width),
@@ -407,30 +406,32 @@ final class SnapshotRenderTests: XCTestCase {
                           pageWidth: 1000),
                name: "2j-thirty-day-card-wide", canvas: CGSize(width: 1000, height: 1400))
 
-        // The All card: no day rows at any length, and each habit as three
-        // figures rather than a row of cells. Pinned to the top and clipped —
-        // a canvas the card overflows centres it, which would render the
-        // middle of the card instead of the totals.
-        let allTime = AllTimeRows.row(from: Date().addingTimeInterval(-400 * 86400))
-        render(PeriodCard(state: state, kind: .allTime, period: allTime, statsByDay: statsByDay,
-                          pageWidth: size.width)
+        // The Summary card over a year: no day rows, each habit as three
+        // figures rather than a row of cells, and the graph a bar a week — or
+        // on a phone, a month. Pinned to the top and clipped — a canvas the
+        // card overflows centres it, which would render the middle of the
+        // card instead of the totals.
+        let year = SummaryRange.year.period(offset: 0)
+        let yearSoFar = SummaryRange.elapsed(year)
+        render(PeriodCard(state: state, kind: .summary(.year), period: yearSoFar, statsByDay: statsByDay,
+                          pageWidth: size.width, chartPeriod: year)
                 .frame(height: 1400, alignment: .top).clipped(),
-               name: "2l-all-time-card", canvas: CGSize(width: 480, height: 1400))
-        render(PeriodCard(state: state, kind: .allTime, period: allTime, statsByDay: statsByDay,
-                          pageWidth: 1000)
+               name: "2l-summary-year-card", canvas: CGSize(width: 480, height: 1400))
+        render(PeriodCard(state: state, kind: .summary(.year), period: yearSoFar, statsByDay: statsByDay,
+                          pageWidth: 1000, chartPeriod: year)
                 .frame(height: 1400, alignment: .top).clipped(),
-               name: "2m-all-time-card-wide", canvas: CGSize(width: 1000, height: 1400))
+               name: "2m-summary-year-card-wide", canvas: CGSize(width: 1000, height: 1400))
         // The tightest the three habit columns ever get: a phone has to fit
         // them and still leave the habit names something to read in.
-        render(PeriodCard(state: state, kind: .allTime, period: allTime, statsByDay: statsByDay,
-                          pageWidth: 393)
+        let fortnight = SummaryRange.fourteenDays.period(offset: 0)
+        render(PeriodCard(state: state, kind: .summary(.fourteenDays), period: fortnight,
+                          statsByDay: statsByDay, pageWidth: 393)
                 .frame(height: 1000, alignment: .top).clipped(),
-               name: "2n-all-time-card-phone", canvas: CGSize(width: 393, height: 1000))
+               name: "2n-summary-fortnight-card-phone", canvas: CGSize(width: 393, height: 1000))
 
-        // The habits page's grid laid flat: the last fortnight, ending today.
+        // The habits page's grid: the last four weeks, ending today.
         render(HabitTrailGrid(state: state, habits: state.habitStore.enabledHabits,
-                              days: Array(DayRows.rows(from: nil, minimumDays: 14).suffix(14)),
-                              scrolls: false)
+                              days: TrailingRows.row(days: HabitView.dayCount).days)
                 .padding(.vertical, 16),
                name: "3b-habit-list", canvas: CGSize(width: 480, height: 300))
 

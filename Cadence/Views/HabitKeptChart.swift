@@ -1,88 +1,145 @@
 import Charts
 import SwiftUI
 
-/// The habits page's graph: a bar a day across the stretch. With all habits,
-/// how many were kept that day; with one picked, whether it was. The picker
-/// above it is every habit, by icon, and All.
+/// The habits page's graph: a bar a day across the stretch, as tall as the
+/// habits kept that day, stacked in the colours of the habits that were.
 ///
-/// One series at a time, so one colour and no legend — the habits' purple
-/// for all of them, a habit's own colour for it alone, as everywhere else on
-/// the page. Thin bars rounded only at the top, a hairline grid, and the
-/// labels in the page's own greys. Tapping a day — or on the Mac, hovering
-/// over it — says it.
+/// Thin bars, a hairline grid, and the labels in the page's own greys.
+/// Tapping a day — or on the Mac, hovering over it — says it.
 struct HabitKeptChart: View {
     let state: AppState
     let habits: [Habit]
     let period: PeriodRow
     let now: Date
-    /// The habit graphed, or nil for all of them.
-    @State private var habitId: String?
-    @State private var selectedDate: Date?
-
-    private struct Day: Identifiable {
-        let date: Date
-        let key: String
-        let kept: Int
-        var id: String { key }
-    }
 
     var body: some View {
-        let habit = habitId.flatMap { id in habits.first { $0.id == id } }
         let today = Calendar.current.startOfDay(for: now)
-        let days = period.days.filter { $0.date <= today }.map { row in
-            Day(date: row.date, key: row.key,
-                kept: habit.map { state.habitStore.isCompleted($0.id, on: row.key) ? 1 : 0 }
-                    ?? state.habitStore.completedCount(on: row.key))
+        let buckets = period.days.filter { $0.date <= today }.map { row in
+            ChartBucket(date: row.date, segments: ChartData.habitSegments(
+                habits: habits, habitStore: state.habitStore, dayKeys: [row.key]))
         }
-        let ceiling = habit == nil ? max(1, habits.count) : 1
-        let color = habit?.color ?? Theme.typePurple
+        let ceiling = max(1, habits.count)
+
+        StackedBarChart(
+            title: "Habits kept a day",
+            buckets: buckets, unit: .day,
+            ceiling: Double(ceiling),
+            yTicks: ChartData.wholeTicks(ceiling).map(Double.init),
+            axisLabel: { "\(Int($0))" },
+            caption: { bucket in
+                "\(bucket.date.formatted(.dateTime.month(.abbreviated).day())) · "
+                    + "\(Int(bucket.total)) of \(habits.count)"
+            }
+        )
+    }
+}
+
+// MARK: - The stacked bar chart
+
+/// One part of a bar: whatever it stands for, in its colour.
+struct ChartSegment: Identifiable {
+    let id: String
+    let color: Color
+    let value: Double
+}
+
+/// One bar: a day, or a week or a month of them, its parts stacked bottom
+/// up in the order given.
+struct ChartBucket: Identifiable {
+    let date: Date
+    let segments: [ChartSegment]
+
+    var id: Date { date }
+    var total: Double { segments.reduce(0) { $0 + $1.value } }
+}
+
+/// A bar for each day, week or month, stacked by colour, with its title over
+/// it and — while a bar is tapped or hovered over — that bar's figure beside
+/// the title. Shared by the Habits page's graph and the Summary page's.
+///
+/// The axis always runs the whole stretch handed to it, so a month still
+/// being lived draws its days to come as room rather than closing up.
+struct StackedBarChart: View {
+    let title: String
+    let buckets: [ChartBucket]
+    /// What one bar covers.
+    let unit: Calendar.Component
+    /// The top of the scale, or nil to fit the tallest bar.
+    var ceiling: Double? = nil
+    /// Where the scale's lines go, or nil to let the chart choose.
+    var yTicks: [Double]? = nil
+    /// A figure on the scale.
+    let axisLabel: (Double) -> String
+    /// What a picked bar says.
+    let caption: (ChartBucket) -> String
+    var height: CGFloat = 170
+    @State private var selectedDate: Date?
+
+    var body: some View {
+        let calendar = Calendar.current
+        let top = max(ceiling ?? (buckets.map(\.total).max() ?? 0), 1)
+        let domainEnd = buckets.last.flatMap { calendar.date(byAdding: unit, value: 1, to: $0.date) }
+        let selected = selectedDate.flatMap(bucket(containing:))
 
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
-                Text(habit.map { "\($0.name), day by day" } ?? "Habits kept a day")
+                Text(title)
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
                 Spacer(minLength: 8)
-                if let selected = selectedDate.flatMap({ date in days.first { Calendar.current.isDate($0.date, inSameDayAs: date) } }) {
-                    Text(caption(for: selected, habit: habit))
+                if let selected {
+                    Text(caption(selected))
                         .font(.system(size: 14, weight: .semibold))
                         .monospacedDigit()
                         .foregroundStyle(Theme.textSecondary)
                         .lineLimit(1)
                 }
             }
-            picker
             GeometryReader { geo in
                 // Bars no thicker than 18pt, so a short stretch on a wide
                 // window is bars with air between them rather than a wall.
-                let slot = geo.size.width / CGFloat(max(1, days.count))
+                let slot = geo.size.width / CGFloat(max(1, buckets.count))
                 let barWidth = max(1.5, min(18, slot * 0.7))
-                Chart(days) { day in
-                    BarMark(x: .value("Day", day.date, unit: .day),
-                            y: .value("Kept", day.kept),
-                            width: .fixed(barWidth))
-                        .foregroundStyle(color.opacity(selectedDate == nil
-                            || Calendar.current.isDate(day.date, inSameDayAs: selectedDate!) ? 1 : 0.45))
-                        .clipShape(UnevenRoundedRectangle(topLeadingRadius: min(3, barWidth / 2),
-                                                          topTrailingRadius: min(3, barWidth / 2)))
+                Chart {
+                    ForEach(buckets) { bucket in
+                        ForEach(bucket.segments) { segment in
+                            BarMark(x: .value("Date", bucket.date, unit: unit),
+                                    y: .value("Value", segment.value),
+                                    width: .fixed(barWidth))
+                                .foregroundStyle(segment.color.opacity(
+                                    selected == nil || selected?.date == bucket.date ? 1 : 0.45))
+                        }
+                    }
                 }
-                .chartYScale(domain: 0...ceiling)
+                .chartXScale(domain: (buckets.first?.date ?? Date())...(domainEnd ?? Date()))
+                .chartYScale(domain: 0...top)
                 .chartYAxis {
-                    if habit == nil {
-                        AxisMarks(position: .leading, values: yTicks(ceiling)) { _ in
+                    if let yTicks {
+                        AxisMarks(position: .leading, values: yTicks) { value in
                             AxisGridLine().foregroundStyle(Theme.divider)
-                            AxisValueLabel().foregroundStyle(Theme.textTertiary)
+                            AxisValueLabel {
+                                if let figure = value.as(Double.self) {
+                                    Text(axisLabel(figure)).foregroundStyle(Theme.textTertiary)
+                                }
+                            }
                         }
                     } else {
-                        AxisMarks(position: .leading, values: [0]) { _ in
+                        AxisMarks(position: .leading, values: .automatic(desiredCount: 4)) { value in
                             AxisGridLine().foregroundStyle(Theme.divider)
+                            AxisValueLabel {
+                                if let figure = value.as(Double.self) {
+                                    Text(axisLabel(figure)).foregroundStyle(Theme.textTertiary)
+                                }
+                            }
                         }
                     }
                 }
                 .chartXAxis {
-                    AxisMarks(values: .stride(by: .day, count: xStride(days.count))) { _ in
-                        AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+                    AxisMarks(values: .stride(by: unit, count: xStride(buckets.count))) { _ in
+                        AxisValueLabel(format: unit == .month
+                                       ? .dateTime.month(.abbreviated)
+                                       : .dateTime.month(.abbreviated).day())
                             .foregroundStyle(Theme.textTertiary)
                     }
                 }
@@ -94,14 +151,15 @@ struct HabitKeptChart: View {
                             .fill(.clear)
                             .contentShape(Rectangle())
                             .onTapGesture { location in
-                                let picked = day(at: location, proxy: proxy, in: overlay)
-                                selectedDate = picked == selectedDate ? nil : picked
+                                let picked = date(at: location, proxy: proxy, in: overlay)
+                                    .flatMap(bucket(containing:))?.date
+                                selectedDate = picked == selected?.date ? nil : picked
                             }
                             #if os(macOS)
                             .onContinuousHover { phase in
                                 switch phase {
                                 case .active(let location):
-                                    selectedDate = day(at: location, proxy: proxy, in: overlay)
+                                    selectedDate = date(at: location, proxy: proxy, in: overlay)
                                 case .ended:
                                     selectedDate = nil
                                 }
@@ -110,70 +168,85 @@ struct HabitKeptChart: View {
                     }
                 }
             }
-            .frame(height: 170)
+            .frame(height: height)
         }
     }
 
-    /// All, then each habit by its icon in its own colour: one choice, lit.
-    private var picker: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                choice(isSelected: habitId == nil, label: "All habits") {
-                    Text("All")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Theme.textPrimary)
-                        .padding(.horizontal, 12)
-                } action: { habitId = nil }
-                ForEach(habits) { habit in
-                    choice(isSelected: habitId == habit.id, label: habit.name) {
-                        TypeIcon(symbol: habit.icon, size: 15)
-                            .foregroundStyle(habit.color)
-                            .frame(width: Theme.controlHeight)
-                    } action: { habitId = habit.id }
-                }
-            }
-        }
+    /// The bar a moment falls in: the last one starting at or before it, as
+    /// long as the moment is inside that bar's day, week or month.
+    private func bucket(containing date: Date) -> ChartBucket? {
+        guard let bucket = buckets.last(where: { $0.date <= date }),
+              let end = Calendar.current.date(byAdding: unit, value: 1, to: bucket.date),
+              date < end else { return nil }
+        return bucket
     }
 
-    private func choice<Label: View>(isSelected: Bool, label: String,
-                                     @ViewBuilder content: () -> Label,
-                                     action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            content()
-                .frame(minWidth: Theme.controlHeight, minHeight: Theme.controlHeight)
-                .background(Capsule().fill(isSelected ? Theme.controlHover : Theme.control))
-                .overlay {
-                    if isSelected { Capsule().strokeBorder(Theme.textPrimary.opacity(0.35), lineWidth: 1) }
-                }
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-    }
-
-    private func caption(for day: Day, habit: Habit?) -> String {
-        let date = day.date.formatted(.dateTime.month(.abbreviated).day())
-        if habit != nil { return "\(date) · \(day.kept == 1 ? "Kept" : "Not kept")" }
-        return "\(date) · \(day.kept) of \(habits.count)"
-    }
-
-    /// The day under a point on the chart, if the point is over the plot.
-    private func day(at location: CGPoint, proxy: ChartProxy, in geometry: GeometryProxy) -> Date? {
+    /// The moment under a point on the chart, if the point is over the plot.
+    private func date(at location: CGPoint, proxy: ChartProxy, in geometry: GeometryProxy) -> Date? {
         guard let plot = proxy.plotFrame else { return nil }
         let x = location.x - geometry[plot].origin.x
-        guard let date: Date = proxy.value(atX: x) else { return nil }
-        return Calendar.current.startOfDay(for: date)
+        return proxy.value(atX: x)
     }
 
-    /// Clean whole-number ticks up to the number of habits.
-    private func yTicks(_ ceiling: Int) -> [Int] {
-        let step = ceiling <= 5 ? 1 : (ceiling <= 10 ? 2 : 5)
-        return Array(stride(from: 0, through: ceiling, by: step))
-    }
-
-    /// About five dates along the bottom, whatever the stretch.
+    /// About five labels along the bottom, whatever the stretch.
     private func xStride(_ count: Int) -> Int {
         max(1, Int((Double(count) / 5).rounded(.up)))
+    }
+}
+
+// MARK: - What the bars are made of
+
+/// The parts the graphs stack, worked out from the stores.
+enum ChartData {
+
+    /// The habits kept over `dayKeys`, each in its own colour, as a day's
+    /// worth on average — over one day, simply whether it was kept.
+    static func habitSegments(habits: [Habit], habitStore: HabitStore,
+                              dayKeys: [String]) -> [ChartSegment] {
+        guard !dayKeys.isEmpty else { return [] }
+        return habits.compactMap { habit in
+            let kept = dayKeys.filter { habitStore.isCompleted(habit.id, on: $0) }.count
+            guard kept > 0 else { return nil }
+            return ChartSegment(id: habit.id, color: habit.color,
+                                value: Double(kept) / Double(dayKeys.count))
+        }
+    }
+
+    /// The hours logged over `dayKeys`, type by type in each type's colour,
+    /// as a day's worth on average.
+    static func sessionSegments(dayKeys: [String], statsByDay: [String: DailyStats],
+                                sessionTypeStore: SessionTypeStore) -> [ChartSegment] {
+        guard !dayKeys.isEmpty else { return [] }
+        let order = sessionTypeStore.orderedTypes.map(\.id)
+        var minutes: [String: Int] = [:]
+        for key in dayKeys {
+            for entry in statsByDay[key]?.sessionLog ?? [] where !entry.isNote {
+                minutes[SessionTypeConfig.canonicalTypeId(entry.category), default: 0]
+                    += entry.durationMinutes
+            }
+        }
+        let ids = order.filter { minutes[$0] != nil }
+            + minutes.keys.filter { !order.contains($0) }.sorted()
+        return ids.compactMap { id in
+            guard let total = minutes[id], total > 0 else { return nil }
+            return ChartSegment(id: id,
+                                color: sessionTypeStore.displayConfig(for: id)?.color ?? Theme.textSecondary,
+                                value: Double(total) / 60 / Double(dayKeys.count))
+        }
+    }
+
+    /// The hours slept over the nights of `dayKeys` that were logged, on
+    /// average — nothing at all when none were.
+    static func sleepSegments(dayKeys: [String], sleepStore: SleepStore) -> [ChartSegment] {
+        let nights = dayKeys.compactMap { sleepStore.nightDuration(forDayKey: $0) }
+        guard !nights.isEmpty else { return [] }
+        let hours = Double(nights.reduce(0, +)) / 60 / Double(nights.count)
+        return [ChartSegment(id: "sleep", color: Theme.nightBright, value: hours)]
+    }
+
+    /// Clean whole-number ticks up to `ceiling`.
+    static func wholeTicks(_ ceiling: Int) -> [Int] {
+        let step = ceiling <= 5 ? 1 : (ceiling <= 10 ? 2 : 5)
+        return Array(stride(from: 0, through: ceiling, by: step))
     }
 }

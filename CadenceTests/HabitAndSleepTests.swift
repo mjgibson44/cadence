@@ -282,14 +282,13 @@ final class DayLayoutTests: XCTestCase {
         XCTAssertEqual(DayLayout.streakWidth(streaks: []), DayLayout.habitBoxSize)
     }
 
-    /// The rows grow into a tall page and shrink to fit a short one, and all
-    /// 24 hours fit either way — the column doesn't scroll.
+    /// The rows grow into a tall page up to a ceiling and shrink to fit a
+    /// short one, and all 24 hours fit either way — the column doesn't scroll.
     func testRowsFitThePageHeight() {
-        let tall = DayLayout.cellHeight(viewportHeight: 2000)
-        XCTAssertEqual(tall, DayLayout.maxCellHeight)
+        XCTAssertEqual(DayLayout.cellHeight(viewportHeight: 2000), DayLayout.maxCellHeight)
         let short = DayLayout.cellHeight(viewportHeight: 420)
         XCTAssertLessThan(short, DayLayout.maxCellHeight)
-        XCTAssertLessThanOrEqual(24 * short + 23 * DayLayout.cellGap + 2 * DayLayout.gutter, 420)
+        XCTAssertEqual(24 * short + 23 * DayLayout.cellGap + 2 * DayLayout.gutter, 420, accuracy: 0.01)
         // Never past the floor, however little room there is.
         XCTAssertEqual(DayLayout.cellHeight(viewportHeight: 100), DayLayout.minCellHeight)
     }

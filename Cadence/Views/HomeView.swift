@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The page for a mode: Home, the Day, or one Home's cards opened. Shared by
+/// The page for a mode: Home, the Day, or one of Home's cards opened. Shared by
 /// the phone, which pushes them onto Home's navigation stack, and the Mac,
 /// which shows them under its header.
 struct ModePage: View {
@@ -13,19 +13,18 @@ struct ModePage: View {
         case .day: DayView(state: state)
         case .habit: HabitView(state: state)
         case .sleep: SleepSummaryView(state: state)
-        case .fourteenDay: SummaryView(state: state, kind: .fourteenDay, trailingDays: 14)
-        case .thirtyDay: SummaryView(state: state, kind: .thirtyDay, trailingDays: 30)
-        case .allTime: SummaryView(state: state, kind: .allTime, trailingDays: nil)
+        case .sessions: WindowSummaryView(state: state, kind: .sessions, days: 28)
+        case .summary: SummaryView(state: state)
         }
     }
 }
 
 /// The Summary page, after the one in Apple's Fitness app: cards in one and
-/// two columns — today so far with its habits, the habits' last fourteen
-/// days, the last fortnight of nights, the last fourteen and thirty days, and
-/// everything — each with its figures on its face and a tap away from its own
-/// page. Every window rolls, ending today, like the summaries and the Day
-/// strip: a Monday doesn't open on an empty week.
+/// two columns — today so far with its habits, the habits' last twenty-eight
+/// days, the last twenty-eight nights, the last twenty-eight days' sessions,
+/// and the Summary of everything — each with its
+/// figures on its face and a tap away from its own page. Every window rolls,
+/// ending today, like the summaries: a Monday doesn't open on an empty week.
 ///
 /// The cards draw from the same snapshot the widgets do, built here from the
 /// stores as they stand, so a card and the widget it resembles never
@@ -95,15 +94,19 @@ struct HomeCards: View {
                     TodayCard(state: state, snapshot: snapshot, now: now)
                         .gridCellColumns(2)
                 }
+                // Four weeks of days a row needs the page's whole width.
                 GridRow {
                     HabitsCard(state: state, snapshot: snapshot, now: now)
-                    SleepCard(state: state, now: now)
+                        .gridCellColumns(2)
                 }
                 GridRow {
-                    WindowCard(page: .fourteenDay, days: 14,
+                    SleepCard(state: state, now: now)
+                        .gridCellColumns(2)
+                }
+                GridRow {
+                    WindowCard(page: .sessions, days: 28,
                                state: state, statsByDay: statsByDay, now: now)
-                    WindowCard(page: .thirtyDay, days: 30,
-                               state: state, statsByDay: statsByDay, now: now)
+                        .gridCellColumns(2)
                 }
                 GridRow {
                     AllTimeCard(state: state, statsByDay: statsByDay, now: now)
@@ -211,26 +214,27 @@ private struct Figure: View {
 
 // MARK: Habits
 
-/// The Habit Trail widget, as on a small home screen: the last fourteen days
-/// kept out of possible, then each habit's fortnight in its own colour, the
-/// rightmost cell today. Half the page wide, so the streaks are left to the
-/// Habits page.
+/// The Habit Trail widget: the last twenty-eight days kept out of possible,
+/// then each habit's four weeks in its own colour, the rightmost cell today,
+/// as the Habits page has them. The streaks are left to that page.
 private struct HabitsCard: View {
     let state: AppState
     let snapshot: WidgetSnapshot
     let now: Date
 
-    static let days = 14
+    static let days = HabitView.dayCount
 
     var body: some View {
         let habits = snapshot.habits
-        HomeCard(state: state, page: .habit, tint: Theme.typePurple, trailing: "14 days") {
+        HomeCard(state: state, page: .habit, tint: Theme.typePurple, trailing: "\(Self.days) days") {
             if habits.isEmpty {
-                Text("Add a habit from + to see its fortnight here.")
+                Text("Add a habit from + to see its last four weeks here.")
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.textSecondary)
             } else {
-                Figure(value: "\(kept)/\(habits.count * Self.days)", caption: "kept")
+                let possible = habits.count * Self.days
+                Figure(value: "\(Self.percent(kept, of: possible))%",
+                       caption: "kept · \(kept) of \(possible)")
                 VStack(spacing: Self.cellGap) {
                     ForEach(habits) { habit in
                         HStack(spacing: 6) {
@@ -238,7 +242,7 @@ private struct HabitsCard: View {
                                 .foregroundStyle(habit.color)
                                 .frame(width: 14)
                             HStack(spacing: Self.cellGap) {
-                                ForEach(Array(habit.kept.suffix(Self.days).enumerated()), id: \.offset) { _, kept in
+                                ForEach(Array(habit.trail.suffix(Self.days).enumerated()), id: \.offset) { _, kept in
                                     RoundedRectangle(cornerRadius: 1.5)
                                         .fill(kept ? habit.color : Theme.widgetCellEmpty)
                                         .frame(maxWidth: .infinity)
@@ -257,9 +261,14 @@ private struct HabitsCard: View {
     /// rows or columns.
     static let cellGap: CGFloat = 3
 
-    /// Ticks across the fortnight, today's included.
+    /// A share as a whole percentage, the way the Habits page rounds it.
+    static func percent(_ part: Int, of whole: Int) -> Int {
+        whole == 0 ? 0 : Int((Double(part) / Double(whole) * 100).rounded())
+    }
+
+    /// Ticks across the four weeks, today's included.
     private var kept: Int {
-        snapshot.habits.reduce(0) { $0 + $1.kept.suffix(Self.days).filter { $0 }.count }
+        snapshot.habits.reduce(0) { $0 + $1.trail.suffix(Self.days).filter { $0 }.count }
     }
 }
 
@@ -282,7 +291,9 @@ private struct TodayCard: View {
         let column = streakWidth(for: habits)
         HomeCard(state: state, page: .day, tint: Theme.accent,
                  trailing: now.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())) {
-            HStack(alignment: .top, spacing: 16) {
+            // Wide enough apart that the grid's last column and the habit
+            // names read as two things, not one run of marks.
+            HStack(alignment: .top, spacing: 36) {
                 VStack(alignment: .leading, spacing: 10) {
                     Figure(value: TimeFormatting.durationLabel(minutes: snapshot.today?.totalMinutes ?? 0),
                            caption: "Logged")
@@ -378,14 +389,17 @@ private struct TodayGrid: View {
 
 // MARK: Sleep
 
-/// Last night, and the fortnight of nights before it as bars.
+/// Last night, and the four weeks of nights before it as bars, as the Sleep
+/// page has them.
 private struct SleepCard: View {
     let state: AppState
     let now: Date
 
     var body: some View {
-        let nights = HomeSummary.nights(count: 14, sleepStore: state.sleepStore, today: now)
-        HomeCard(state: state, page: .sleep, tint: Theme.nightBright) {
+        let nights = HomeSummary.nights(count: SleepSummaryView.nightCount,
+                                        sleepStore: state.sleepStore, today: now)
+        HomeCard(state: state, page: .sleep, tint: Theme.nightBright,
+                 trailing: "\(SleepSummaryView.nightCount) nights") {
             Figure(value: nights.last?.minutes.map(TimeFormatting.durationLabel) ?? "—",
                    caption: "Last night")
             Spacer(minLength: 0)
@@ -429,8 +443,8 @@ private struct NightBars: View {
 
 // MARK: The windows
 
-/// The last fourteen or thirty days: the daily average, over a bar a day
-/// stacked in each type's colour.
+/// The Sessions page's twenty-eight days: the daily average, over a bar a
+/// day stacked in each type's colour.
 private struct WindowCard: View {
     let page: AppMode
     let days: Int
@@ -485,10 +499,11 @@ private struct StackedDayBars: View {
     }
 }
 
-// MARK: All time
+// MARK: Summary
 
 /// Everything on record: the time logged since the first day, and the types
-/// it went to.
+/// it went to. Opens the Summary page, which steps through it a stretch at a
+/// time.
 private struct AllTimeCard: View {
     let state: AppState
     let statsByDay: [String: DailyStats]
@@ -500,7 +515,7 @@ private struct AllTimeCard: View {
                                           averageOver: 1, today: now)
         let types = Array(all.prefix(4))
         let total = all.reduce(0) { $0 + $1.totalMinutes }
-        HomeCard(state: state, page: .allTime, tint: Theme.accent,
+        HomeCard(state: state, page: .summary, tint: Theme.accent,
                  trailing: "Since " + PeriodRows.rangeLabel(from: period.start, to: period.start, today: now)) {
             Figure(value: "\(Self.hours(total))h", caption: "Logged over \(period.days.count) days")
             VStack(spacing: 8) {

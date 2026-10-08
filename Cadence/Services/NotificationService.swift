@@ -38,27 +38,6 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         #endif
     }
 
-    func sendSessionComplete(mode: SessionMode) {
-        playSessionEndSound()
-        let content = UNMutableNotificationContent()
-        switch mode {
-        case .focus:
-            content.title = "Focus Session Complete"
-            content.body = "Great work! Time to take a break."
-        case .break:
-            content.title = "Break Over"
-            content.body = "Ready to get back to work?"
-        }
-        content.sound = .default
-
-        let request = UNNotificationRequest(
-            identifier: Constants.Notification.sessionCompleteID,
-            content: content,
-            trigger: nil
-        )
-        center.add(request)
-    }
-
     func sendPostureSwitch(to phase: PosturePhase) {
         playSessionEndSound()
         let content = UNMutableNotificationContent()
@@ -73,34 +52,6 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
 
         let request = UNNotificationRequest(
             identifier: Constants.Notification.postureSwitch,
-            content: content,
-            trigger: nil
-        )
-        center.add(request)
-    }
-
-    func sendMeetingWarning(heading: String, eventTitle: String, minutesAway: Int) {
-        let content = UNMutableNotificationContent()
-        content.title = heading
-        content.body = "\(eventTitle) starts in \(minutesAway) minutes."
-        content.sound = .default
-
-        let request = UNNotificationRequest(
-            identifier: Constants.Notification.meetingWarningID,
-            content: content,
-            trigger: nil
-        )
-        center.add(request)
-    }
-
-    func sendIdleNudge() {
-        let content = UNMutableNotificationContent()
-        content.title = "No session running"
-        content.body = "You've been at your computer for a while. Start a session to stay on track."
-        content.sound = .default
-
-        let request = UNNotificationRequest(
-            identifier: "cadence.idleNudge",
             content: content,
             trigger: nil
         )

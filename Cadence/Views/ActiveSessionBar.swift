@@ -73,11 +73,12 @@ struct ActiveSessionBar: View {
     /// The running session; or, with nothing running and nothing being asked,
     /// what to start next — so the foot of the window is never without it.
     /// A meeting ended early is the case this is for: the plan gives its time
-    /// back, and this says what to do with it.
+    /// back, and this says what to do with it. Once the day has been ended
+    /// there's nothing left to suggest, so the foot is only +.
     @ViewBuilder private var current: some View {
         if state.activeSession != nil {
             SessionRow(state: state)
-        } else if state.pilotOffer == nil, state.awayReturn == nil,
+        } else if state.pilotOffer == nil, state.awayReturn == nil, !state.isDayEnded,
                   let suggestion = state.suggestedNextSession() {
             SuggestionRow(state: state, suggestion: suggestion)
         }

@@ -1,32 +1,18 @@
 import SwiftUI
 
-/// The stretch of days the habits page covers.
-enum HabitRange: String, CaseIterable, Identifiable {
-    case fourteenDays = "14d"
-    case thirtyDays = "30d"
-    case allTime = "All"
-    case custom = "Custom"
-
-    var id: String { rawValue }
-}
-
-/// The habits page. A choice of stretch along the top — the last fourteen
-/// days, thirty, everything, or dates of your own — and for it, top to
-/// bottom: how the habits went overall, the grid of every habit's days, a
-/// graph of each day's ticks, and each habit's share of the days it was kept.
+/// The habits page: the last twenty-eight days, as the Sleep page has its
+/// nights, and for them, top to bottom — each part under a rule: how the
+/// habits went overall, the grid of every habit's days, a graph of each day's
+/// ticks, and each habit's share of the days it was kept.
 ///
 /// The grid is laid out as the habit widgets are: a row per habit — its icon
-/// and name, its days as cells in its own colour, its streak — and today,
-/// when the stretch reaches it, set apart at the right as a full square to
-/// tick. Tap any cell to tick or untick that day.
+/// and name, its days as cells in its own colour, today's the last of them,
+/// its streak. It only shows: habits are ticked off on the Day page.
 struct HabitView: View {
     @Bindable var state: AppState
-    @State private var range: HabitRange = .fourteenDays
-    @State private var customStart = Calendar.current.date(byAdding: .day, value: -6,
-                                                           to: Calendar.current.startOfDay(for: Date()))!
-    @State private var customEnd = Calendar.current.startOfDay(for: Date())
 
     static let maxWidth: CGFloat = 760
+    static let dayCount = 28
 
     var body: some View {
         let habits = state.habitStore.enabledHabits
@@ -53,92 +39,43 @@ struct HabitView: View {
 
     @ViewBuilder
     private func content(habits: [Habit], now: Date) -> some View {
-        let period = period(now: now)
+        let period = TrailingRows.row(days: Self.dayCount, today: now)
         let stats = PeriodSummary.stats(period: period, habitStore: state.habitStore,
                                         sleepStore: state.sleepStore, today: now)
-        VStack(alignment: .leading, spacing: 28) {
-            VStack(alignment: .leading, spacing: 12) {
-                rangePicker
-                if range == .custom { customDates(now: now) }
-                Text(period.label)
-                    .font(.system(size: 14))
-                    .foregroundStyle(Theme.textSecondary)
-            }
-            .padding(.horizontal, 16)
+        VStack(alignment: .leading, spacing: 0) {
+            Text(period.label)
+                .font(.system(size: 14))
+                .foregroundStyle(Theme.textSecondary)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 14)
 
             HabitOverview(stats: stats)
                 .padding(.horizontal, 16)
 
-            HabitTrailGrid(state: state, habits: habits,
-                           days: period.days.filter { $0.date <= Calendar.current.startOfDay(for: now) })
+            rule
+
+            HabitTrailGrid(state: state, habits: habits, days: period.days)
+
+            rule
 
             HabitKeptChart(state: state, habits: habits, period: period, now: now)
                 .padding(.horizontal, 16)
+
+            rule
 
             HabitShares(habits: habits, stats: stats)
                 .padding(.horizontal, 16)
         }
     }
 
-    /// The four stretches, as one row of capsules.
-    private var rangePicker: some View {
-        HStack(spacing: 6) {
-            ForEach(HabitRange.allCases) { option in
-                Button {
-                    range = option
-                } label: {
-                    Text(option.rawValue)
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(range == option ? Theme.textPrimary : Theme.textSecondary)
-                        .padding(.horizontal, 14)
-                        .frame(height: Theme.controlHeight)
-                        .background(Capsule().fill(range == option ? Theme.controlHover : .clear))
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(range == option ? .isSelected : [])
-            }
-        }
-    }
-
-    /// From one past date to another.
-    private func customDates(now: Date) -> some View {
-        HStack(spacing: 8) {
-            Text("From")
-                .font(.system(size: 15))
-                .foregroundStyle(Theme.textSecondary)
-            DateChip(date: customStart) { picked in
-                customStart = picked
-                if customEnd < picked { customEnd = picked }
-            }
-            Text("to")
-                .font(.system(size: 15))
-                .foregroundStyle(Theme.textSecondary)
-            DateChip(date: customEnd) { picked in
-                customEnd = picked
-                if customStart > picked { customStart = picked }
-            }
-        }
-    }
-
-    private func period(now: Date) -> PeriodRow {
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: now)
-        switch range {
-        case .fourteenDays:
-            return TrailingRows.row(days: 14, today: now)
-        case .thirtyDays:
-            return TrailingRows.row(days: 30, today: now)
-        case .allTime:
-            return AllTimeRows.row(from: state.habitStore.earliestCompletionDate, today: now)
-        case .custom:
-            let start = min(calendar.startOfDay(for: customStart), today)
-            let end = max(start, min(calendar.startOfDay(for: customEnd), today))
-            let count = (calendar.dateComponents([.day], from: start, to: end).day ?? 0) + 1
-            return PeriodRows.row(start: start, dayCount: count,
-                                  label: PeriodRows.rangeLabel(from: start, to: end, today: today),
-                                  isCurrent: end == today, today: now)
-        }
+    /// The line between two of the page's parts, with its own air either
+    /// side.
+    private var rule: some View {
+        Rectangle()
+            .fill(Theme.divider)
+            .frame(height: 1)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 24)
     }
 
     private var emptyState: some View {
@@ -230,47 +167,36 @@ private struct HabitShares: View {
     }
 }
 
-/// The habits and their days: the names fixed on the left, then the days
-/// behind today as narrow cells — as many as the width holds, as the 14- and
-/// 30-day pages draw them — scrolling back to the first one on record; then,
-/// set apart and fixed, today as a full square to tick; then the streaks.
+/// The habits and their days: the names on the left, then a column a day —
+/// today's the last, a cell like any other — sharing out whatever width is
+/// left, then the streaks. The cells only show; habits are ticked off on the
+/// Day page.
 struct HabitTrailGrid: View {
     let state: AppState
     let habits: [Habit]
     /// Oldest first, ending today.
     let days: [DayRow]
-    /// Snapshots render nothing inside a ScrollView, so they turn it off and
-    /// take the days laid out flat.
-    var scrolls = true
 
-    /// Today's square, and every row's height.
+    /// Every row's height.
     static let cell: CGFloat = 24
-    /// A past day's width: narrow, so a phone shows weeks of them at once.
-    static let pastWidth: CGFloat = 8
     static let gap: CGFloat = 3
     static let rowGap: CGFloat = 8
     static let nameWidth: CGFloat = 112
 
     var body: some View {
         let streaks = habits.map { state.habitStore.streak(for: $0.id) }
-        // Today stands apart only when the stretch reaches it.
-        let today = days.last?.isToday == true ? days.last : nil
-        let past = today == nil ? days : Array(days.dropLast())
         HStack(alignment: .top, spacing: 10) {
             names
-            Group {
-                if scrolls {
-                    ScrollView(.horizontal, showsIndicators: false) { columns(past, width: Self.pastWidth) }
-                        // The most recent days are the ones you came for.
-                        .defaultScrollAnchor(.trailing)
-                } else {
-                    columns(past, width: Self.pastWidth)
+            HStack(alignment: .top, spacing: Self.gap) {
+                ForEach(days) { day in
+                    VStack(spacing: Self.rowGap) {
+                        ForEach(habits) { habit in
+                            cell(habit, day)
+                        }
+                    }
                 }
             }
-            if let today {
-                columns([today], width: Self.cell)
-                    .padding(.leading, 8)
-            }
+            .frame(maxWidth: .infinity)
             streakColumn(streaks)
         }
         .padding(.horizontal, 16)
@@ -294,33 +220,15 @@ struct HabitTrailGrid: View {
         .frame(width: Self.nameWidth, alignment: .leading)
     }
 
-    /// A column a day, a cell for each habit.
-    private func columns(_ days: [DayRow], width: CGFloat) -> some View {
-        LazyHStack(alignment: .top, spacing: Self.gap) {
-            ForEach(days) { day in
-                VStack(spacing: Self.rowGap) {
-                    ForEach(habits) { habit in
-                        cell(habit, day, width: width)
-                    }
-                }
-                .id(day.key)
-            }
-        }
-    }
-
-    private func cell(_ habit: Habit, _ day: DayRow, width: CGFloat) -> some View {
+    private func cell(_ habit: Habit, _ day: DayRow) -> some View {
         let kept = state.habitStore.isCompleted(habit.id, on: day.key)
-        return Button {
-            state.habitStore.setCompleted(!kept, habitId: habit.id, on: day.key)
-        } label: {
-            RoundedRectangle(cornerRadius: Theme.radius)
-                .fill(kept ? habit.color : Theme.cellEmpty)
-                .frame(width: width, height: Self.cell)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(habit.name), \(day.date.formatted(.dateTime.weekday(.wide).month(.wide).day()))")
-        .accessibilityValue(kept ? "Kept" : "Not kept")
+        return RoundedRectangle(cornerRadius: Theme.radius)
+            .fill(kept ? habit.color : Theme.cellEmpty)
+            .frame(maxWidth: .infinity)
+            .frame(height: Self.cell)
+            .accessibilityElement()
+            .accessibilityLabel("\(habit.name), \(day.date.formatted(.dateTime.weekday(.wide).month(.wide).day()))")
+            .accessibilityValue(kept ? "Kept" : "Not kept")
     }
 
     private func streakColumn(_ streaks: [Int]) -> some View {
