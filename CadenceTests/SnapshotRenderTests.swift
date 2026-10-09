@@ -132,6 +132,25 @@ final class SnapshotRenderTests: XCTestCase {
                         preferences: preferences)
     }
 
+    /// Each settings tab on its own, at the Mac's settings measure, to check
+    /// the spacing between groups and what hides when a switch is off.
+    func testRenderSettingsTabs() {
+        let state = seededState()
+        state.preferences.autopilotLevel = .off
+        for tab in SettingsTab.available {
+            render(SettingsContent(state: state, tab: tab).frame(maxHeight: .infinity, alignment: .top),
+                   name: "6d-settings-\(tab.rawValue)", canvas: CGSize(width: 720, height: 1800))
+        }
+        // The switches off, so everything that hangs on them goes.
+        state.preferences.suggestionsEnabled = false
+        state.preferences.breakBlocksWorkSites = false
+        state.idleNudgesEnabled = false
+        render(SettingsContent(state: state, tab: .focus).frame(maxHeight: .infinity, alignment: .top),
+               name: "6d-settings-focus-off", canvas: CGSize(width: 720, height: 1800))
+        render(SettingsContent(state: state, tab: .sessions).frame(maxHeight: .infinity, alignment: .top),
+               name: "6d-settings-sessions-off", canvas: CGSize(width: 720, height: 1800))
+    }
+
     /// The break's light at points through a breath, growing out of the
     /// dark: nothing at the bottom, an ember, halfway, and full.
     func testRenderBreathingLight() {

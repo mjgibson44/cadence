@@ -31,10 +31,9 @@ enum Autopilot {
 
         var detail: String {
             switch self {
-            case .off: "No morning plan. Every session is started by hand."
-            case .suggest: "A plan each morning, and what’s next in the bar. Nothing interrupts you."
-            case .guide: "A plan each morning, and a prompt 30 seconds before each change. "
-                + "Nothing switches until you do — a session you keep going stays what it is."
+            case .off: "No plan. Start sessions yourself."
+            case .suggest: "A morning plan, with what’s next in the bar."
+            case .guide: "A morning plan, and a prompt before each change."
             }
         }
     }

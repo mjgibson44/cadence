@@ -9,14 +9,27 @@ struct CalendarRolesList: View {
     @Bindable var state: AppState
 
     var body: some View {
+        let calendars = state.calendarService.availableCalendars()
+        let shared = Self.sharedTitles(calendars.map(\.title))
         VStack(alignment: .leading, spacing: 14) {
-            ForEach(state.calendarService.availableCalendars(), id: \.calendarIdentifier) { calendar in
-                row(calendar)
+            ForEach(calendars, id: \.calendarIdentifier) { calendar in
+                row(calendar, showsAccount: shared.contains(calendar.title))
             }
         }
     }
 
-    private func row(_ calendar: EKCalendar) -> some View {
+    /// The names more than one calendar goes by — the only rows that need
+    /// their account under them to be told apart.
+    static func sharedTitles(_ titles: [String]) -> Set<String> {
+        var seen = Set<String>()
+        var shared = Set<String>()
+        for title in titles where !seen.insert(title).inserted {
+            shared.insert(title)
+        }
+        return shared
+    }
+
+    private func row(_ calendar: EKCalendar, showsAccount: Bool) -> some View {
         HStack(spacing: 12) {
             RoundedRectangle(cornerRadius: Theme.radius)
                 .fill(Color(cgColor: calendar.cgColor))
@@ -25,8 +38,9 @@ struct CalendarRolesList: View {
                 Text(calendar.title)
                     .font(SettingsFont.label)
                     .foregroundStyle(Theme.textPrimary)
-                // Two accounts often both have a calendar called "Calendar".
-                if let account = calendar.source?.title, !account.isEmpty {
+                // Two accounts often both have a calendar called "Calendar";
+                // a name that's unique needs nothing under it.
+                if showsAccount, let account = calendar.source?.title, !account.isEmpty {
                     Text(account)
                         .font(SettingsFont.detail)
                         .foregroundStyle(Theme.textSecondary)

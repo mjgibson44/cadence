@@ -21,51 +21,99 @@ struct IdealDayEditor: View {
 
     private static let lengths = [10, 15, 20, 30, 45, 60, 75, 90, 120]
 
+    /// Off in the first-run flow, whose step before this one asks for both
+    /// lengths already.
+    var showsBlockLengths = true
+
     var body: some View {
         let template = state.template(for: dayType)
-        VStack(alignment: .leading, spacing: 20) {
-            FlowLayout(spacing: 10) {
-                ForEach(DayType.allCases) { type in
-                    dayTypeChip(type)
+        VStack(alignment: .leading, spacing: SettingsLayout.groupSpacing) {
+            SettingsGroup {
+                // The day kinds and "Describe it instead…" on one line where
+                // there's room, the button under them where there isn't.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 10) {
+                        dayTypeChips
+                        Spacer(minLength: 8)
+                        describeButton
+                    }
+                    VStack(alignment: .leading, spacing: SettingsLayout.rowSpacing) {
+                        dayTypeChips
+                        describeButton
+                    }
+                }
+                describePanel
+            }
+
+            SettingsGroup {
+                finishByLine(template)
+                VStack(alignment: .leading, spacing: 18) {
+                    ForEach(template.anchors) { anchor in
+                        anchorRow(anchor, in: template)
+                    }
                 }
             }
 
-            describeSection
+            SettingsGroup {
+                SettingToggle(label: "Sit / stand",
+                              help: "Stand-up prompts on this kind of day.",
+                              isOn: binding(\.sitStand))
+                if showsBlockLengths {
+                    SettingStepper(
+                        label: "Focus block",
+                        help: "Focus fills the rest of the day in blocks this long.",
+                        value: Binding(get: { state.preferences.focusBlockMinutes },
+                                       set: { state.preferences.focusBlockMinutes = $0 }),
+                        range: PreferencesStore.Limits.blockMinutes
+                    )
+                    SettingStepper(
+                        label: "Break length",
+                        help: "The break between focus blocks, on every kind of day.",
+                        value: Binding(get: { state.preferences.breakBlockMinutes },
+                                       set: { state.preferences.breakBlockMinutes = $0 }),
+                        range: PreferencesStore.Limits.blockMinutes
+                    )
+                }
+            }
 
-            SettingTime(
-                label: "Finish by",
-                detail: "The day starts whenever you start it, and the plan runs from then to here. "
-                    + "Change it for one day on the morning page."
-                    + (dayType == .home ? " Also when the idle reminder goes quiet." : ""),
-                minute: binding(\.endMinute)
-            )
+            learnedSection
+        }
+    }
 
-            VStack(alignment: .leading, spacing: 18) {
-                ForEach(template.anchors) { anchor in
-                    anchorRow(anchor, in: template)
+    private var dayTypeChips: some View {
+        HStack(spacing: 10) {
+            ForEach(DayType.allCases) { type in
+                dayTypeChip(type)
+            }
+        }
+    }
+
+    /// "Finish by", its time and "Add something" on one line — the head of
+    /// the list of timed things under it — or the add under the time where
+    /// the page is too narrow for all three.
+    private func finishByLine(_ template: DayTemplate) -> some View {
+        let label = SettingLabel(
+            text: "Finish by",
+            help: "The plan runs from whenever you start until this time. "
+                + "Change it for one day on the morning page."
+                + (dayType == .home ? " Also when the idle reminder goes quiet." : "")
+        )
+        let time = TimeOfDayField(minute: binding(\.endMinute))
+            .accessibilityLabel("Finish by")
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                label
+                time
+                Spacer(minLength: 8)
+                addMenu(template)
+            }
+            VStack(alignment: .leading, spacing: SettingsLayout.rowSpacing) {
+                HStack(spacing: 10) {
+                    label
+                    time
                 }
                 addMenu(template)
             }
-
-            SettingToggle(label: "Sit / stand",
-                          detail: "Stand-up prompts run on this kind of day.",
-                          isOn: binding(\.sitStand))
-
-            SettingStepper(
-                label: "Break length",
-                detail: "The break between focus blocks, on every kind of day.",
-                value: Binding(get: { state.preferences.breakBlockMinutes },
-                               set: { state.preferences.breakBlockMinutes = $0 }),
-                range: PreferencesStore.Limits.blockMinutes
-            )
-
-            learnedSection
-
-            Text("Focus fills everything else, in blocks the length set under Recommendations "
-                 + "with a break between each, and the plan works around your calendar.")
-                .font(SettingsFont.detail)
-                .foregroundStyle(Theme.textTertiary)
-                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
@@ -105,48 +153,52 @@ struct IdealDayEditor: View {
     /// this device. The list is still what's saved — this only fills it — and
     /// anything the sentence said that the list can't hold is said back.
     @ViewBuilder
-    private var describeSection: some View {
+    private var describeButton: some View {
+        if OnDeviceLanguage.isAvailable && !isDescribing {
+            ChipButton(label: "Describe it instead…") {
+                isDescribing = true
+                readError = nil
+            }
+        }
+    }
+
+    /// The sentence being written, and what came of the last one.
+    @ViewBuilder
+    private var describePanel: some View {
         if OnDeviceLanguage.isAvailable {
-            VStack(alignment: .leading, spacing: 10) {
-                if isDescribing {
-                    TextEditor(text: $description)
-                        .font(.system(size: 16))
-                        .scrollContentBackground(.hidden)
-                        .padding(8)
-                        .frame(minHeight: 90)
-                        .background(Theme.control)
-                        .clipShape(RoundedRectangle(cornerRadius: 14))
-                        .accessibilityLabel("Describe your \(dayType.label.lowercased())")
-                    Text("Like: “I work out around 11, lunch after, and wrap up by 4:30.”")
-                        .font(SettingsFont.detail)
-                        .foregroundStyle(Theme.textTertiary)
-                    HStack(spacing: 8) {
-                        ChipButton(label: isReading ? "Reading…" : "Fill in", prominent: true) { fill() }
-                            .disabled(isReading || description.trimmingCharacters(in: .whitespaces).isEmpty)
-                        ChipButton(label: "Cancel") { isDescribing = false }
-                    }
-                } else {
-                    ChipButton(label: "Describe it instead…") {
-                        isDescribing = true
-                        readError = nil
-                    }
+            if isDescribing {
+                TextEditor(text: $description)
+                    .font(.system(size: 16))
+                    .scrollContentBackground(.hidden)
+                    .padding(8)
+                    .frame(minHeight: 90)
+                    .background(Theme.control)
+                    .clipShape(RoundedRectangle(cornerRadius: 14))
+                    .accessibilityLabel("Describe your \(dayType.label.lowercased())")
+                Text("Like: “I work out around 11, lunch after, and wrap up by 4:30.”")
+                    .font(SettingsFont.detail)
+                    .foregroundStyle(Theme.textTertiary)
+                HStack(spacing: 8) {
+                    ChipButton(label: isReading ? "Reading…" : "Fill in", prominent: true) { fill() }
+                        .disabled(isReading || description.trimmingCharacters(in: .whitespaces).isEmpty)
+                    ChipButton(label: "Cancel") { isDescribing = false }
                 }
-                if let lastFill {
-                    Text("Filled in from your description."
-                         + (lastFill.unused.isEmpty ? "" : " Couldn’t use: " + lastFill.unused.joined(separator: "; ") + "."))
-                        .font(SettingsFont.detail)
-                        .foregroundStyle(Theme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    ChipButton(label: "Undo") {
-                        state.updateTemplate(lastFill.previous)
-                        self.lastFill = nil
-                    }
+            }
+            if let lastFill {
+                Text("Filled in from your description."
+                     + (lastFill.unused.isEmpty ? "" : " Couldn’t use: " + lastFill.unused.joined(separator: "; ") + "."))
+                    .font(SettingsFont.detail)
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                ChipButton(label: "Undo") {
+                    state.updateTemplate(lastFill.previous)
+                    self.lastFill = nil
                 }
-                if let readError {
-                    Text(readError)
-                        .font(SettingsFont.detail)
-                        .foregroundStyle(Theme.statusWarn)
-                }
+            }
+            if let readError {
+                Text(readError)
+                    .font(SettingsFont.detail)
+                    .foregroundStyle(Theme.statusWarn)
             }
         }
     }
@@ -196,9 +248,9 @@ struct IdealDayEditor: View {
     @ViewBuilder
     private var learnedSection: some View {
         let learning = learning
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: SettingsLayout.rowSpacing) {
             SettingToggle(label: "Learn from my days",
-                          detail: "The plan adjusts to what you actually do on normal days of this kind — "
+                          help: "The plan adjusts to what you actually do on normal days of this kind — "
                               + "never from a “different” day.",
                           isOn: Binding(get: { state.preferences.learnsFromDays },
                                         set: { state.preferences.learnsFromDays = $0 }))

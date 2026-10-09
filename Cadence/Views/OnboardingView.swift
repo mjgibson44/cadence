@@ -220,7 +220,7 @@ struct OnboardingStepBody: View {
         case .rhythm: rhythmStep
         case .idealDay:
             #if os(macOS)
-            IdealDayEditor(state: state)
+            IdealDayEditor(state: state, showsBlockLengths: false)
             #else
             EmptyView()
             #endif
