@@ -20,7 +20,6 @@ struct DayDraft: Equatable {
         var minutes: Int
     }
 
-    var start: String
     var end: String
     var items: [Item]
     var standingDesk: Bool
@@ -34,7 +33,6 @@ struct DayDraft: Equatable {
                  typeId: (Kind) -> String?) -> (template: DayTemplate, unused: [String]) {
         var template = base
         var unused = self.unused.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-        if let minute = Self.minute(start) { template.startMinute = minute }
         if let minute = Self.minute(end) { template.endMinute = minute }
         template.sitStand = standingDesk
 

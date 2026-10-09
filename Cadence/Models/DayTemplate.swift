@@ -1,18 +1,20 @@
 import Foundation
 
 /// A day as you'd like it to go, independent of what the calendar says: when
-/// it starts and ends, the few things that have a time of their own (a
-/// workout, lunch, a wrap-up), and whether you're at a standing desk. Focus
-/// and breaks fill whatever's left, so they aren't listed here.
+/// it ends, the few things that have a time of their own (a workout, lunch, a
+/// wrap-up), and whether you're at a standing desk. Focus and breaks fill
+/// whatever's left, so they aren't listed here.
+///
+/// There's no start: the day starts when you start it — up early, the plan
+/// runs from then — so only the end is worth saying.
 ///
 /// One per `DayType`. The planner turns it, plus today's calendar, into a
 /// plan — recomputed whenever anything changes, never edited by hand.
 struct DayTemplate: Codable, Equatable {
     var dayType: DayType
-    /// Minutes from midnight. The home day's are the working hours in
-    /// preferences — see `AppState.template(for:)` — so they're never stored
-    /// in two places that could disagree.
-    var startMinute: Int
+    /// When the day finishes, in minutes from midnight. The home day's is the
+    /// end of the working hours in preferences — see `AppState.template(for:)`
+    /// — so it's never stored in two places that could disagree.
     var endMinute: Int
     /// Listed in the order they matter: when two want the same time, the
     /// earlier one gets it.
@@ -27,7 +29,7 @@ struct DayTemplate: Codable, Equatable {
             let workout = DayAnchor(id: "workout", name: "Workout", typeId: "move",
                                     timing: .at(minute: 11 * 60), minutes: 60, flexibility: .half)
             return DayTemplate(
-                dayType: .home, startMinute: 8 * 60, endMinute: 16 * 60 + 30,
+                dayType: .home, endMinute: 16 * 60 + 30,
                 anchors: [
                     workout,
                     DayAnchor(id: "lunch", name: "Lunch", typeId: "needs",
@@ -38,7 +40,7 @@ struct DayTemplate: Codable, Equatable {
                 sitStand: true)
         case .office:
             return DayTemplate(
-                dayType: .office, startMinute: 9 * 60, endMinute: 17 * 60,
+                dayType: .office, endMinute: 17 * 60,
                 anchors: [
                     DayAnchor(id: "lunch", name: "Lunch", typeId: "needs",
                               timing: .at(minute: 12 * 60 + 30), minutes: 45, flexibility: .half),

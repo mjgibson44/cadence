@@ -36,15 +36,21 @@ struct DayContext: Codable, Equatable {
     var skippedMorning: Bool
     /// "End my day": the plan's over and Cadence is quiet until tomorrow.
     var endedAt: Date?
+    /// When this one day should finish, in minutes from midnight, set on the
+    /// morning sheet — up at six, you might be done by two. Nil keeps the
+    /// ideal day's end.
+    var endMinute: Int?
 
     init(dateKey: String, dayType: DayType? = nil, isUnusual: Bool = false,
-         startedAt: Date? = nil, skippedMorning: Bool = false, endedAt: Date? = nil) {
+         startedAt: Date? = nil, skippedMorning: Bool = false, endedAt: Date? = nil,
+         endMinute: Int? = nil) {
         self.dateKey = dateKey
         self.dayType = dayType
         self.isUnusual = isUnusual
         self.startedAt = startedAt
         self.skippedMorning = skippedMorning
         self.endedAt = endedAt
+        self.endMinute = endMinute
     }
 
     /// The morning has been answered one way or the other — ending the day
@@ -58,7 +64,7 @@ struct DayContext: Codable, Equatable {
     var isEmpty: Bool { dayType == nil && !isUnusual && !isMorningHandled }
 
     private enum CodingKeys: String, CodingKey {
-        case dateKey, dayType, isUnusual, startedAt, skippedMorning, endedAt
+        case dateKey, dayType, isUnusual, startedAt, skippedMorning, endedAt, endMinute
     }
 
     /// Hand-written so a day type added by a later build reads as "not said"
@@ -73,5 +79,6 @@ struct DayContext: Codable, Equatable {
         startedAt = try container.decodeIfPresent(Date.self, forKey: .startedAt)
         skippedMorning = try container.decodeIfPresent(Bool.self, forKey: .skippedMorning) ?? false
         endedAt = try container.decodeIfPresent(Date.self, forKey: .endedAt)
+        endMinute = try container.decodeIfPresent(Int.self, forKey: .endMinute)
     }
 }

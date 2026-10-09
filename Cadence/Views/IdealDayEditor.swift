@@ -1,8 +1,9 @@
 #if os(macOS)
 import SwiftUI
 
-/// Your ideal day as a short list: the hours, the few things with a time of
-/// their own, and whether there's a standing desk — for each kind of day.
+/// Your ideal day as a short list: when it finishes, the few things with a
+/// time of their own, and whether there's a standing desk — for each kind of
+/// day. No start: the day starts whenever you start it.
 /// Shared by Settings and the first-run flow.
 ///
 /// A list rather than free text because the planner needs exact values, and
@@ -31,11 +32,12 @@ struct IdealDayEditor: View {
 
             describeSection
 
-            SettingTimeRange(
-                label: "Hours",
-                detail: dayType == .home ? "Also the hours the idle reminder keeps." : nil,
-                startMinute: binding(\.startMinute),
-                endMinute: binding(\.endMinute)
+            SettingTime(
+                label: "Finish by",
+                detail: "The day starts whenever you start it, and the plan runs from then to here. "
+                    + "Change it for one day on the morning page."
+                    + (dayType == .home ? " Also when the idle reminder goes quiet." : ""),
+                minute: binding(\.endMinute)
             )
 
             VStack(alignment: .leading, spacing: 18) {
@@ -115,7 +117,7 @@ struct IdealDayEditor: View {
                         .background(Theme.control)
                         .clipShape(RoundedRectangle(cornerRadius: 14))
                         .accessibilityLabel("Describe your \(dayType.label.lowercased())")
-                    Text("Like: “I start at 8, work out around 11, lunch after, and wrap up by 4:30.”")
+                    Text("Like: “I work out around 11, lunch after, and wrap up by 4:30.”")
                         .font(SettingsFont.detail)
                         .foregroundStyle(Theme.textTertiary)
                     HStack(spacing: 8) {
@@ -211,20 +213,6 @@ struct IdealDayEditor: View {
                     learnedNote(focus.because + ".") {
                         ChipButton(label: "Keep mine") { state.keepMine(focusKey, over: focus.value) }
                     }
-                }
-            }
-
-            let startKey = "\(dayType.rawValue).start"
-            if let start = learning.startMinute, !state.isHidden(startKey),
-               abs(start.value - state.template(for: dayType).startMinute) >= 15 {
-                learnedNote(start.because + ".") {
-                    ChipButton(label: "Start at \(TimeFormatting.compactClock(minutesFromMidnight: start.value))") {
-                        var template = state.template(for: dayType)
-                        template.startMinute = start.value
-                        state.updateTemplate(template)
-                        state.hideSuggestion(startKey)
-                    }
-                    ChipButton(label: "Not now") { state.hideSuggestion(startKey) }
                 }
             }
 

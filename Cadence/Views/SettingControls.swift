@@ -161,6 +161,31 @@ struct SettingTimeRange: View {
     }
 }
 
+/// One clock time with its label, like `SettingTimeRange` with a single end.
+struct SettingTime: View {
+    let label: String
+    var detail: String? = nil
+    @Binding var minute: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(label)
+                    .font(SettingsFont.label)
+                    .foregroundStyle(Theme.textPrimary)
+                if let detail {
+                    Text(detail)
+                        .font(SettingsFont.detail)
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            TimeOfDayField(minute: $minute)
+                .accessibilityLabel(label)
+        }
+    }
+}
+
 /// A wall-clock time on a capsule, optionally captioned — "From 8:00".
 struct TimeOfDayField: View {
     var caption: String? = nil

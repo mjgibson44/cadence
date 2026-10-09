@@ -28,10 +28,10 @@ final class LanguageTests: XCTestCase {
         XCTAssertNil(DayDraft.minute("25:00"))
     }
 
-    /// "I start at 8, work out around 11, lunch after, wrap up by 4:30."
+    /// "I work out around 11, lunch after, and wrap up by 4:30."
     func testTheExampleDayBecomesTheList() {
         let draft = DayDraft(
-            start: "08:00", end: "16:30",
+            end: "16:30",
             items: [
                 .init(name: "Workout", kind: .workout, time: "11:00", followsPrevious: false, endsDay: false, minutes: 60),
                 .init(name: "Lunch", kind: .meal, time: "", followsPrevious: true, endsDay: false, minutes: 45),
@@ -40,7 +40,6 @@ final class LanguageTests: XCTestCase {
             standingDesk: true, unused: [])
         let (template, unused) = draft.applied(to: .defaults(for: .office), typeId: typeId)
         XCTAssertTrue(unused.isEmpty)
-        XCTAssertEqual(template.startMinute, 480)
         XCTAssertEqual(template.endMinute, 990)
         XCTAssertTrue(template.sitStand)
         XCTAssertEqual(template.anchors.map(\.name), ["Workout", "Lunch", "Wrap up"])
@@ -52,7 +51,7 @@ final class LanguageTests: XCTestCase {
     /// Anything it can't hold is said back, never silently dropped.
     func testWhatDoesntFitIsSaidBack() {
         let draft = DayDraft(
-            start: "", end: "",
+            end: "",
             items: [
                 .init(name: "Walk the dog", kind: .other, time: "15:00", followsPrevious: false, endsDay: false, minutes: 30),
                 .init(name: "Gym", kind: .workout, time: "", followsPrevious: false, endsDay: false, minutes: 60),
@@ -61,7 +60,7 @@ final class LanguageTests: XCTestCase {
         let base = DayTemplate.defaults(for: .home)
         let (template, unused) = draft.applied(to: base, typeId: typeId)
         XCTAssertEqual(template.anchors, base.anchors, "nothing usable, so the list stays as it was")
-        XCTAssertEqual(template.startMinute, base.startMinute)
+        XCTAssertEqual(template.endMinute, base.endMinute)
         XCTAssertEqual(unused, ["no meetings on Fridays", "Walk the dog", "Gym (no time given)"])
     }
 

@@ -1133,13 +1133,12 @@ final class AppState {
 
     // MARK: - The ideal day and its plan
 
-    /// The ideal day for a day type. The home day's hours are the working
-    /// hours in preferences — the window the idle reminder keeps — so the two
-    /// can never disagree.
+    /// The ideal day for a day type. The home day's end is the end of the
+    /// working hours in preferences — the window the idle reminder keeps — so
+    /// the two can never disagree.
     func template(for dayType: DayType) -> DayTemplate {
         var template = dayTemplateStore.template(for: dayType)
         if dayType == .home {
-            template.startMinute = preferences.workdayStartMinute
             template.endMinute = preferences.workdayEndMinute
         }
         // A meal still on the shipped Needs type runs as your meal type, so
@@ -1157,7 +1156,6 @@ final class AppState {
 
     func updateTemplate(_ template: DayTemplate) {
         if template.dayType == .home {
-            preferences.workdayStartMinute = template.startMinute
             preferences.workdayEndMinute = template.endMinute
         }
         dayTemplateStore.update(template)
@@ -1166,6 +1164,20 @@ final class AppState {
 
     var todayContext: DayContext {
         dayContextStore.context(for: DayRows.key(for: Date()))
+    }
+
+    /// When a day finishes: what was said for it on the morning sheet, or its
+    /// kind's ideal end.
+    func endMinute(of context: DayContext) -> Int {
+        context.endMinute ?? template(for: context.resolvedDayType).endMinute
+    }
+
+    /// Today has been started, isn't over, and hasn't reached its end — so
+    /// it's a working day now, however early it began.
+    func isDayUnderWay(at now: Date = Date()) -> Bool {
+        let context = dayContextStore.context(for: DayRows.key(for: now))
+        guard context.startedAt != nil, context.endedAt == nil else { return false }
+        return TimeFormatting.minutesFromMidnight(of: now) < endMinute(of: context)
     }
 
     /// Sit/stand runs for a type that wants it, on a day that has a standing
@@ -1189,9 +1201,10 @@ final class AppState {
 
     #if os(macOS)
     /// What the plan would be for a choice on the morning sheet, before it's
-    /// made.
-    func previewPlan(for choice: MorningChoice, now: Date = Date()) -> DayPlan {
-        DayPlanner.plan(planInput(for: choice.dayType, different: choice == .different, now: now))
+    /// made — finishing at `endMinute` when one's been set for the day.
+    func previewPlan(for choice: MorningChoice, endMinute: Int? = nil, now: Date = Date()) -> DayPlan {
+        DayPlanner.plan(planInput(for: choice.dayType, different: choice == .different,
+                                  endMinute: endMinute, now: now))
     }
 
     #endif
@@ -1216,7 +1229,8 @@ final class AppState {
             pinnedAnchors = [:]
             planChange = nil
         }
-        let input = planInput(for: context.resolvedDayType, different: context.isUnusual, now: now)
+        let input = planInput(for: context.resolvedDayType, different: context.isUnusual,
+                              endMinute: context.endMinute, now: now)
         let plan = DayPlanner.plan(input)
         if let previous = todayPlan, plan != previous,
            let change = DayPlanner.change(from: previous, to: plan, now: now,
@@ -1260,8 +1274,10 @@ final class AppState {
         planChange = nil
     }
 
-    private func planInput(for dayType: DayType, different: Bool, now: Date) -> DayPlanner.Input {
+    private func planInput(for dayType: DayType, different: Bool, endMinute: Int?,
+                           now: Date) -> DayPlanner.Input {
         var template = template(for: dayType)
+        if let endMinute { template.endMinute = endMinute }
         let types = sessionTypeStore.orderedTypes
         let focusTypeId = sessionType(for: .focusHold)?.id ?? "focus"
         // What your days have shown, where you haven't said to keep your own.
@@ -1414,8 +1430,9 @@ final class AppState {
         let key = DayRows.key(for: yesterday)
         guard let context = dayContextStore.contexts[key], context.startedAt != nil, !context.isUnusual,
               !isHidden("unusual.\(key)", now: now) else { return nil }
-        let template = template(for: context.resolvedDayType)
-        let hours = max(60, template.endMinute - template.startMinute)
+        // From when it was really started to when it was meant to finish.
+        let started = context.startedAt.map(TimeFormatting.minutesFromMidnight(of:)) ?? 0
+        let hours = max(60, endMinute(of: context) - started)
         let focus = statsStore.allDays.first { $0.date == key }?
             .minutes(for: sessionType(for: .focusHold)?.id ?? "focus") ?? 0
         let wavedOff = pilotLog.events().filter { event in
@@ -1440,16 +1457,16 @@ final class AppState {
 
     /// Today's shape in plain facts, for the morning note. Worked out here so
     /// the model only has to say them, never find them.
-    func morningFacts(for choice: MorningChoice, plan: DayPlan, now: Date = Date()) -> String {
+    func morningFacts(for choice: MorningChoice, plan: DayPlan, endMinute: Int? = nil,
+                      now: Date = Date()) -> String {
         func clock(_ date: Date) -> String { TimeFormatting.compactClock(of: date) }
         var lines: [String] = []
         let template = template(for: choice.dayType)
         if choice == .different {
             lines.append("Today is off the usual path: only the calendar is planned.")
         } else {
-            lines.append("Today is \(choice == .home ? "a home" : "an office") day, "
-                         + TimeFormatting.compactClock(minutesFromMidnight: template.startMinute) + "–"
-                         + TimeFormatting.compactClock(minutesFromMidnight: template.endMinute)
+            lines.append("Today is \(choice == .home ? "a home" : "an office") day, starting now and finishing by "
+                         + TimeFormatting.compactClock(minutesFromMidnight: endMinute ?? template.endMinute)
                          + (template.sitStand ? ", at a standing desk." : ", without a standing desk."))
         }
         let anchors = plan.blocks.filter { $0.source == .anchor }
@@ -1549,12 +1566,13 @@ final class AppState {
         activePanel = .morning
     }
 
-    /// "Start my day": the day becomes what was chosen, the plan is made, and
-    /// its first block starts if it's due now.
-    func startDay(as choice: MorningChoice, now: Date = Date()) {
+    /// "Start my day": the day becomes what was chosen, finishing at
+    /// `endMinute` — nil for the ideal day's end — the plan is made from now,
+    /// and its first block starts if it's due.
+    func startDay(as choice: MorningChoice, endMinute: Int? = nil, now: Date = Date()) {
         let guess = dayTypeGuess(now: now)
         dayContextStore.markStarted(choice.dayType, isUnusual: choice == .different,
-                                    at: now, for: DayRows.key(for: now))
+                                    endMinute: endMinute, at: now, for: DayRows.key(for: now))
         // A new kind of day is a new plan, not a replan of the old one.
         todayPlan = nil
         pinnedAnchors = [:]
@@ -1623,8 +1641,7 @@ final class AppState {
             if pilotOffer != nil { pilotOffer = nil }
             return
         }
-        let dayEnd = TimeOfDay.date(fromMinuteOfDay: template(for: todayContext.resolvedDayType).endMinute,
-                                    on: now)
+        let dayEnd = TimeOfDay.date(fromMinuteOfDay: endMinute(of: todayContext), on: now)
         // Asked as if you're here: a prompt already up shouldn't vanish
         // because you stepped away for a minute — it'll be there when you're
         // back. Presence only decides whether a new one is raised.
@@ -1793,8 +1810,7 @@ final class AppState {
         awayReturn = nil
         isIdleNudgeVisible = false
         dayContextStore.markEnded(now, for: DayRows.key(for: now))
-        let plannedEnd = TimeOfDay.date(fromMinuteOfDay: template(for: todayContext.resolvedDayType).endMinute,
-                                        on: now)
+        let plannedEnd = TimeOfDay.date(fromMinuteOfDay: endMinute(of: todayContext), on: now)
         pilotLog.record(.dayEnded(minutesEarly: Int(plannedEnd.timeIntervalSince(now) / 60)))
         refreshPlan(now: now)
         activePanel = .wrapUp
