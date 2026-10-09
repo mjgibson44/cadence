@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The pages: Summary, the first page, and the pages its cards open — the
+/// The pages: Home, the first page, and the pages its cards open — the
 /// Day, the habits, the nights, the last twenty-eight days' sessions, and
 /// the Summary of everything on record. The windows roll, ending today,
 /// rather than running calendar weeks and months, so only the Day page and
@@ -12,7 +12,7 @@ enum AppMode: String, CaseIterable, Identifiable, Hashable {
 
     var label: String {
         switch self {
-        case .home: "Summary"
+        case .home: "Home"
         case .day: "Today"
         case .habit: "Habits"
         case .sleep: "Sleep"
@@ -203,8 +203,8 @@ final class AppState {
     /// The session waiting to be reflected on. Non-nil puts the prompt up.
     var pendingReflection: PendingReflection?
 
-    /// The phone's + menu, a sheet rising from its +. The Mac hangs it off the
-    /// button as a popover instead.
+    /// The phone's + menu, a card of rows springing up out of its +. The Mac
+    /// hangs it off the button as a popover instead.
     var isAddMenuOpen = false
 
     #if os(iOS)
