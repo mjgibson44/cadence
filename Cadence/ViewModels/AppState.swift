@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The pages: Summary, the first page, and the pages its cards open — the
+/// The pages: Home, the first page, and the pages its cards open — the
 /// Day, the habits, the nights, the last twenty-eight days' sessions, and
 /// the Summary of everything on record. The windows roll, ending today,
 /// rather than running calendar weeks and months, so only the Day page and
@@ -12,7 +12,7 @@ enum AppMode: String, CaseIterable, Identifiable, Hashable {
 
     var label: String {
         switch self {
-        case .home: "Summary"
+        case .home: "Home"
         case .day: "Today"
         case .habit: "Habits"
         case .sleep: "Sleep"

@@ -51,6 +51,13 @@ extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
 }
 
 extension View {
+    /// A page's title in its bar, on the leading edge as the 26 releases' own
+    /// apps have it, rather than centred between the bar's buttons.
+    func phoneTitle(_ title: String) -> some View {
+        navigationTitle(title)
+            .toolbarTitleDisplayMode(.inlineLarge)
+    }
+
     /// Search and Settings as one small pair in the corner of a page's bar.
     func phoneUtilityButtons(_ state: AppState) -> some View {
         toolbar {
@@ -92,14 +99,12 @@ extension View {
             case .page(let mode):
                 ModePage(state: state, mode: mode)
                     .background(Theme.background.ignoresSafeArea())
-                    .navigationTitle(mode.label)
-                    .navigationBarTitleDisplayMode(.inline)
+                    .phoneTitle(mode.label)
                     .phoneBottomBar(state)
                     .phoneUtilityButtons(state)
             case .utility(.settings):
                 SettingsSheet(state: state, showsHeader: false)
-                    .navigationTitle(UtilityPage.settings.title)
-                    .navigationBarTitleDisplayMode(.inline)
+                    .phoneTitle(UtilityPage.settings.title)
             case .utility(.search):
                 PhoneSearchPage(state: state)
             }
@@ -119,8 +124,7 @@ private struct PhoneSearchPage: View {
     var body: some View {
         SearchResultsPage(state: state, query: query)
             .background(Theme.background.ignoresSafeArea())
-            .navigationTitle(UtilityPage.search.title)
-            .navigationBarTitleDisplayMode(.inline)
+            .phoneTitle(UtilityPage.search.title)
             .searchable(text: $query, isPresented: $isSearching, prompt: "Search entries")
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
