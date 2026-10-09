@@ -56,7 +56,7 @@ struct HomePage: View {
 
 
 #if os(iOS)
-/// The phone's first page: Summary, titled in its bar with Search and
+/// The phone's first page: Home, titled in its bar with Search and
 /// Settings in the corner, and the cards' pages — Today among them — pushed
 /// over it with a back button.
 struct HomeView: View {
@@ -65,8 +65,7 @@ struct HomeView: View {
     var body: some View {
         NavigationStack(path: $state.path) {
             HomePage(state: state)
-                .navigationTitle(AppMode.home.label)
-                .navigationBarTitleDisplayMode(.inline)
+                .phoneTitle(AppMode.home.label)
                 .phoneBottomBar(state)
                 .phoneUtilityButtons(state)
                 .phoneDestinations(state)

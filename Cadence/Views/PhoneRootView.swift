@@ -16,17 +16,19 @@ struct PhoneRootView: View {
     var body: some View {
         HomeView(state: state)
             .tint(Theme.accent)
-            .sheet(isPresented: $state.isAddMenuOpen, onDismiss: {
+            // A cover rather than an overlay: the system's controllers take
+            // touches through anything SwiftUI draws over them. Raised and
+            // lowered without its slide, so the menu can make its own entrance.
+            .fullScreenCover(isPresented: $state.isAddMenuOpen, onDismiss: {
                 chosenAdd?.action()
                 chosenAdd = nil
             }) {
-                AddMenuSheet(state: state) { item in
+                AddMenuCover(state: state) { item in
                     chosenAdd = item
-                    state.isAddMenuOpen = false
+                    AddMenuCover.setOpen(false, state)
                 }
-                .presentationDetents([.height(AddMenuSheet.height(state))])
-                .presentationDragIndicator(.visible)
-                .presentationBackground(Theme.background)
+                .presentationBackground(.clear)
+                .preferredColorScheme(.dark)
             }
             .modifier(AppChrome(state: state))
     }
@@ -49,6 +51,13 @@ extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
 }
 
 extension View {
+    /// A page's title in its bar, on the leading edge as the 26 releases' own
+    /// apps have it, rather than centred between the bar's buttons.
+    func phoneTitle(_ title: String) -> some View {
+        navigationTitle(title)
+            .toolbarTitleDisplayMode(.inlineLarge)
+    }
+
     /// Search and Settings as one small pair in the corner of a page's bar.
     func phoneUtilityButtons(_ state: AppState) -> some View {
         toolbar {
@@ -90,14 +99,12 @@ extension View {
             case .page(let mode):
                 ModePage(state: state, mode: mode)
                     .background(Theme.background.ignoresSafeArea())
-                    .navigationTitle(mode.label)
-                    .navigationBarTitleDisplayMode(.inline)
+                    .phoneTitle(mode.label)
                     .phoneBottomBar(state)
                     .phoneUtilityButtons(state)
             case .utility(.settings):
                 SettingsSheet(state: state, showsHeader: false)
-                    .navigationTitle(UtilityPage.settings.title)
-                    .navigationBarTitleDisplayMode(.inline)
+                    .phoneTitle(UtilityPage.settings.title)
             case .utility(.search):
                 PhoneSearchPage(state: state)
             }
@@ -117,8 +124,7 @@ private struct PhoneSearchPage: View {
     var body: some View {
         SearchResultsPage(state: state, query: query)
             .background(Theme.background.ignoresSafeArea())
-            .navigationTitle(UtilityPage.search.title)
-            .navigationBarTitleDisplayMode(.inline)
+            .phoneTitle(UtilityPage.search.title)
             .searchable(text: $query, isPresented: $isSearching, prompt: "Search entries")
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
@@ -224,12 +230,24 @@ private struct PhoneBottomBar: ViewModifier {
                 }
                 ToolbarItem(placement: .bottomBar) {
                     Button {
-                        state.isAddMenuOpen = true
+                        AddMenuCover.setOpen(true, state)
                     } label: {
                         Image(systemName: "plus")
                             .font(.system(size: 17, weight: .semibold))
                             .foregroundStyle(Theme.textPrimary)
                     }
+                    // Press and slide, as in Messages: the menu opens under
+                    // the finger, and letting go on a row picks it.
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 10, coordinateSpace: .global)
+                            .onChanged { value in
+                                AddMenuCover.setOpen(true, state)
+                                state.addMenuDrag = AddMenuDrag(point: value.location, ended: false)
+                            }
+                            .onEnded { value in
+                                state.addMenuDrag = AddMenuDrag(point: value.location, ended: true)
+                            }
+                    )
                     .accessibilityLabel("Add")
                 }
             }
@@ -243,6 +261,103 @@ private struct PhoneBottomBar: ViewModifier {
             ToolbarSpacer(.flexible, placement: .bottomBar)
         } else {
             ToolbarItem(placement: .bottomBar) { Spacer() }
+        }
+    }
+}
+
+// MARK: - The + menu
+
+/// Where a finger that went down on + has got to, in the window's space.
+struct AddMenuDrag: Equatable {
+    var point: CGPoint
+    /// Lifted: pick whatever is under it.
+    var ended: Bool
+}
+
+/// The phone's + menu as Messages has it: the page blurs away behind it, and
+/// the pane grows out of the corner the + sits in. A finger pressed anywhere
+/// on the pane lights the row beneath it and follows as it slides, letting go
+/// on a row picks it, and a tap off the pane puts it away. A finger that went
+/// down on + itself can slide straight up onto it.
+struct AddMenuCover: View {
+    @Bindable var state: AppState
+    /// Called once the pane has gone, with what was picked, if anything.
+    let onClose: (AddMenuItem?) -> Void
+
+    @State private var shown = false
+    @State private var isClosing = false
+    @State private var highlighted: String?
+    /// The pane in the window's space, to place a finger from + on it.
+    @State private var paneFrame: CGRect = .zero
+
+    /// Opens or closes the cover with no slide of its own.
+    static func setOpen(_ open: Bool, _ state: AppState) {
+        guard state.isAddMenuOpen != open else { return }
+        var quiet = Transaction()
+        quiet.disablesAnimations = true
+        withTransaction(quiet) { state.isAddMenuOpen = open }
+    }
+
+    var body: some View {
+        let items = AddMenuItem.all(state)
+        ZStack(alignment: .bottomTrailing) {
+            Rectangle()
+                .fill(.ultraThinMaterial)
+                .ignoresSafeArea()
+                .opacity(shown ? 1 : 0)
+                .contentShape(Rectangle())
+                .onTapGesture { close(nil) }
+                .accessibilityHidden(true)
+
+            AddMenuList(items: items, highlighted: highlighted) { close($0) }
+                .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { paneFrame = $0 }
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { track($0.location, in: items, ended: false) }
+                        .onEnded { track($0.location, in: items, ended: true) }
+                )
+                .scaleEffect(shown ? 1 : 0.15, anchor: .bottomTrailing)
+                .opacity(shown ? 1 : 0)
+                .padding(.trailing, 12)
+                .padding(.bottom, 4)
+        }
+        .sensoryFeedback(.selection, trigger: highlighted) { _, new in new != nil }
+        .accessibilityAction(.escape) { close(nil) }
+        .onAppear {
+            withAnimation(.spring(response: 0.36, dampingFraction: 0.8)) { shown = true }
+        }
+        .onChange(of: state.addMenuDrag) { _, drag in
+            guard let drag else { return }
+            if drag.ended { state.addMenuDrag = nil }
+            guard paneFrame != .zero else { return }
+            let local = CGPoint(x: drag.point.x - paneFrame.minX, y: drag.point.y - paneFrame.minY)
+            track(local, in: items, ended: drag.ended)
+        }
+    }
+
+    /// A finger at `point`, in the pane's own space: lights the row under it,
+    /// and picks it if this is where the finger lifted.
+    private func track(_ point: CGPoint, in items: [AddMenuItem], ended: Bool) {
+        guard !isClosing else { return }
+        let item = AddMenuList.item(at: point, in: items)
+        if ended {
+            highlighted = nil
+            if let item { close(item) }
+        } else if highlighted != item?.id {
+            highlighted = item?.id
+        }
+    }
+
+    private func close(_ item: AddMenuItem?) {
+        guard !isClosing else { return }
+        isClosing = true
+        withAnimation(.spring(response: 0.28, dampingFraction: 0.9)) {
+            shown = false
+            highlighted = nil
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(230))
+            onClose(item)
         }
     }
 }
