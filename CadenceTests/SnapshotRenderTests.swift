@@ -132,6 +132,25 @@ final class SnapshotRenderTests: XCTestCase {
                         preferences: preferences)
     }
 
+    /// Each settings tab on its own, at the Mac's settings measure, to check
+    /// the spacing between groups and what hides when a switch is off.
+    func testRenderSettingsTabs() {
+        let state = seededState()
+        state.preferences.autopilotLevel = .off
+        for tab in SettingsTab.available {
+            render(SettingsContent(state: state, tab: tab).frame(maxHeight: .infinity, alignment: .top),
+                   name: "6d-settings-\(tab.rawValue)", canvas: CGSize(width: 720, height: 1800))
+        }
+        // The switches off, so everything that hangs on them goes.
+        state.preferences.suggestionsEnabled = false
+        state.preferences.breakBlocksWorkSites = false
+        state.idleNudgesEnabled = false
+        render(SettingsContent(state: state, tab: .focus).frame(maxHeight: .infinity, alignment: .top),
+               name: "6d-settings-focus-off", canvas: CGSize(width: 720, height: 1800))
+        render(SettingsContent(state: state, tab: .sessions).frame(maxHeight: .infinity, alignment: .top),
+               name: "6d-settings-sessions-off", canvas: CGSize(width: 720, height: 1800))
+    }
+
     /// The break's light at points through a breath, growing out of the
     /// dark: nothing at the bottom, an ember, halfway, and full.
     func testRenderBreathingLight() {
@@ -501,10 +520,12 @@ final class SnapshotRenderTests: XCTestCase {
                name: "4b-sleep-entry-content", canvas: CGSize(width: 480, height: 420))
         render(SettingsContent(state: state), name: "6b-settings-content")
         render(SettingsSheet(state: state), name: "6c-settings-tabs", canvas: CGSize(width: 480, height: 200))
-        let addItems = AddMenuItem.all(state)
-        render(AddMenuList(items: addItems, highlighted: addItems.first?.id).padding(20),
-               name: "6e-add-menu-phone",
-               canvas: CGSize(width: AddMenuList.width + 40, height: AddMenuList.height(count: addItems.count) + 40))
+        // The list without the card's glass, which ImageRenderer never
+        // finishes drawing.
+        render(AddMenuList(state: state, metrics: .phone) { _ in }.frame(width: AddMenuCard.width),
+               name: "6e-add-menu-phone", canvas: CGSize(width: AddMenuCard.width, height: 300))
+        render(AddMenuList(state: state, metrics: .mac) { _ in }.frame(width: 220), name: "6f-add-menu-mac",
+               canvas: CGSize(width: 220, height: 280))
         // The session-type table at a phone width: three switch columns and a
         // name field have to share what's left of 393pt.
         render(SettingsContent(state: state).padding(.horizontal, 24),

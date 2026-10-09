@@ -9,6 +9,8 @@ import SwiftUI
 enum SettingsFont {
     static let sectionTitle = Font.system(size: 22, weight: .bold)
     static let label = Font.system(size: 15)
+    /// A row that heads the list under it.
+    static let heading = Font.system(size: 16, weight: .semibold)
     static let detail = Font.system(size: 13)
     /// A paragraph explaining a section or a list.
     static let body = Font.system(size: 14)
@@ -20,6 +22,108 @@ enum SettingsLayout {
     static let maxWidth: CGFloat = 640
     static let gutter: CGFloat = 24
     static let sectionPadding: CGFloat = 36
+    /// Between the rows of one group inside a section.
+    static let rowSpacing: CGFloat = 14
+    /// Between the groups of a section — wider than a row's gap, so rows that
+    /// belong together read as one thing.
+    static let groupSpacing: CGFloat = 34
+    /// Under a section's title, before its first row.
+    static let titleSpacing: CGFloat = 22
+}
+
+/// Rows that belong together inside a section, at the row spacing. A section
+/// stacks these at `SettingsLayout.groupSpacing`.
+struct SettingsGroup<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: SettingsLayout.rowSpacing) { content }
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The ⓘ beside a label, holding what the label can't say on its own — so the
+/// page shows the settings and the explanations wait to be asked for. A hover
+/// tooltip on the Mac; on a phone, which has no hover, a tap opens it.
+struct InfoTip: View {
+    let text: String
+    var size: CGFloat = 12
+    #if os(iOS)
+    @State private var isShowing = false
+    #endif
+
+    var body: some View {
+        #if os(macOS)
+        icon
+            .help(text)
+            .accessibilityLabel(text)
+        #else
+        Button { isShowing = true } label: {
+            icon
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        // The slack round the tap target, given back so the icon still sits
+        // by its label.
+        .padding(-8)
+        .accessibilityLabel("About this setting")
+        .accessibilityHint(text)
+        // Text only, so the compact popover's squeeze — what keeps controls
+        // out of phone popovers elsewhere — has nothing to break.
+        .popover(isPresented: $isShowing, arrowEdge: .top) {
+            Text(text)
+                .font(SettingsFont.body)
+                .foregroundStyle(Theme.textPrimary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 260, alignment: .leading)
+                .padding(14)
+                .presentationCompactAdaptation(.popover)
+        }
+        #endif
+    }
+
+    private var icon: some View {
+        Image(systemName: "info.circle")
+            .font(.system(size: size))
+            .foregroundStyle(Theme.textTertiary)
+    }
+}
+
+extension View {
+    /// The Mac's hover tooltip, when there's something to say; nothing on a
+    /// phone, where `InfoTip` opens on a tap instead.
+    @ViewBuilder
+    func hoverHelp(_ text: String?) -> some View {
+        #if os(macOS)
+        if let text { help(text) } else { self }
+        #else
+        self
+        #endif
+    }
+}
+
+/// A row's label, with its ⓘ when it has one. On the Mac the whole label
+/// shows the tooltip, not just the icon.
+struct SettingLabel: View {
+    let text: String
+    var help: String? = nil
+    var isEnabled: Bool = true
+    /// For a row that heads a list under it.
+    var isHeading = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(text)
+                .font(isHeading ? SettingsFont.heading : SettingsFont.label)
+                .foregroundStyle(isEnabled ? Theme.textPrimary : Theme.textTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+            if let help {
+                InfoTip(text: help)
+            }
+        }
+        .hoverHelp(help)
+    }
 }
 
 extension View {
@@ -46,6 +150,8 @@ struct SettingStepper: View {
     /// The quiet line under the label, where the setting needs a sentence to
     /// explain what it changes.
     var detail: String? = nil
+    /// What the setting does, behind an ⓘ rather than on the page.
+    var help: String? = nil
     @Binding var value: Int
     let range: ClosedRange<Int>
     var step: Int = 5
@@ -62,10 +168,7 @@ struct SettingStepper: View {
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(label)
-                    .font(SettingsFont.label)
-                    .foregroundStyle(isEnabled ? Theme.textPrimary : Theme.textTertiary)
-                    .fixedSize(horizontal: false, vertical: true)
+                SettingLabel(text: label, help: help, isEnabled: isEnabled)
                 if let detail {
                     Text(detail)
                         .font(SettingsFont.detail)
@@ -128,6 +231,7 @@ struct SettingStepper: View {
 struct SettingTimeRange: View {
     let label: String
     var detail: String? = nil
+    var help: String? = nil
     @Binding var startMinute: Int
     @Binding var endMinute: Int
     var isEnabled: Bool = true
@@ -135,9 +239,7 @@ struct SettingTimeRange: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(label)
-                    .font(SettingsFont.label)
-                    .foregroundStyle(isEnabled ? Theme.textPrimary : Theme.textTertiary)
+                SettingLabel(text: label, help: help, isEnabled: isEnabled)
                 if let detail {
                     Text(detail)
                         .font(SettingsFont.detail)
@@ -165,14 +267,13 @@ struct SettingTimeRange: View {
 struct SettingTime: View {
     let label: String
     var detail: String? = nil
+    var help: String? = nil
     @Binding var minute: Int
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(label)
-                    .font(SettingsFont.label)
-                    .foregroundStyle(Theme.textPrimary)
+                SettingLabel(text: label, help: help)
                 if let detail {
                     Text(detail)
                         .font(SettingsFont.detail)
@@ -241,16 +342,15 @@ enum TimeOfDay {
 struct SettingToggle: View {
     let label: String
     var detail: String? = nil
+    var help: String? = nil
+    var isHeading = false
     @Binding var isOn: Bool
     var tint: Color = Theme.accent
 
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(label)
-                    .font(SettingsFont.label)
-                    .foregroundStyle(Theme.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
+                SettingLabel(text: label, help: help, isHeading: isHeading)
                 if let detail {
                     Text(detail)
                         .font(SettingsFont.detail)
@@ -269,13 +369,11 @@ struct SettingToggle: View {
 struct SettingsSectionTitle: View {
     let title: String
     var detail: String? = nil
+    var help: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title)
-                .font(SettingsFont.sectionTitle)
-                .foregroundStyle(Theme.textPrimary)
-                .scalableTitle()
+            SettingsTitleText(title: title, help: help)
             if let detail {
                 Text(detail)
                     .font(SettingsFont.body)
@@ -283,7 +381,30 @@ struct SettingsSectionTitle: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(.bottom, 16)
+        .padding(.bottom, SettingsLayout.titleSpacing)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A section's name, with its ⓘ when the section has more to say.
+struct SettingsTitleText: View {
+    let title: String
+    var help: String? = nil
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .font(SettingsFont.sectionTitle)
+                .foregroundStyle(Theme.textPrimary)
+                // Never shrunk: the titles are short enough for a phone,
+                // and shrinking one made it look like a different kind of
+                // heading from its neighbours.
+                .lineLimit(1)
+                .fixedSize()
+            if let help {
+                InfoTip(text: help, size: 14)
+            }
+        }
+        .hoverHelp(help)
     }
 }

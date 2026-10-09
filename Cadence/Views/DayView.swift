@@ -249,7 +249,7 @@ struct DayHourGrid: View {
     /// The cell the clock is inside, when the day being shown is today.
     var nowCell: Int? = nil
     /// The stretch of the day the list beside it has in view, in minutes from
-    /// midnight: marked as a band behind the clock, its hours brightened.
+    /// midnight: its hours are brightened on the clock.
     var visibleMinutes: ClosedRange<Double>? = nil
 
     var body: some View {
@@ -272,31 +272,10 @@ struct DayHourGrid: View {
                 }
             }
         }
-        .background(alignment: .topLeading) { band }
         .padding(DayLayout.gutter)
     }
 
-    /// The band behind the clock over the hours the list is showing — the
-    /// list's scroll position, drawn to the grid's scale. One hour row and
-    /// the gap under it are an hour; the band runs between the minutes.
-    @ViewBuilder
-    private var band: some View {
-        if let shown = visibleMinutes {
-            let pitch = cellHeight + DayLayout.cellGap
-            let top = min(24 * pitch, max(0, shown.lowerBound / 60 * pitch))
-            let bottom = min(24 * pitch - DayLayout.cellGap,
-                             max(top, shown.upperBound / 60 * pitch))
-            // A faint wash, only a little wider than the numerals — it marks
-            // where the list is without competing with the grid beside it.
-            RoundedRectangle(cornerRadius: 4)
-                .fill(Color.white.opacity(0.06))
-                .frame(width: DayLayout.labelWidth + 4, height: max(cellHeight, bottom - top))
-                .offset(x: -2, y: top)
-                .allowsHitTesting(false)
-        }
-    }
-
-    /// Whether any of this hour is in the band.
+    /// Whether any of this hour is in view in the list.
     private func isShown(_ hour: Int) -> Bool {
         guard let shown = visibleMinutes else { return false }
         return Double(hour + 1) * 60 > shown.lowerBound && Double(hour) * 60 < shown.upperBound

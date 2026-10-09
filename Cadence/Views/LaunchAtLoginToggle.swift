@@ -16,13 +16,13 @@ struct LaunchAtLoginToggle: View {
         VStack(alignment: .leading, spacing: 10) {
             SettingToggle(
                 label: "Open Lantern at login",
-                detail: "So it's already running when your day starts.",
+                help: "So it’s already running when your day starts.",
                 isOn: Binding(get: { status == .enabled || status == .requiresApproval },
                               set: set)
             )
             if status == .requiresApproval {
                 HStack(spacing: 10) {
-                    Text("macOS is waiting for you to allow it in Login Items.")
+                    Text("Waiting for you to allow it in Login Items.")
                         .font(SettingsFont.detail)
                         .foregroundStyle(Theme.textSecondary)
                         .fixedSize(horizontal: false, vertical: true)
