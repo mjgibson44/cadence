@@ -61,10 +61,11 @@ struct BreathingGrid: View {
         var byShade: [Int: Path] = [:]
         for row in -reach...reach {
             for column in -reach...reach {
-                var intensity = light.gain * BreathingField.intensity(across: Double(column) / light.scale,
-                                                                      down: Double(row) / light.scale)
-                if sparkle > 0 {
-                    intensity *= 1 + sparkle * BreathingField.twinkle(column: column, row: row, at: seconds)
+                let across = Double(column) / light.scale, down = Double(row) / light.scale
+                var intensity = light.gain * BreathingField.intensity(across: across, down: down)
+                let spread = sparkle * BreathingField.sparkleSpread(across: across, down: down)
+                if spread > 0 {
+                    intensity *= 1 + spread * BreathingField.twinkle(column: column, row: row, at: seconds)
                 }
                 let shade = Int((intensity * Double(shades)).rounded())
                 guard shade > 0 else { continue }

@@ -20,6 +20,13 @@ import Observation
 /// few milliseconds of padding at each end, which a loop this short would
 /// click over every time round. Played from one buffer scheduled to loop,
 /// the join is exact to the sample.
+///
+/// The samples are pinned in memory while they play. Between breaks the
+/// system is free to compress the clip or swap it to disk, and the thread
+/// playing the sound can't wait for it to come back: when it has to, it
+/// misses its deadline and the speakers pop. That's what the clicks were —
+/// on a Mac short of memory, most of the clip had been swapped out by the
+/// next break.
 @Observable
 final class BreathingLoop {
     /// Playing, or about to: what the loop's button says.
@@ -74,17 +81,29 @@ final class BreathingLoop {
             isWired = true
         }
         // The rest of this pass first, then the whole clip round and round.
-        if startFrame > 0, let rest = clip.buffer.tail(from: startFrame) {
-            player.scheduleBuffer(rest)
-        }
+        let rest = startFrame > 0 ? clip.buffer.tail(from: startFrame) : nil
+        if let rest { player.scheduleBuffer(rest) }
         player.scheduleBuffer(clip.buffer, at: nil, options: .loops)
+        pin([clip.buffer, rest].compactMap { $0 })
         do {
+            // A bigger slice of sound per pass gives the audio thread more
+            // room when the system's busy. Nothing waits on the loop, so the
+            // extra few hundredths of a second it starts later don't matter.
             #if os(iOS)
             try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
+            try? AVAudioSession.sharedInstance().setPreferredIOBufferDuration(0.04)
             try AVAudioSession.sharedInstance().setActive(true)
+            #else
+            if let unit = engine.outputNode.audioUnit {
+                var frames: UInt32 = 2048
+                AudioUnitSetProperty(unit, kAudioDevicePropertyBufferFrameSize, kAudioUnitScope_Global, 0,
+                                     &frames, UInt32(MemoryLayout<UInt32>.size))
+            }
             #endif
+            engine.prepare()
             try engine.start()
         } catch {
+            unpin()
             return
         }
         // From the top the clip rises out of silence by itself; joined
@@ -108,6 +127,7 @@ final class BreathingLoop {
         ramp(to: 0, over: 0.6) { [weak self] in
             self?.player.stop()
             self?.engine.stop()
+            self?.unpin()
             #if os(iOS)
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             #endif
@@ -268,6 +288,31 @@ final class BreathingLoop {
                                                    rise: breath.rise, hold: breath.hold))
     }
 
+    /// The buffers held in memory for the player, so it never has to wait
+    /// on the system for a sample.
+    @ObservationIgnored private var pinned: [AVAudioPCMBuffer] = []
+
+    /// Holds `buffers` in memory, in place of whatever was held before.
+    /// Pinning brings anything swapped out back first, here on the main
+    /// thread, where waiting for it costs a moment rather than a pop. Should
+    /// the system refuse, it's at least asked to bring it all back now.
+    private func pin(_ buffers: [AVAudioPCMBuffer]) {
+        unpin()
+        for buffer in buffers {
+            for region in buffer.sampleRegions where mlock(region.start, region.count) != 0 {
+                madvise(region.start, region.count, MADV_WILLNEED)
+            }
+        }
+        pinned = buffers
+    }
+
+    private func unpin() {
+        for buffer in pinned {
+            for region in buffer.sampleRegions { munlock(region.start, region.count) }
+        }
+        pinned = []
+    }
+
     /// Moves the volume to `target` over `duration`, then `done`.
     private func ramp(to target: Float, over duration: TimeInterval, then done: (() -> Void)? = nil) {
         fade?.invalidate()
@@ -291,6 +336,15 @@ final class BreathingLoop {
 }
 
 private extension AVAudioPCMBuffer {
+    /// Where the samples sit in memory: one run per channel, or one for
+    /// them all when they're interleaved.
+    var sampleRegions: [(start: UnsafeMutableRawPointer, count: Int)] {
+        UnsafeMutableAudioBufferListPointer(mutableAudioBufferList).compactMap { buffer in
+            guard let data = buffer.mData, buffer.mDataByteSize > 0 else { return nil }
+            return (data, Int(buffer.mDataByteSize))
+        }
+    }
+
     /// A copy of this buffer from `start` to the end.
     func tail(from start: AVAudioFramePosition) -> AVAudioPCMBuffer? {
         let count = AVAudioFrameCount(AVAudioFramePosition(frameLength) - start)
