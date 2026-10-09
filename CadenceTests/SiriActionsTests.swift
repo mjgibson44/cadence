@@ -35,7 +35,7 @@ final class SiriActionsTests: XCTestCase {
 
     func testAnEntryFilesAsANote() {
         let state = makeState()
-        XCTAssertTrue(state.addEntry("  Stomach tight since dinner  "))
+        XCTAssertTrue(state.addNote("  Stomach tight since dinner  "))
         let notes = state.statsStore.today.sessionLog.filter(\.isNote)
         XCTAssertEqual(notes.count, 1)
         XCTAssertEqual(notes.first?.reflection?.notes, "Stomach tight since dinner")
@@ -43,7 +43,7 @@ final class SiriActionsTests: XCTestCase {
 
     func testNothingSaidFilesNothing() {
         let state = makeState()
-        XCTAssertFalse(state.addEntry("   "))
+        XCTAssertFalse(state.addNote("   "))
         XCTAssertTrue(state.statsStore.today.sessionLog.isEmpty)
     }
 

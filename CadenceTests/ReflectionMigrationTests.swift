@@ -104,7 +104,7 @@ final class ReflectionMigrationTests: XCTestCase {
         XCTAssertEqual(entry.reflection?.notes, "Rice bowl")
         XCTAssertEqual(entry.durationSeconds, 0)
         XCTAssertEqual(state.statsStore.today.totalSessions, 0)
-        XCTAssertEqual(DaySummary.kind(of: entry, types: state.sessionTypeStore).name, "Entry")
+        XCTAssertEqual(DaySummary.kind(of: entry, types: state.sessionTypeStore).name, "Note")
     }
 
     /// An entry written up after the fact files at the time it happened, so it
