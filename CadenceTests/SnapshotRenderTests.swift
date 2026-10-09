@@ -520,7 +520,12 @@ final class SnapshotRenderTests: XCTestCase {
                name: "4b-sleep-entry-content", canvas: CGSize(width: 480, height: 420))
         render(SettingsContent(state: state), name: "6b-settings-content")
         render(SettingsSheet(state: state), name: "6c-settings-tabs", canvas: CGSize(width: 480, height: 200))
-        render(AddMenuSheet(state: state) { _ in }, name: "6e-add-menu-phone", canvas: CGSize(width: 393, height: AddMenuSheet.height(state)))
+        // The list without the card's glass, which ImageRenderer never
+        // finishes drawing.
+        render(AddMenuList(state: state, metrics: .phone) { _ in }.frame(width: AddMenuCard.width),
+               name: "6e-add-menu-phone", canvas: CGSize(width: AddMenuCard.width, height: 300))
+        render(AddMenuList(state: state, metrics: .mac) { _ in }.frame(width: 220), name: "6f-add-menu-mac",
+               canvas: CGSize(width: 220, height: 280))
         // The session-type table at a phone width: three switch columns and a
         // name field have to share what's left of 393pt.
         render(SettingsContent(state: state).padding(.horizontal, 24),

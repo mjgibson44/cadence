@@ -56,7 +56,7 @@ enum DayListItem: Identifiable {
 
 /// What a row is: its icon, the name it goes by, and the one colour it
 /// carries. A session says its type; anything written on its own is an
-/// "Entry".
+/// "Note".
 struct EntryKind: Equatable {
     let icon: String
     let name: String
@@ -71,7 +71,7 @@ enum DaySummary {
     /// search results, so a hit looks like the row it came from.
     static func kind(of entry: SessionEntry, types: SessionTypeStore) -> EntryKind {
         guard !entry.isNote else {
-            return EntryKind(icon: "heart", name: "Entry", color: Theme.mood)
+            return EntryKind(icon: "IconStickyNote", name: "Note", color: Theme.mood)
         }
         let config = types.displayConfig(for: entry.category)
         return EntryKind(icon: config?.icon ?? "clock",

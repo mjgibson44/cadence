@@ -23,7 +23,7 @@ enum DateNavBar {
 /// it appears in the day list.
 /// One thing the + menu offers.
 struct AddMenuItem: Identifiable {
-    /// What the tile says: the kind of entry — "Sleep", "Session" — or for
+    /// What the tile says: the kind of thing — "Sleep", "Note" — or for
     /// the day's own items, what happens to it.
     let title: String
     let icon: String
@@ -43,7 +43,7 @@ struct AddMenuItem: Identifiable {
             AddMenuItem(title: "Session", icon: "cursorarrow", color: Theme.accent) {
                 state.beginSessionFromMenu()
             },
-            AddMenuItem(title: "Entry", icon: "heart", color: Theme.mood) {
+            AddMenuItem(title: "Note", icon: "IconStickyNote", color: Theme.mood) {
                 state.beginNewEntry()
             },
         ]
@@ -74,55 +74,61 @@ struct AddMenuItem: Identifiable {
     }
 }
 
-/// The + menu's choices as a grid of rounded tiles, two to a row — each one's
-/// icon in its own colour over its name. The phone's sheet and the Mac's
-/// popover both show it.
-struct AddMenuGrid: View {
+/// The + menu's choices stacked in a list, as Messages lays out its own:
+/// each row the thing's icon in its own colour, then its name. The phone
+/// draws the rows large enough for a thumb; the Mac as compact as a menu's.
+struct AddMenuList: View {
     let state: AppState
+    let metrics: AddMenuRow.Metrics
     let onChoose: (AddMenuItem) -> Void
 
-    static let tileHeight: CGFloat = 78
-    static let gap: CGFloat = 10
-    static let edge: CGFloat = 20
-
-    /// The grid's height with the air round it.
-    static func height(_ state: AppState, top: CGFloat) -> CGFloat {
-        let rows = CGFloat((AddMenuItem.all(state).count + 1) / 2)
-        return rows * tileHeight + (rows - 1) * gap + top + edge
-    }
-
     var body: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: Self.gap),
-                            GridItem(.flexible(), spacing: Self.gap)],
-                  spacing: Self.gap) {
+        VStack(alignment: .leading, spacing: 0) {
             ForEach(AddMenuItem.all(state)) { item in
-                AddMenuTile(item: item) { onChoose(item) }
+                AddMenuRow(item: item, metrics: metrics) { onChoose(item) }
             }
         }
+        .padding(metrics.inset)
     }
 }
 
-private struct AddMenuTile: View {
+struct AddMenuRow: View {
     let item: AddMenuItem
+    let metrics: Metrics
     let action: () -> Void
     @State private var isHovered = false
 
+    /// How big a row draws: a thumb's row on the phone, a menu item's on
+    /// the Mac.
+    struct Metrics {
+        let height: CGFloat
+        let badge: CGFloat
+        let icon: CGFloat
+        let font: CGFloat
+        let inset: CGFloat
+
+        static let phone = Metrics(height: 52, badge: 36, icon: 17, font: 17, inset: 8)
+        static let mac = Metrics(height: 34, badge: 24, icon: 12, font: 14, inset: 6)
+    }
+
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 8) {
-                TypeIcon(symbol: item.icon, size: 22)
+            HStack(spacing: 12) {
+                TypeIcon(symbol: item.icon, size: metrics.icon)
                     .foregroundStyle(item.color)
+                    .frame(width: metrics.badge, height: metrics.badge)
+                    .background(Circle().fill(item.color.opacity(0.18)))
                 Text(item.title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: metrics.font, weight: .medium))
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: AddMenuGrid.tileHeight)
-            .background(isHovered ? Theme.chipPressed : Theme.chip)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-            .contentShape(RoundedRectangle(cornerRadius: 16))
+            .padding(.horizontal, 8)
+            .frame(height: metrics.height)
+            .background(RoundedRectangle(cornerRadius: metrics.height / 2 - 4)
+                .fill(isHovered ? Theme.controlHover : .clear))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
@@ -132,8 +138,8 @@ private struct AddMenuTile: View {
 
 #if os(macOS)
 /// The Mac's +: a round glass button on its own at the foot of the window,
-/// as on the phone, with the menu rising from it as a popover. The phone's +
-/// opens `AddMenuSheet` instead.
+/// as on the phone, with the menu rising from it as a popover the way
+/// Messages' does. The phone's + opens `AddMenuPopup` instead.
 struct AddMenuButton: View {
     let state: AppState
     @State private var isOpen = false
@@ -148,52 +154,85 @@ struct AddMenuButton: View {
             Image(systemName: "plus")
                 .font(.system(size: 19, weight: .semibold))
                 .foregroundStyle(isHovered || isOpen ? Theme.textPrimary : Theme.textPrimary.opacity(0.85))
+                // + turned to × while the menu is up, as Messages' does.
+                .rotationEffect(.degrees(isOpen ? 45 : 0))
+                .animation(.spring(duration: 0.32, bounce: 0.2), value: isOpen)
                 .frame(width: Self.size, height: Self.size)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .glassPill(in: Circle())
         .onHover { isHovered = $0 }
-        .help("Add an entry")
+        .help(isOpen ? "Close" : "Add")
         .keyboardShortcut("n", modifiers: .command)
-        .cadenceDropdown(isPresented: $isOpen, sheetHeight: AddMenuGrid.height(state, top: AddMenuGrid.edge),
-                         upward: true) {
-            AddMenuGrid(state: state) { item in
+        .popover(isPresented: $isOpen, arrowEdge: PopoverEdge.upward) {
+            AddMenuList(state: state, metrics: .mac) { item in
                 isOpen = false
                 item.action()
             }
-            .padding(AddMenuGrid.edge)
-            .frame(width: 320)
-            .background(Theme.background)
+            .frame(width: 220)
         }
     }
-
 }
 #endif
 
-/// The phone's + menu: a sheet rising from the + that opened it, its choices
-/// as a grid of tiles big enough for a thumb.
-struct AddMenuSheet: View {
-    let state: AppState
-    /// A choice is acted on by whoever presented the sheet, once it's gone —
-    /// most open a panel, and one presentation can't start while another is
-    /// still leaving.
-    let onChoose: (AddMenuItem) -> Void
+/// The phone's + menu, as Messages' rises from its own +: a glass card of
+/// rows springing up out of the button. The page stays as it was round it —
+/// not blurred or dimmed, not pushed back the way a sheet leaves it — and a
+/// tap anywhere off the card puts the menu away.
+struct AddMenuPopup: View {
+    @Bindable var state: AppState
 
-    /// Clear of the sheet's grabber, so the first row doesn't crowd it.
-    static let top: CGFloat = 32
-
-    /// The tiles and the air round them, for the sheet's one detent.
-    static func height(_ state: AppState) -> CGFloat {
-        AddMenuGrid.height(state, top: top)
-    }
+    /// Clear of the bottom bar the + sits in, so the card rises from above it.
+    static let barClearance: CGFloat = 60
+    /// In from the edge as far as the + is, so the two line up.
+    static let trailing: CGFloat = 28
 
     var body: some View {
-        AddMenuGrid(state: state, onChoose: onChoose)
-            .padding(.horizontal, AddMenuGrid.edge)
-            .padding(.top, Self.top)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(Theme.background)
+        ZStack(alignment: .bottomTrailing) {
+            if state.isAddMenuOpen {
+                // Catches the tap that closes the menu, and nothing else:
+                // clear, so the page behind still shows as it was.
+                Color.clear
+                    .contentShape(Rectangle())
+                    .ignoresSafeArea()
+                    .onTapGesture { state.isAddMenuOpen = false }
+                    .accessibilityHidden(true)
+                AddMenuCard(state: state) { item in
+                    state.isAddMenuOpen = false
+                    item.action()
+                }
+                .padding(.trailing, Self.trailing)
+                .padding(.bottom, Self.barClearance)
+                .transition(.scale(scale: 0.4, anchor: .bottomTrailing).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(duration: 0.32, bounce: 0.2), value: state.isAddMenuOpen)
+    }
+}
+
+/// The card itself: the rows on a rounded pane of glass, lifted off the page
+/// by a shadow.
+struct AddMenuCard: View {
+    let state: AppState
+    let onChoose: (AddMenuItem) -> Void
+
+    static let width: CGFloat = 230
+    private static let shape = RoundedRectangle(cornerRadius: 30)
+
+    var body: some View {
+        let list = AddMenuList(state: state, metrics: .phone, onChoose: onChoose)
+            .frame(width: Self.width)
+        Group {
+            if #available(iOS 26, macOS 26, *) {
+                list.glassEffect(.regular.tint(Theme.background.opacity(0.55)), in: Self.shape)
+            } else {
+                list
+                    .background(.regularMaterial, in: Self.shape)
+                    .overlay(Self.shape.strokeBorder(Theme.divider))
+            }
+        }
+        .shadow(color: .black.opacity(0.35), radius: 20, y: 6)
     }
 }
 

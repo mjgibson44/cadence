@@ -10,24 +10,11 @@ import SwiftUI
 /// panels, the reflection prompt and the first run behave the same on each.
 struct PhoneRootView: View {
     @Bindable var state: AppState
-    /// What was picked from the + menu, done once the menu has gone.
-    @State private var chosenAdd: AddMenuItem?
 
     var body: some View {
         HomeView(state: state)
             .tint(Theme.accent)
-            .sheet(isPresented: $state.isAddMenuOpen, onDismiss: {
-                chosenAdd?.action()
-                chosenAdd = nil
-            }) {
-                AddMenuSheet(state: state) { item in
-                    chosenAdd = item
-                    state.isAddMenuOpen = false
-                }
-                .presentationDetents([.height(AddMenuSheet.height(state))])
-                .presentationDragIndicator(.visible)
-                .presentationBackground(Theme.background)
-            }
+            .overlay { AddMenuPopup(state: state) }
             .modifier(AppChrome(state: state))
     }
 }
@@ -224,13 +211,17 @@ private struct PhoneBottomBar: ViewModifier {
                 }
                 ToolbarItem(placement: .bottomBar) {
                     Button {
-                        state.isAddMenuOpen = true
+                        state.isAddMenuOpen.toggle()
                     } label: {
+                        // Turned a quarter of the way round, + is ×: the
+                        // button that opened the menu is the one that shuts it.
                         Image(systemName: "plus")
                             .font(.system(size: 17, weight: .semibold))
                             .foregroundStyle(Theme.textPrimary)
+                            .rotationEffect(.degrees(state.isAddMenuOpen ? 45 : 0))
+                            .animation(.spring(duration: 0.32, bounce: 0.2), value: state.isAddMenuOpen)
                     }
-                    .accessibilityLabel("Add")
+                    .accessibilityLabel(state.isAddMenuOpen ? "Close" : "Add")
                 }
             }
     }

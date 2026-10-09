@@ -10,13 +10,13 @@ import Foundation
 // No Siri entitlement is needed: that is for the older SiriKit intents. App
 // Shortcuts are available to Siri as soon as the app is installed.
 
-// MARK: - Entries
+// MARK: - Notes
 
-struct AddEntryIntent: AppIntent {
-    static var title: LocalizedStringResource = "Add Entry"
+struct AddNoteIntent: AppIntent {
+    static var title: LocalizedStringResource = "Add Note"
     static var description: IntentDescription = IntentDescription("Writes something down in Lantern, filed at the time you say it.")
 
-    @Parameter(title: "Entry", requestValueDialog: "What would you like to write down?")
+    @Parameter(title: "Note", requestValueDialog: "What would you like to write down?")
     var text: String
 
     static var parameterSummary: some ParameterSummary {
@@ -25,7 +25,7 @@ struct AddEntryIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        guard AppState.live.addEntry(text) else {
+        guard AppState.live.addNote(text) else {
             throw $text.needsValueError("What would you like to write down?")
         }
         return .result(dialog: "Saved.")
@@ -267,15 +267,16 @@ struct LanternShortcuts: AppShortcutsProvider {
     @AppShortcutsBuilder
     static var appShortcuts: [AppShortcut] {
         AppShortcut(
-            intent: AddEntryIntent(),
+            intent: AddNoteIntent(),
             phrases: [
-                "Add an entry in \(.applicationName)",
-                "Add an entry to \(.applicationName)",
+                "Add a note in \(.applicationName)",
+                "Add a note to \(.applicationName)",
+                "Take a note in \(.applicationName)",
                 "Write in \(.applicationName)",
-                "New \(.applicationName) entry",
+                "New \(.applicationName) note",
             ],
-            shortTitle: "Add Entry",
-            systemImageName: "square.and.pencil"
+            shortTitle: "Add Note",
+            systemImageName: "note.text"
         )
         AppShortcut(
             intent: LogSleepIntent(),

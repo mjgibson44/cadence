@@ -81,7 +81,7 @@ struct SessionReflectionSheet: View {
             }
         }
         .background(Theme.background)
-        .alert("Delete this entry?", isPresented: $isConfirmingDelete) {
+        .alert(pending.isNote ? "Delete this note?" : "Delete this entry?", isPresented: $isConfirmingDelete) {
             Button("Cancel", role: .cancel) {}
             Button("Delete", role: .destructive) { state.deleteReflectionEntry() }
         } message: {
@@ -112,7 +112,7 @@ struct SessionReflectionSheet: View {
         Button {
             isConfirmingDelete = true
         } label: {
-            Text("Delete Entry")
+            Text(pending.isNote ? "Delete Note" : "Delete Entry")
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(Theme.onFill)
                 .padding(.horizontal, 16)
@@ -121,7 +121,7 @@ struct SessionReflectionSheet: View {
                 .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
         }
         .buttonStyle(.plain)
-        .help("Delete this entry")
+        .help(pending.isNote ? "Delete this note" : "Delete this entry")
     }
 
     // MARK: - Header
@@ -148,7 +148,7 @@ struct SessionReflectionSheet: View {
     @ViewBuilder
     private var headline: some View {
         if pending.isNote {
-            Text("Entry")
+            Text("Note")
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)

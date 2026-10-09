@@ -5,12 +5,12 @@ import Foundation
 /// same thing a button already does, reached without the screen.
 extension AppState {
 
-    // MARK: - Entries
+    // MARK: - Notes
 
-    /// Files a standalone entry, the same as Save on a fresh entry form.
+    /// Files a note, the same as Save on a fresh note form.
     /// Nothing to say files nothing.
     @discardableResult
-    func addEntry(_ text: String, at date: Date = Date()) -> Bool {
+    func addNote(_ text: String, at date: Date = Date()) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
         statsStore.recordNote(SessionReflection(notes: trimmed), at: date)
