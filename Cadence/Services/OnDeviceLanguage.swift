@@ -48,15 +48,6 @@ enum OnDeviceLanguage {
         throw Failure.unavailable
     }
 
-    /// Two sentences for the morning sheet, from facts worked out in code.
-    static func morningNote(facts: String) async throws -> String {
-        try await write(instructions: """
-            You write a two-sentence morning note for someone's day planner, from the facts given. \
-            Be concrete and warm, mention the day's shape, and never add anything the facts don't say. \
-            No greeting, no lists.
-            """, prompt: facts)
-    }
-
     /// A few lines on the week, from a digest worked out in code.
     static func weekReview(digest: String) async throws -> String {
         try await write(instructions: """

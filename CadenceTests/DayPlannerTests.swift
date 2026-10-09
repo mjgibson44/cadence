@@ -11,7 +11,7 @@ final class DayPlannerTests: XCTestCase {
     }
 
     /// The home day as shipped: 8:00–4:30, workout at 11 (±30m, an hour),
-    /// lunch after it (45m), a 15-minute wrap-up; 50m focus and 10m breaks.
+    /// lunch after it (45m); 50m focus and 10m breaks.
     private func plan(now: Date? = nil, events: [DayPlanner.Event] = [],
                       satisfied: [String: Date] = [:], busyUntil: Date? = nil,
                       previous: DayPlan? = nil,
@@ -51,8 +51,11 @@ final class DayPlannerTests: XCTestCase {
         let lunch = try XCTUnwrap(block("anchor-lunch", in: plan))
         XCTAssertEqual(lunch.start, at(12))
         XCTAssertEqual(lunch.minutes, 45)
-        let wrapUp = try XCTUnwrap(block("anchor-wrapup", in: plan))
-        XCTAssertEqual(wrapUp.end, at(16, 30))
+        // The end of the day is a time to stop, not a session: focus runs
+        // right up to it.
+        let last = try XCTUnwrap(plan.blocks.last)
+        XCTAssertEqual(last.source, .focus)
+        XCTAssertEqual(last.end, at(16, 30))
 
         // The morning is focus and breaks from 8:00.
         let first = try XCTUnwrap(plan.blocks.first)
@@ -61,6 +64,37 @@ final class DayPlannerTests: XCTestCase {
         XCTAssertEqual(first.minutes, 50)
         XCTAssertEqual(plan.blocks[1].source, .rest)
         XCTAssertEqual(plan.blocks[1].minutes, 10)
+    }
+
+    /// Minutes left at the end of a stretch, too few for a break and more
+    /// focus, go to the focus before them instead of sitting free.
+    func testALeftoverTooShortToUseGoesToTheFocusBeforeIt() throws {
+        for (end, expected) in [(at(9, 10), 70), (at(9, 20), 80)] {
+            var template = DayTemplate.defaults(for: .home)
+            template.anchors = []
+            template.endMinute = Int(end.timeIntervalSince(today) / 60)
+            let plan = DayPlanner.plan(DayPlanner.Input(
+                template: template, day: today, now: at(7), focusMinutes: 60, breakMinutes: 10))
+            XCTAssertEqual(plan.blocks.count, 1)
+            let focus = try XCTUnwrap(plan.blocks.first)
+            XCTAssertEqual(focus.source, .focus)
+            XCTAssertEqual(focus.start, at(8))
+            XCTAssertEqual(focus.minutes, expected)
+        }
+    }
+
+    /// A wrap-up saved by an older version — every template started with
+    /// one — is read as what it meant: the day's end, with no session for it.
+    func testASavedWrapUpIsLeftOut() throws {
+        let json = #"""
+        {"dayType":"home","startMinute":480,"endMinute":960,"sitStand":true,"anchors":[
+          {"id":"lunch","name":"Lunch","typeId":"needs","timing":{"at":{"minute":720}},"minutes":45,"flexibility":30},
+          {"id":"wrapup","name":"Wrap up","typeId":"focus","timing":{"atEnd":{}},"minutes":15,"flexibility":0}
+        ]}
+        """#
+        let template = try JSONDecoder().decode(DayTemplate.self, from: Data(json.utf8))
+        XCTAssertEqual(template.anchors.map(\.id), ["lunch"])
+        XCTAssertEqual(template.endMinute, 960)
     }
 
     /// Nothing before the five minutes under way — which is in the plan, so

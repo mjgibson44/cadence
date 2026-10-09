@@ -388,11 +388,6 @@ struct IdealDayEditor: View {
                     update(edited)
                 }
             }
-            Button("End of day") {
-                var edited = anchor
-                edited.timing = .atEnd
-                update(edited)
-            }
         } label: {
             MenuChipLabel(text: timingLabel(anchor, in: template))
         }

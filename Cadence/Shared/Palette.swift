@@ -125,7 +125,7 @@ enum Theme {
     static let typeGold = Color(hex: 0xD0982F)
     static let typeGreen = Color(hex: 0x3DC24B)
     static let typeRed = Color(hex: 0xDB4747)
-    static let typePurple = Color(hex: 0x8E22AA)
+    static let typePurple = Color(hex: 0xA452D4)
     static let typeYellow = Color(hex: 0xE8D620)
     static let typeMint = Color(hex: 0x8FC93D)
     static let typeTeal = Color(hex: 0x2FAE9C)
