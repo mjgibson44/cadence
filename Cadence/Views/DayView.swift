@@ -585,8 +585,8 @@ struct DayEntryList: View {
     @ViewBuilder
     private func timelineRow(_ row: DayTimelineRow) -> some View {
         switch row.kind {
-        case .gap(let isFuture): gapRow(row, isFuture: isFuture)
-        case .now: nowRow(row.start)
+        case .gap(let isFuture): DayGapRow(row: row, isFuture: isFuture)
+        case .now: DayNowLine(now: row.start)
         case .item(let item):
             switch item {
             case .wakeup(let wake): wakeupRow(wake)
@@ -602,47 +602,14 @@ struct DayEntryList: View {
     private func block(icon: String, name: String, color: Color, row: DayTimelineRow,
                        from start: Date, to end: Date, style: DayBlockStyle,
                        hasNote: Bool = false) -> some View {
-        DayBlock(icon: icon, name: name, color: color,
-                 trailing: TimeFormatting.durationLabel(minutes: Int(row.minutes.rounded())),
-                 time: DayTimelineLayout.showsTime(minutes: row.minutes)
-                     ? TimeFormatting.compactRange(from: start, to: end) : nil,
-                 height: DayTimelineLayout.height(of: row), style: style, hasNote: hasNote)
+        DayBlock(icon: icon, name: name, color: color, row: row,
+                 from: start, to: end, style: style, hasNote: hasNote)
     }
 
     /// A night's length, for the wakeup that ends it or the bedtime that
     /// starts it. Nil until both ends of it are logged.
     private func nightLength(dayKey: String) -> String? {
         state.sleepStore.nightDuration(forDayKey: dayKey).map(TimeFormatting.durationLabel)
-    }
-
-    /// Time with nothing logged in it: a short spacer saying how long, lined
-    /// up with the blocks' names. Ahead of the clock it's time still free.
-    private func gapRow(_ row: DayTimelineRow, isFuture: Bool) -> some View {
-        let length = TimeFormatting.durationLabel(minutes: Int(row.minutes.rounded()))
-        return HStack(spacing: 8) {
-            Text(isFuture ? "\(length) free" : length)
-                .font(.system(size: 12))
-                .monospacedDigit()
-                .foregroundStyle(isFuture ? Theme.textSecondary : Theme.textTertiary)
-                .lineLimit(1)
-            Spacer(minLength: 0)
-        }
-        .padding(.leading, 10 + 16 + 8)
-        .accessibilityLabel(isFuture ? "\(length) free" : "\(length) with nothing logged")
-    }
-
-    /// The clock, between what's happened and what's planned.
-    private func nowRow(_ now: Date) -> some View {
-        HStack(spacing: 6) {
-            Circle().fill(Theme.accent).frame(width: 6, height: 6)
-            Rectangle().fill(Theme.accent).frame(height: 1)
-            Text(TimeFormatting.compactClock(of: now))
-                .font(.system(size: 11, weight: .semibold))
-                .monospacedDigit()
-                .foregroundStyle(Theme.accent)
-                .fixedSize()
-        }
-        .accessibilityLabel("Now")
     }
 
     private func entryBlock(_ entry: SessionEntry, row: DayTimelineRow) -> some View {
@@ -665,12 +632,9 @@ struct DayEntryList: View {
     /// it's done, faded, so the rest of the day reads at a glance as how much
     /// it still holds without passing for any of it having happened.
     private func plannedBlock(_ block: PlannedBlock, row: DayTimelineRow) -> some View {
-        let config = block.typeId.flatMap { state.sessionTypeStore.displayConfig(for: $0) }
         let isAway = block.eventKind?.isAway ?? false
-        return self.block(icon: config?.icon ?? (isAway ? "mappin.and.ellipse" : "calendar"),
-                          name: isAway ? "\(block.title) · out" : block.title,
-                          color: config?.color ?? Theme.textSecondary, row: row,
-                          from: block.start, to: block.end, style: .planned)
+        return DayBlock(planned: block, name: isAway ? "\(block.title) · out" : block.title,
+                        row: row, types: state.sessionTypeStore, style: .planned)
             .accessibilityLabel("Planned: \(block.title)")
     }
 

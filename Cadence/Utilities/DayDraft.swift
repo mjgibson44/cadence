@@ -46,10 +46,11 @@ struct DayDraft: Equatable {
                 if !item.name.isEmpty { unused.append(item.name) }
                 continue
             }
+            // Wrapping up is when the day ends, which `end` already holds —
+            // not something to plan a session for.
+            if item.endsDay { continue }
             let timing: DayAnchor.Timing
-            if item.endsDay {
-                timing = .atEnd
-            } else if item.followsPrevious, let previous = anchors.last {
+            if item.followsPrevious, let previous = anchors.last {
                 timing = .after(anchorId: previous.id)
             } else if let minute = Self.minute(item.time) {
                 timing = .at(minute: minute)
@@ -63,7 +64,7 @@ struct DayDraft: Equatable {
             usedIds.insert(id)
             anchors.append(DayAnchor(id: id, name: name, typeId: type, timing: timing,
                                      minutes: min(240, max(5, item.minutes)),
-                                     flexibility: item.endsDay ? .exact : .half))
+                                     flexibility: .half))
         }
         if !anchors.isEmpty { template.anchors = anchors }
         return (template, unused)

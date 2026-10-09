@@ -1458,44 +1458,6 @@ final class AppState {
 
     // MARK: - Words
 
-    /// Today's shape in plain facts, for the morning note. Worked out here so
-    /// the model only has to say them, never find them.
-    func morningFacts(for choice: MorningChoice, plan: DayPlan, now: Date = Date()) -> String {
-        func clock(_ date: Date) -> String { TimeFormatting.compactClock(of: date) }
-        var lines: [String] = []
-        let template = template(for: choice.dayType)
-        if choice == .different {
-            lines.append("Today is off the usual path: only the calendar is planned.")
-        } else {
-            lines.append("Today is \(choice == .home ? "a home" : "an office") day, "
-                         + TimeFormatting.compactClock(minutesFromMidnight: template.startMinute) + "–"
-                         + TimeFormatting.compactClock(minutesFromMidnight: template.endMinute)
-                         + (template.sitStand ? ", at a standing desk." : ", without a standing desk."))
-        }
-        let anchors = plan.blocks.filter { $0.source == .anchor }
-        if !anchors.isEmpty {
-            lines.append("Planned: " + anchors.map { "\($0.title) at \(clock($0.start))" }.joined(separator: ", ") + ".")
-        }
-        let meetings = plan.blocks.filter { $0.eventKind == .meeting }
-        if let first = meetings.first {
-            lines.append("\(meetings.count) meeting\(meetings.count == 1 ? "" : "s"), the first at \(clock(first.start)).")
-        } else {
-            lines.append("No meetings.")
-        }
-        for away in plan.blocks where away.eventKind?.isAway == true {
-            lines.append("Out for “\(away.title)” \(TimeFormatting.compactRange(from: away.start, to: away.end)).")
-        }
-        let focus = plan.blocks.filter { $0.source == .focus }.reduce(0) { $0 + $1.minutes }
-        if focus > 0 { lines.append("About \(TimeFormatting.durationLabel(minutes: focus)) of focus planned.") }
-        lines += plan.notes.map(\.text)
-        if let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: now),
-           let stats = statsStore.allDays.first(where: { $0.date == DayRows.key(for: yesterday) }) {
-            let minutes = stats.minutes(for: sessionType(for: .focusHold)?.id ?? "focus")
-            if minutes > 0 { lines.append("Yesterday: \(TimeFormatting.durationLabel(minutes: minutes)) of focus.") }
-        }
-        return lines.joined(separator: "\n")
-    }
-
     /// The last seven days, counted.
     func weekDigest(now: Date = Date()) -> WeekDigest {
         let today = statsStore.today

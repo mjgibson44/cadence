@@ -58,7 +58,6 @@ final class PreferencesStore {
         static let breathingStyle = BreathingStyle.grow
         static let breakPlaylist = ""
         static let learnsFromDays = true
-        static let writesMorningNote = true
     }
 
     /// What each setting will accept. The UI clamps to these too, but a value
@@ -173,11 +172,6 @@ final class PreferencesStore {
     var learnsFromDays: Bool {
         didSet { save() }
     }
-    /// A couple of sentences on the morning sheet, written on this device
-    /// where Apple's model is available.
-    var writesMorningNote: Bool {
-        didSet { save() }
-    }
 
     // MARK: - Onboarding
 
@@ -219,7 +213,6 @@ final class PreferencesStore {
         breathingStyle = stored.breathingStyle
         breakPlaylist = stored.breakPlaylist
         learnsFromDays = stored.learnsFromDays
-        writesMorningNote = stored.writesMorningNote
         hasCompletedOnboarding = stored.hasCompletedOnboarding
     }
 
@@ -245,7 +238,6 @@ final class PreferencesStore {
         breathingStyle = fresh.breathingStyle
         breakPlaylist = fresh.breakPlaylist
         learnsFromDays = fresh.learnsFromDays
-        writesMorningNote = fresh.writesMorningNote
         hasCompletedOnboarding = fresh.hasCompletedOnboarding
     }
 
@@ -296,7 +288,6 @@ final class PreferencesStore {
         var breakPlaysMusic: Bool?
         var breakPlaylist = Default.breakPlaylist
         var learnsFromDays = Default.learnsFromDays
-        var writesMorningNote = Default.writesMorningNote
         var hasCompletedOnboarding = false
         /// Which default break length this file has been brought up to. The
         /// shipped length went from 10 minutes to 5; a file still holding
@@ -332,7 +323,6 @@ final class PreferencesStore {
             breathingStyle = value(.breathingStyle, Default.breathingStyle)
             breakPlaylist = value(.breakPlaylist, Default.breakPlaylist)
             learnsFromDays = value(.learnsFromDays, Default.learnsFromDays)
-            writesMorningNote = value(.writesMorningNote, Default.writesMorningNote)
             hasCompletedOnboarding = value(.hasCompletedOnboarding, false)
             breakDefaultRevision = value(.breakDefaultRevision, 0)
         }
@@ -360,7 +350,6 @@ final class PreferencesStore {
         stored.breathingStyle = breathingStyle
         stored.breakPlaylist = breakPlaylist
         stored.learnsFromDays = learnsFromDays
-        stored.writesMorningNote = writesMorningNote
         stored.hasCompletedOnboarding = hasCompletedOnboarding
         stored.breakDefaultRevision = 1
         guard let data = try? JSONEncoder().encode(stored) else { return }

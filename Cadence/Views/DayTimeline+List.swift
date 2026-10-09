@@ -316,6 +316,69 @@ struct DayBlock: View {
     }
 }
 
+extension DayBlock {
+    /// A session's block: its length at the right and, past ten minutes,
+    /// when it ran under the name.
+    init(icon: String, name: String, color: Color, row: DayTimelineRow,
+         from start: Date, to end: Date, style: DayBlockStyle = .done, hasNote: Bool = false) {
+        self.init(icon: icon, name: name, color: color,
+                  trailing: TimeFormatting.durationLabel(minutes: Int(row.minutes.rounded())),
+                  time: DayTimelineLayout.showsTime(minutes: row.minutes)
+                      ? TimeFormatting.compactRange(from: start, to: end) : nil,
+                  height: DayTimelineLayout.height(of: row), style: style, hasNote: hasNote)
+    }
+
+    /// A block from the day's plan, in its session type's icon and colour —
+    /// or, for time away or an event with no type, the calendar's.
+    init(planned block: PlannedBlock, name: String, row: DayTimelineRow,
+         types: SessionTypeStore, style: DayBlockStyle) {
+        let config = block.typeId.flatMap { types.displayConfig(for: $0) }
+        let isAway = block.eventKind?.isAway ?? false
+        self.init(icon: config?.icon ?? (isAway ? "mappin.and.ellipse" : "calendar"),
+                  name: name, color: config?.color ?? Theme.textSecondary, row: row,
+                  from: block.start, to: block.end, style: style)
+    }
+}
+
+/// Time with nothing in it: a short spacer saying how long, lined up with
+/// the blocks' names. Ahead of the clock it's time still free.
+struct DayGapRow: View {
+    let row: DayTimelineRow
+    let isFuture: Bool
+
+    var body: some View {
+        let length = TimeFormatting.durationLabel(minutes: Int(row.minutes.rounded()))
+        HStack(spacing: 8) {
+            Text(isFuture ? "\(length) free" : length)
+                .font(.system(size: 12))
+                .monospacedDigit()
+                .foregroundStyle(isFuture ? Theme.textSecondary : Theme.textTertiary)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, 10 + 16 + 8)
+        .accessibilityLabel(isFuture ? "\(length) free" : "\(length) with nothing logged")
+    }
+}
+
+/// The clock, between what's happened and what's planned.
+struct DayNowLine: View {
+    let now: Date
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Circle().fill(Theme.accent).frame(width: 6, height: 6)
+            Rectangle().fill(Theme.accent).frame(height: 1)
+            Text(TimeFormatting.compactClock(of: now))
+                .font(.system(size: 11, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(Theme.accent)
+                .fixedSize()
+        }
+        .accessibilityLabel("Now")
+    }
+}
+
 /// One thing written on a day, for the Day page's Notes tab: what it was
 /// written on, and the words.
 struct DayNote: Identifiable {

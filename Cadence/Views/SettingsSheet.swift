@@ -1005,11 +1005,6 @@ struct SettingsContent: View {
                     }
                     .disabled(isWritingReview)
                 }
-                SettingToggle(label: "Morning note",
-                              detail: "A couple of sentences on the morning sheet, written on this device.",
-                              isOn: Binding(get: { state.preferences.writesMorningNote },
-                                            set: { state.preferences.writesMorningNote = $0 }))
-                    .padding(.top, 6)
             }
         }
     }
