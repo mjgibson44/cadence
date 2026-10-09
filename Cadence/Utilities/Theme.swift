@@ -248,6 +248,9 @@ struct SheetFooter: View {
         .padding(.horizontal, 16)
         .padding(.top, 10)
         .padding(.bottom, 12)
+        // Opaque, so whatever the sheet scrolls up behind the footer goes
+        // under it rather than showing between and around the two buttons.
+        .background(Theme.background)
     }
 
     /// Taller than the other buttons: these two end the sheet, at the foot

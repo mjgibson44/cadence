@@ -489,6 +489,21 @@ final class AppState {
         habitStore.onChange = chain(habitStore.onChange)
         sleepStore.onChange = chain(sleepStore.onChange)
         sessionTypeStore.onChange = chain(sessionTypeStore.onChange)
+        // Siri's phrases name each habit and session type, so a rename or a
+        // new one has to reach it too.
+        let refreshPhrases = { (existing: (() -> Void)?) -> () -> Void in
+            { existing?(); AppState.refreshSiriPhrases() }
+        }
+        habitStore.onChange = refreshPhrases(habitStore.onChange)
+        sessionTypeStore.onChange = refreshPhrases(sessionTypeStore.onChange)
+    }
+
+    /// Hands Siri the current habit and session-type names for the phrases
+    /// that name them. Not under tests, which have no business telling the
+    /// system anything.
+    static func refreshSiriPhrases() {
+        guard !SyncService.isRunningTests else { return }
+        LanternShortcuts.updateAppShortcutParameters()
     }
 
     /// Applies whatever was ticked in a widget while the app wasn't looking.
@@ -664,6 +679,7 @@ final class AppState {
         // — a widget placed before the app was ever opened is exactly the
         // case that needs it.
         publishWidgetSnapshot(immediately: true)
+        AppState.refreshSiriPhrases()
 
         // On a first run these wait for the end of onboarding: two system
         // permission sheets over a window the user hasn't seen yet explain

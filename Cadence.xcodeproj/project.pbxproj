@@ -271,6 +271,11 @@
 		FE77A2FD2869CCA80DCC80FB /* Learner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9D248B0E43D87FF0BECC9378 /* Learner.swift */; };
 		FEC4B01C05BBB738680F31D6 /* BreakOverlay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97360185CDC8B0461E941DA7 /* BreakOverlay.swift */; };
 		FFC3ED8B054064FFB4455B67 /* DayKeys.swift in Sources */ = {isa = PBXBuildFile; fileRef = E97E5F1EC9B0877DEAF23BE7 /* DayKeys.swift */; };
+		9A0D096F589D6E11C4D8F662 /* AppState+Siri.swift in Sources */ = {isa = PBXBuildFile; fileRef = 546A26A54E39122C506C0706 /* AppState+Siri.swift */; };
+		9258FC7F65CABFE2481C6EE5 /* AppState+Siri.swift in Sources */ = {isa = PBXBuildFile; fileRef = 546A26A54E39122C506C0706 /* AppState+Siri.swift */; };
+		784C4EA436792B6E195B4F14 /* LanternIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E53E3BB9131C5B42CEA2D72 /* LanternIntents.swift */; };
+		9E43D55632A6CAA03CC66D8A /* LanternIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E53E3BB9131C5B42CEA2D72 /* LanternIntents.swift */; };
+		B637CADC6A99F28E179C0642 /* SiriActionsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 135CFA5700FA1E49563AF2F5 /* SiriActionsTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -474,6 +479,9 @@
 		FAF81B1F88952A7716FA1220 /* WrapUpSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WrapUpSheet.swift; sourceTree = "<group>"; };
 		FC28EF1A32D75BD08DE1DF78 /* SitStandManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SitStandManager.swift; sourceTree = "<group>"; };
 		FE53EEBD2A3FABEB57514C36 /* DayStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayStrip.swift; sourceTree = "<group>"; };
+		546A26A54E39122C506C0706 /* AppState+Siri.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "AppState+Siri.swift"; sourceTree = "<group>"; };
+		3E53E3BB9131C5B42CEA2D72 /* LanternIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LanternIntents.swift; sourceTree = "<group>"; };
+		135CFA5700FA1E49563AF2F5 /* SiriActionsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SiriActionsTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXGroup section */
@@ -528,6 +536,7 @@
 				EA778EF8EB1AF969A97E16D0 /* PreferencesTests.swift */,
 				2B21C8F5868C532835B1A71C /* ReflectionMigrationTests.swift */,
 				233291806FB9C352129F7E38 /* SessionReflectionTests.swift */,
+				135CFA5700FA1E49563AF2F5 /* SiriActionsTests.swift */,
 				9A46B0A1AB9A6FB763E07734 /* SitStandManagerTests.swift */,
 				578329861EC45F75BDE3B459 /* SnapshotRenderTests.swift */,
 				CDDC67C9FDB2D1AF33435EA4 /* SummaryResizeTests.swift */,
@@ -542,10 +551,19 @@
 			path = CadenceTests;
 			sourceTree = "<group>";
 		};
+		DFE6A4CCC51EF2DB88723EBD /* Intents */ = {
+			isa = PBXGroup;
+			children = (
+				3E53E3BB9131C5B42CEA2D72 /* LanternIntents.swift */,
+			);
+			path = Intents;
+			sourceTree = "<group>";
+		};
 		4E6D004C3537C09E1BB0EA26 /* ViewModels */ = {
 			isa = PBXGroup;
 			children = (
 				74618D4064B6930EC9ED6F5E /* AppState.swift */,
+				546A26A54E39122C506C0706 /* AppState+Siri.swift */,
 			);
 			path = ViewModels;
 			sourceTree = "<group>";
@@ -719,6 +737,7 @@
 			children = (
 				72FF55E16B03D2449DCAD218 /* CadenceApp.swift */,
 				C7C2C883C88ABF623FF04084 /* Info.plist */,
+				DFE6A4CCC51EF2DB88723EBD /* Intents */,
 				5875D9DE20878243E04EB85B /* Models */,
 				B503AFF52A56DB4D78ECDCD4 /* Resources */,
 				C44473C867EA22AD5CDA9820 /* Services */,
@@ -919,6 +938,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				784C4EA436792B6E195B4F14 /* LanternIntents.swift in Sources */,
+				9A0D096F589D6E11C4D8F662 /* AppState+Siri.swift in Sources */,
 				F1F88DFBFE7182A33633E287 /* ActiveSessionBar.swift in Sources */,
 				1DAD9F86BC2F2A79962567E8 /* ActiveSessionScreen.swift in Sources */,
 				0EDD53322DA3A28D43C613A3 /* AppState.swift in Sources */,
@@ -1025,6 +1046,8 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				9E43D55632A6CAA03CC66D8A /* LanternIntents.swift in Sources */,
+				9258FC7F65CABFE2481C6EE5 /* AppState+Siri.swift in Sources */,
 				D885F14095A9E4A4B506F3F3 /* ActiveSessionBar.swift in Sources */,
 				E6B5A90C00E5FAD313F11A8D /* ActiveSessionScreen.swift in Sources */,
 				24B97CF5D8891CFD2A286642 /* AppState.swift in Sources */,
@@ -1131,6 +1154,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B637CADC6A99F28E179C0642 /* SiriActionsTests.swift in Sources */,
 				23ED940709CAF58C68AA8FEC /* AutopilotTests.swift in Sources */,
 				468F791A4EC33F84909A576A /* Components.swift in Sources */,
 				46770CB79EF5382A5CC900D0 /* DailyStatsTests.swift in Sources */,
