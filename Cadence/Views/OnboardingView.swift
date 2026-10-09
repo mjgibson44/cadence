@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The first run: a handful of steps that set up the things Cadence would
-/// otherwise have to guess, and a way out of all of them.
+/// The first run: a splash, then a handful of steps that set up the things
+/// Cadence would otherwise have to guess, and a way out of all of them.
 ///
 /// Every step is skippable and every field already holds the value the app
 /// would have used anyway, so the flow is an offer to look at the defaults
@@ -38,7 +38,6 @@ struct OnboardingView: View {
     }
 
     private var step: Step { steps[min(stepIndex, steps.count - 1)] }
-    private var isFirst: Bool { stepIndex == 0 }
     private var isLast: Bool { stepIndex == steps.count - 1 }
 
     enum Step: String, CaseIterable {
@@ -53,6 +52,16 @@ struct OnboardingView: View {
     }
 
     var body: some View {
+        if step == .welcome {
+            OnboardingSplash(onStart: advance)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Theme.background)
+        } else {
+            stepPage
+        }
+    }
+
+    private var stepPage: some View {
         VStack(spacing: 0) {
             header
             Rectangle().fill(Theme.divider).frame(height: 1)
@@ -69,8 +78,8 @@ struct OnboardingView: View {
             SheetFooter(
                 primaryLabel: isLast ? "Start Using Lantern" : "Continue",
                 showArrow: !isLast,
-                cancelLabel: isFirst ? "Skip Setup" : "Back",
-                onCancel: { isFirst ? state.finishOnboarding() : back() },
+                cancelLabel: "Back",
+                onCancel: back,
                 onPrimary: { isLast ? state.finishOnboarding() : advance() }
             )
         }
@@ -93,24 +102,25 @@ struct OnboardingView: View {
     /// How far through you are, and the way out. The bars are the same
     /// squares-on-a-field the rest of the app is drawn from, filled as you
     /// pass them rather than animated.
+    /// The splash in front isn't counted: it's the door, not a step.
     private var header: some View {
-        HStack(spacing: 12) {
+        let counted = steps.count - 1
+        let current = stepIndex
+        return HStack(spacing: 12) {
             HStack(spacing: 4) {
-                ForEach(Array(steps.enumerated()), id: \.offset) { index, _ in
+                ForEach(1..<steps.count, id: \.self) { index in
                     RoundedRectangle(cornerRadius: Theme.radius)
-                        .fill(index <= stepIndex ? Theme.accent : Theme.chip)
+                        .fill(index <= current ? Theme.accent : Theme.chip)
                         .frame(width: 22, height: 4)
                 }
             }
             .accessibilityElement()
-            .accessibilityLabel("Step \(stepIndex + 1) of \(steps.count)")
+            .accessibilityLabel("Step \(current) of \(counted)")
             Spacer(minLength: 8)
-            if !isFirst {
-                Button("Skip") { state.finishOnboarding() }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.textSecondary)
-            }
+            Button("Skip") { state.finishOnboarding() }
+                .buttonStyle(.plain)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.textSecondary)
         }
         .padding(.horizontal, 24)
         .frame(height: DateNavBar.height)
@@ -125,11 +135,16 @@ struct OnboardingStepBody: View {
     let step: OnboardingView.Step
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            heading
+        // The splash carries its own name and line; it has no heading.
+        if step == .welcome {
             content
+        } else {
+            VStack(alignment: .leading, spacing: 24) {
+                heading
+                content
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var heading: some View {
@@ -174,11 +189,11 @@ struct OnboardingStepBody: View {
                 + "the shape of a day, a week, a month and a year."
         case .types:
             "Sessions are one of these types. Rename them, recolour them, give each "
-                + "one a daily goal, and say which are worth writing up afterwards — "
-                + "or leave them as they are."
+                + "one a daily goal, and say which ask how it went and which keep you "
+                + "moving between sitting and standing — or leave them as they are."
         case .rhythm:
-            "How long a block of work runs, how long a break does, and how often "
-                + "you’re asked to stand up."
+            "How long a block of work runs, how long a break does, and what "
+                + "Lantern suggests next."
         case .idealDay:
             "Optional. When your day starts and ends, and the few things with a time "
                 + "of their own. Each morning Lantern plans the day from this and your calendar."
@@ -198,7 +213,7 @@ struct OnboardingStepBody: View {
     @ViewBuilder
     private var content: some View {
         switch step {
-        case .welcome: welcomeStep
+        case .welcome: OnboardingSplash(onStart: {})
         case .types: typesStep
         case .rhythm: rhythmStep
         case .idealDay:
@@ -214,76 +229,43 @@ struct OnboardingStepBody: View {
         }
     }
 
-    // MARK: - Welcome
-
-    private var welcomeStep: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            bullet("IconClock", Theme.accent, "Run a session",
-                   "Pick a type and a length — or run until your next meeting starts.")
-            bullet("IconCheckSquare", Theme.typeGreen, "Keep your habits",
-                   "Tick them off from the same page you're already looking at.")
-            bullet("IconTrendingUp", Theme.typeCyan, "See the shape of it",
-                   "Every session lands on a grid you can read at a glance.")
-            Text("Setting up takes about a minute, and you can skip it — the "
-                 + "defaults below are what Lantern would use anyway.")
-                .font(.system(size: 14))
-                .foregroundStyle(Theme.textTertiary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 4)
-        }
-    }
-
-    private func bullet(_ icon: String, _ color: Color, _ title: String, _ detail: String) -> some View {
-        HStack(alignment: .top, spacing: 14) {
-            TypeIcon(symbol: icon, size: 18)
-                .foregroundStyle(Theme.onFill)
-                .frame(width: 34, height: 34)
-                .background(color)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                Text(detail)
-                    .font(.system(size: 14))
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-        }
-    }
-
     // MARK: - Session types
 
     private var typesStep: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 0) {
             ForEach(state.sessionTypeStore.orderedTypes) { config in
                 typeRow(config)
+                    .padding(.vertical, 16)
+                Rectangle().fill(Theme.divider).frame(height: 1)
             }
             HStack {
                 ChipButton(label: "Add Session Type") { state.sessionTypeStore.addType() }
                 Spacer(minLength: 0)
             }
-            .padding(.top, 4)
+            .padding(.top, 18)
 
-            Rectangle().fill(Theme.divider).frame(height: 1)
-                .padding(.vertical, 10)
-
-            typeChipRow(
-                title: "Which types ask how the session went",
-                detail: "A short prompt when the session ends — mood, how you felt, "
-                    + "and room for a note. You can always write one up later instead.",
-                isOn: { $0.reflectionEnabled },
-                set: { $0.reflectionEnabled = $1 }
-            )
+            sitStandClock
+                .padding(.top, 32)
         }
     }
 
-    /// Two lines rather than one: a phone has nowhere to put a name field, a
-    /// goal and a delete button side by side, and the goal reads better under
-    /// the name it belongs to anyway.
+    /// Everything a type has to say, under its name: the goal, and the two
+    /// things it can switch on — the prompt when it ends, and the sit/stand
+    /// clock while it runs. Two lines and more rather than one: a phone has
+    /// nowhere to put them all beside the name, and they read better under
+    /// the name they belong to anyway.
     private func typeRow(_ config: SessionTypeConfig) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        func binding<Value>(_ keyPath: WritableKeyPath<SessionTypeConfig, Value>) -> Binding<Value> {
+            Binding(
+                get: { config[keyPath: keyPath] },
+                set: { value in
+                    var updated = config
+                    updated[keyPath: keyPath] = value
+                    state.sessionTypeStore.update(updated)
+                }
+            )
+        }
+        return VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 10) {
                 StylePicker(icon: config.icon, colorName: config.colorName, onChange: { icon, color in
                     var updated = config
@@ -291,40 +273,60 @@ struct OnboardingStepBody: View {
                     updated.colorName = color
                     state.sessionTypeStore.update(updated)
                 }, box: 30, iconSize: 18)
-                TextField("Name", text: Binding(
-                    get: { config.name },
-                    set: { newName in
-                        var updated = config
-                        updated.name = newName
-                        state.sessionTypeStore.update(updated)
-                    }
-                ))
-                .textFieldStyle(.plain)
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(Theme.textPrimary)
+                TextField("Name", text: binding(\.name))
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Theme.textPrimary)
                 Spacer(minLength: 8)
                 IconButton(symbol: "xmark", size: 14, box: 24) {
                     state.sessionTypeStore.delete(id: config.id)
                 }
                 .accessibilityLabel("Remove \(config.name)")
             }
-            SettingStepper(
-                label: "Daily goal",
-                value: Binding(
-                    get: { config.dailyGoalMinutes },
-                    set: { minutes in
-                        var updated = config
-                        updated.dailyGoalMinutes = minutes
-                        state.sessionTypeStore.update(updated)
-                    }
-                ),
-                range: 0...600,
-                step: 15,
-                format: { $0 == 0 ? "None" : TimeFormatting.durationLabel(minutes: $0) }
-            )
+            VStack(alignment: .leading, spacing: 14) {
+                SettingStepper(
+                    label: "Daily goal",
+                    value: binding(\.dailyGoalMinutes),
+                    range: 0...600,
+                    step: 15,
+                    format: { $0 == 0 ? "None" : TimeFormatting.durationLabel(minutes: $0) }
+                )
+                SettingToggle(label: "Ask how it went", isOn: binding(\.reflectionEnabled),
+                              tint: config.color)
+                SettingToggle(label: "Sit/stand clock", isOn: binding(\.sitStandEnabled),
+                              tint: config.color)
+            }
             .padding(.leading, 40)
         }
-        .padding(.vertical, 4)
+    }
+
+    /// How long each half of the sit/stand clock runs — for the types above
+    /// that run it, so it's asked about here rather than a step later.
+    @ViewBuilder
+    private var sitStandClock: some View {
+        @Bindable var prefs = state.preferences
+        VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Sit/stand clock")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                Text("Runs across the whole day, not per session, while a type above "
+                     + "that uses it is running.")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            SettingStepper(
+                label: "Sit for",
+                value: $prefs.sitMinutes,
+                range: PreferencesStore.Limits.phaseMinutes
+            )
+            SettingStepper(
+                label: "Stand for",
+                value: $prefs.standMinutes,
+                range: PreferencesStore.Limits.phaseMinutes
+            )
+        }
     }
 
     // MARK: - Rhythm
@@ -355,78 +357,7 @@ struct OnboardingStepBody: View {
                 detail: "Shortens a suggestion so it lands before your next event.",
                 isOn: $prefs.suggestionsFollowCalendar
             )
-
-            Rectangle().fill(Theme.divider).frame(height: 1)
-
-            SettingStepper(
-                label: "Sit for",
-                detail: "The sit/stand clock runs across the whole day, not per session.",
-                value: $prefs.sitMinutes,
-                range: PreferencesStore.Limits.phaseMinutes
-            )
-            SettingStepper(
-                label: "Stand for",
-                value: $prefs.standMinutes,
-                range: PreferencesStore.Limits.phaseMinutes
-            )
-
-            typeChipRow(
-                title: "Which types run the sit/stand clock",
-                isOn: { $0.sitStandEnabled },
-                set: { $0.sitStandEnabled = $1 }
-            )
         }
-    }
-
-    /// "Which types do X": every type as a chip, lit in its own colour when
-    /// it does. The shape both per-type switches take, so the second one the
-    /// flow asks about reads as the same kind of question as the first.
-    private func typeChipRow(
-        title: String,
-        detail: String? = nil,
-        isOn: @escaping (SessionTypeConfig) -> Bool,
-        set: @escaping (inout SessionTypeConfig, Bool) -> Void
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(title)
-                .font(.system(size: 15))
-                .foregroundStyle(Theme.textSecondary)
-            if let detail {
-                Text(detail)
-                    .font(.system(size: 14))
-                    .foregroundStyle(Theme.textTertiary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            FlowLayout(spacing: 10) {
-                ForEach(state.sessionTypeStore.orderedTypes) { config in
-                    typeToggleChip(config, isOn: isOn(config)) {
-                        var updated = config
-                        set(&updated, !isOn(config))
-                        state.sessionTypeStore.update(updated)
-                    }
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func typeToggleChip(_ config: SessionTypeConfig, isOn: Bool,
-                                toggle: @escaping () -> Void) -> some View {
-        Button(action: toggle) {
-            HStack(spacing: 8) {
-                TypeIcon(symbol: config.icon, size: 15)
-                Text(config.name)
-                    .font(.system(size: 15, weight: .semibold))
-                    .lineLimit(1)
-            }
-            .foregroundStyle(isOn ? Theme.onFill : Theme.textPrimary)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .background(Capsule().fill(isOn ? config.color : Theme.control))
-            .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 
     // MARK: - Habits
@@ -636,5 +567,85 @@ struct OnboardingStepBody: View {
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
+    }
+}
+
+/// The door into setup: the lantern, its name, one line, and one button.
+/// Nothing to read and nothing to decide — the steps after it do that.
+struct OnboardingSplash: View {
+    let onStart: () -> Void
+
+    static let tagline = "Helping every day to nudge you into the light"
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 24)
+            VStack(spacing: 20) {
+                LanternLogo(size: 132)
+                VStack(spacing: 10) {
+                    Text("Lantern")
+                        .font(.system(size: 40, weight: .bold))
+                        .foregroundStyle(Theme.textPrimary)
+                    Text(Self.tagline)
+                        .font(.system(size: 17))
+                        .foregroundStyle(Theme.textSecondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.horizontal, 32)
+            Spacer(minLength: 24)
+            Button(action: onStart) {
+                Text("Start Setup")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Theme.onFill)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 58)
+                    .background(Capsule().fill(Theme.accent))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .frame(maxWidth: 420)
+            .padding(.horizontal, 24)
+            .padding(.bottom, 24)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+/// The app icon's lantern, drawn rather than shipped as a picture: a five by
+/// five field of the app's own squares, brightest at the middle and dimming
+/// out from it. Same values as the icon, so the two read as one mark.
+struct LanternLogo: View {
+    var size: CGFloat = 120
+
+    /// Rings out from the centre: the light, the cross it throws, the arms'
+    /// ends, the near diagonals, the edges beside the arms, the corners.
+    private static let ring: [[Int]] = [
+        [5, 4, 2, 4, 5],
+        [4, 3, 1, 3, 4],
+        [2, 1, 0, 1, 2],
+        [4, 3, 1, 3, 4],
+        [5, 4, 2, 4, 5],
+    ]
+    private static let shades: [UInt32] = [0xFFE3B0, 0xDF9C1F, 0x92630D, 0x573C09, 0x251B06, 0x1A140D]
+
+    var body: some View {
+        // The icon's proportions: cells 128 across with 28 between them.
+        let cell = size * 128 / 752
+        let gap = size * 28 / 752
+        VStack(spacing: gap) {
+            ForEach(0..<5, id: \.self) { row in
+                HStack(spacing: gap) {
+                    ForEach(0..<5, id: \.self) { column in
+                        RoundedRectangle(cornerRadius: cell * 0.14)
+                            .fill(Color(hex: Self.shades[Self.ring[row][column]]))
+                            .frame(width: cell, height: cell)
+                    }
+                }
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }

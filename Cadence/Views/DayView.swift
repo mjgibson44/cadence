@@ -68,6 +68,9 @@ enum DayLayout {
 
     /// The tabs over the list: their row, and the air above it.
     static let tabBarHeight: CGFloat = gutter + Theme.controlHeight
+    /// The tabs across the top of a phone's page, straight under the header:
+    /// their row and a little air either side of it.
+    static let topTabBarHeight: CGFloat = Theme.controlHeight + 16
 
     static func gridWidth(cells: Int) -> CGFloat {
         CGFloat(cells) * cellWidth + CGFloat(cells - 1) * cellGap
@@ -90,6 +93,19 @@ enum DayLayout {
 /// it is, and its calendar picks another.
 struct DayView: View {
     @Bindable var state: AppState
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    #endif
+
+    /// A phone hasn't the width for the tabs to sit over the list alone:
+    /// they run across the page under the header instead.
+    private var tabsOnTop: Bool {
+        #if os(iOS)
+        sizeClass == .compact
+        #else
+        false
+        #endif
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -101,7 +117,7 @@ struct DayView: View {
                 TimelineView(.periodic(from: .now, by: 60)) { context in
                     DayColumns(state: state, day: state.selectedDay,
                                pageWidth: size.width, viewportHeight: size.height,
-                               now: context.date)
+                               now: context.date, tabsOnTop: tabsOnTop)
                 }
             }
         }
@@ -113,6 +129,10 @@ struct DayView: View {
 /// and the day's list on the right, which scrolls under it when there's more
 /// than a page of it. Nothing is drawn between them: the list's headings and
 /// the air either side are enough to keep the two apart.
+///
+/// On a phone the tabs run across the top of the page instead, and only the
+/// Sessions tab keeps the grid: it is the sessions drawn another way, and
+/// beside habits or notes it only takes the width they need.
 struct DayColumns: View {
     let state: AppState
     let day: Date
@@ -123,6 +143,8 @@ struct DayColumns: View {
     /// Snapshots render nothing inside a ScrollView, so they turn it off and
     /// take the list at its full height.
     var scrolls: Bool = true
+    /// The phone's layout: tabs across the top, the grid on Sessions only.
+    var tabsOnTop: Bool = false
     /// The stretch of the day the list has in view, in minutes from midnight,
     /// which the grid marks beside its clock.
     @State private var visibleMinutes: ClosedRange<Double>?
@@ -131,6 +153,7 @@ struct DayColumns: View {
     @State private var tab: DayListTab = .sessions
 
     var body: some View {
+        let showsGrid = !tabsOnTop || tab == .sessions
         let cells = DayLayout.cells(pageWidth: pageWidth)
         let columnWidth = DayLayout.timelineColumnWidth(cells: cells)
         let dayKey = DayRows.key(for: day)
@@ -140,51 +163,71 @@ struct DayColumns: View {
             ? state.statsStore.today
             : state.statsStore.allDays.first { $0.date == dayKey }
         let isToday = day == Calendar.current.startOfDay(for: now)
+        let tabsHeight = tabsOnTop ? DayLayout.topTabBarHeight : DayLayout.tabBarHeight
+        // What's left for the grid and the list under the tabs that sit
+        // across the page; beside them, the grid has the page's full height.
+        let bodyHeight = tabsOnTop ? viewportHeight - tabsHeight : viewportHeight
 
-        HStack(alignment: .top, spacing: 0) {
-            DayHourGrid(
-                cellColors: DaySummary.gridColors(state: state, day: day, stats: stats,
-                                                  isToday: isToday, cellsPerHour: cells, now: now),
-                cells: cells,
-                cellHeight: DayLayout.cellHeight(viewportHeight: viewportHeight),
-                nowCell: isToday
-                    ? TimeFormatting.minutesFromMidnight(of: now) * cells / 60
-                    : nil,
-                visibleMinutes: visibleMinutes
-            )
-            .frame(width: columnWidth, alignment: .trailing)
+        // Capped, then centred in whatever the timeline column left: the
+        // rows keep their width on a wide window instead of stretching,
+        // and the scroller still runs down the page's right edge.
+        let list = DayEntryList(state: state, day: day, dayKey: dayKey, stats: stats,
+                                tab: tab,
+                                planned: isToday ? state.upcomingPlan(now: now) : [],
+                                active: isToday ? state.activeSession : nil,
+                                now: isToday ? now : nil)
+            .frame(maxWidth: DayLayout.maxListWidth, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        let scroller = Group {
+            if scrolls {
+                ScrollView { list }
+            } else {
+                list
+            }
+        }
+        .coordinateSpace(name: DayListSpace.name)
+        .onPreferenceChange(DayRowFramesKey.self) { frames in
+            let shown = DayTimelineLayout.band(
+                frames: frames,
+                viewportHeight: tabsOnTop ? bodyHeight : viewportHeight - DayLayout.tabBarHeight)
+            if shown != visibleMinutes { visibleMinutes = shown }
+        }
 
-            // Capped, then centred in whatever the timeline column left: the
-            // rows keep their width on a wide window instead of stretching,
-            // and the scroller still runs down the page's right edge.
-            let list = DayEntryList(state: state, day: day, dayKey: dayKey, stats: stats,
-                                    tab: tab,
-                                    planned: isToday ? state.upcomingPlan(now: now) : [],
-                                    active: isToday ? state.activeSession : nil,
-                                    now: isToday ? now : nil)
-                .frame(maxWidth: DayLayout.maxListWidth, alignment: .leading)
-                .frame(maxWidth: .infinity)
-            VStack(spacing: 0) {
-                // Held still over the list, which scrolls under it.
+        VStack(spacing: 0) {
+            if tabsOnTop {
                 DayListTabs(selection: $tab)
                     .padding(.horizontal, DayLayout.gutter)
-                    .frame(height: DayLayout.tabBarHeight, alignment: .bottom)
-                    .frame(maxWidth: DayLayout.maxListWidth, alignment: .leading)
-                    .frame(maxWidth: .infinity)
-                Group {
-                    if scrolls {
-                        ScrollView { list }
-                    } else {
-                        list
-                    }
+                    .frame(height: tabsHeight)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            HStack(alignment: .top, spacing: 0) {
+                if showsGrid {
+                    DayHourGrid(
+                        cellColors: DaySummary.gridColors(state: state, day: day, stats: stats,
+                                                          isToday: isToday, cellsPerHour: cells, now: now),
+                        cells: cells,
+                        cellHeight: DayLayout.cellHeight(viewportHeight: bodyHeight),
+                        nowCell: isToday
+                            ? TimeFormatting.minutesFromMidnight(of: now) * cells / 60
+                            : nil,
+                        visibleMinutes: visibleMinutes
+                    )
+                    .frame(width: columnWidth, alignment: .trailing)
                 }
-                .coordinateSpace(name: DayListSpace.name)
-                .onPreferenceChange(DayRowFramesKey.self) { frames in
-                    let shown = DayTimelineLayout.band(
-                        frames: frames, viewportHeight: viewportHeight - DayLayout.tabBarHeight)
-                    if shown != visibleMinutes { visibleMinutes = shown }
+
+                VStack(spacing: 0) {
+                    if !tabsOnTop {
+                        // Held still over the list, which scrolls under it.
+                        DayListTabs(selection: $tab)
+                            .padding(.horizontal, DayLayout.gutter)
+                            .frame(height: tabsHeight, alignment: .bottom)
+                            .frame(maxWidth: DayLayout.maxListWidth, alignment: .leading)
+                            .frame(maxWidth: .infinity)
+                    }
+                    scroller
                 }
             }
+            .frame(height: bodyHeight, alignment: .top)
         }
         .frame(height: viewportHeight, alignment: .top)
         .frame(maxWidth: .infinity)

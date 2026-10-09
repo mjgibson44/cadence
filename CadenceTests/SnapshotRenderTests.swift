@@ -291,6 +291,28 @@ final class SnapshotRenderTests: XCTestCase {
         )
     }
 
+    /// Home as a brand-new install first lands on it, setup finished: no
+    /// history, the starter habits, the stock session types.
+    func testRenderFirstLaunchHome() {
+        let habits = HabitStore(persisted: false)
+        habits.seedStarterHabits()
+        let preferences = PreferencesStore(persisted: false)
+        preferences.hasCompletedOnboarding = true
+        preferences.autopilotLevel = .off
+        let state = AppState(statsStore: StatsStore(persisted: false), habitStore: habits,
+                             sleepStore: SleepStore(persisted: false),
+                             sessionTypeStore: SessionTypeStore(persisted: false),
+                             preferences: preferences)
+        // The cards on their own, since Home's ScrollView renders blank:
+        // iPhone width, then the Mac's default.
+        render(HomeCards(state: state, now: Date()).padding(16), name: "0f-home-first-launch-phone",
+               canvas: CGSize(width: 393, height: 1500))
+        render(HomeCards(state: state, now: Date()).padding(16), name: "0g-home-first-launch",
+               canvas: CGSize(width: 480, height: 1500))
+        state.mode = .home
+        render(RootView(state: state), name: "0h-home-first-launch-window")
+    }
+
     func testRenderAllModes() {
         let state = seededState()
         // Rendering the window runs its launch, which on a weekday morning
