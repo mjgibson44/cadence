@@ -55,7 +55,6 @@ final class PreferencesStore {
         /// The breathing loop: the break's own sound, and what the light on
         /// its screen keeps time with.
         static let breakSound = BreakSound.breathing
-        static let breathingStyle = BreathingStyle.grow
         static let breakPlaylist = ""
         static let learnsFromDays = true
     }
@@ -156,10 +155,6 @@ final class PreferencesStore {
     var breakSound: BreakSound {
         didSet { save() }
     }
-    /// How the light on the break's screen breathes (macOS).
-    var breathingStyle: BreathingStyle {
-        didSet { save() }
-    }
     /// For `BreakSound.playlist`; empty plays whatever's queued in Music.
     var breakPlaylist: String {
         didSet { save() }
@@ -210,7 +205,6 @@ final class PreferencesStore {
         breakBlocksWorkSites = stored.breakBlocksWorkSites
         breakCoversScreen = stored.breakCoversScreen
         breakSound = stored.breakSound
-        breathingStyle = stored.breathingStyle
         breakPlaylist = stored.breakPlaylist
         learnsFromDays = stored.learnsFromDays
         hasCompletedOnboarding = stored.hasCompletedOnboarding
@@ -235,7 +229,6 @@ final class PreferencesStore {
         breakBlocksWorkSites = fresh.breakBlocksWorkSites
         breakCoversScreen = fresh.breakCoversScreen
         breakSound = fresh.breakSound
-        breathingStyle = fresh.breathingStyle
         breakPlaylist = fresh.breakPlaylist
         learnsFromDays = fresh.learnsFromDays
         hasCompletedOnboarding = fresh.hasCompletedOnboarding
@@ -282,7 +275,6 @@ final class PreferencesStore {
         var breakBlocksWorkSites = Default.breakBlocksWorkSites
         var breakCoversScreen = Default.breakCoversScreen
         var breakSound = Default.breakSound
-        var breathingStyle = Default.breathingStyle
         /// The on-off switch `breakSound` replaced — read from older files
         /// only, so music switched off stays off. Never written.
         var breakPlaysMusic: Bool?
@@ -320,7 +312,6 @@ final class PreferencesStore {
             // Breaks that played music before the loop existed get the loop:
             // it's what a break is now. Ones that were kept quiet stay quiet.
             breakSound = value(.breakSound, breakPlaysMusic == false ? .silence : Default.breakSound)
-            breathingStyle = value(.breathingStyle, Default.breathingStyle)
             breakPlaylist = value(.breakPlaylist, Default.breakPlaylist)
             learnsFromDays = value(.learnsFromDays, Default.learnsFromDays)
             hasCompletedOnboarding = value(.hasCompletedOnboarding, false)
@@ -347,7 +338,6 @@ final class PreferencesStore {
         stored.breakBlocksWorkSites = breakBlocksWorkSites
         stored.breakCoversScreen = breakCoversScreen
         stored.breakSound = breakSound
-        stored.breathingStyle = breathingStyle
         stored.breakPlaylist = breakPlaylist
         stored.learnsFromDays = learnsFromDays
         stored.hasCompletedOnboarding = hasCompletedOnboarding

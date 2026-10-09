@@ -17,10 +17,24 @@ echo "→ Quitting any running Lantern..."
 # By bundle id, so a copy still installed under the app's old name, Cadence,
 # is quit too.
 osascript -e 'tell application id "com.mjgibson44.cadence" to quit' 2>/dev/null || true
-for _ in 1 2 3 4 5; do
-    pgrep -x Lantern >/dev/null || pgrep -x Cadence >/dev/null || break
+# Matched by path, not name: a copy in the Simulator or a test host is also
+# called Lantern and isn't this script's to touch.
+INSTALLED='^/Applications/(Lantern|Cadence)\.app/Contents/MacOS/'
+for _ in $(seq 25); do
+    pgrep -f "$INSTALLED" >/dev/null || break
     sleep 0.2
 done
+# The quit can go unanswered — and then `open` below just brings the old
+# build back to the front, which looks exactly like the new one installing.
+if pgrep -f "$INSTALLED" >/dev/null; then
+    echo "→ Lantern didn't quit; stopping it..."
+    pkill -TERM -f "$INSTALLED" || true
+    for _ in $(seq 25); do
+        pgrep -f "$INSTALLED" >/dev/null || break
+        sleep 0.2
+    done
+    pkill -KILL -f "$INSTALLED" || true
+fi
 
 echo "→ Building Lantern (Release)..."
 xcodebuild \

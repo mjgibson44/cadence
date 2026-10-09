@@ -818,20 +818,6 @@ struct SettingsContent: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         HStack(spacing: 10) {
-            Text("Breathing light")
-                .font(SettingsFont.label)
-                .foregroundStyle(Theme.textPrimary)
-            Spacer(minLength: 8)
-            Menu {
-                ForEach(BreathingStyle.allCases, id: \.self) { style in
-                    Button(style.label) { state.preferences.breathingStyle = style }
-                }
-            } label: {
-                MenuChipLabel(text: state.preferences.breathingStyle.label)
-            }
-            .menuChipStyle()
-        }
-        HStack(spacing: 10) {
             Text("Playlist")
                 .font(SettingsFont.label)
                 .foregroundStyle(playsPlaylist ? Theme.textPrimary : Theme.textTertiary)

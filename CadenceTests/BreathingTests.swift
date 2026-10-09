@@ -2,48 +2,44 @@ import XCTest
 @testable import Cadence
 
 final class BreathingTests: XCTestCase {
-    /// Quiet, then loud, then quiet: the light is dark, then bright, then
-    /// dark — stretched to fill 0...1 — and the pass is the clip's length.
-    func testTheBreathFollowsTheClipsLoudness() {
-        let rate = 1000.0
-        let samples: [Float] = (0..<4000).map { index in
-            let loud = index >= 1000 && index < 3000
-            return (loud ? 0.5 : 0.001) * (index % 2 == 0 ? 1 : -1)
-        }
-        let breath = Breath.measuring(samples: samples, sampleRate: rate)
-        XCTAssertEqual(breath.period, 4, accuracy: 0.001)
-        XCTAssertEqual(breath.levels.min() ?? -1, 0, accuracy: 0.0001)
-        XCTAssertEqual(breath.levels.max() ?? -1, 1, accuracy: 0.0001)
-        XCTAssertLessThan(breath.level(atPhase: 0.05), 0.2)
-        XCTAssertGreaterThan(breath.level(atPhase: 0.5), 0.9)
-        XCTAssertLessThan(breath.level(atPhase: 0.95), 0.2)
+    /// 4-7-8: dark at the start, full by four seconds, still full at
+    /// eleven, and back to dark at nineteen — easing through the middle of
+    /// each move rather than stepping.
+    func testTheBreathIsFourSevenEight() {
+        let breath = Breath.fourSevenEight
+        XCTAssertEqual(breath.period, 19)
+        func level(at seconds: Double) -> Double { breath.level(atPhase: seconds / breath.period) }
+        XCTAssertEqual(level(at: 0), 0, accuracy: 0.0001)
+        XCTAssertEqual(level(at: 2), 0.5, accuracy: 0.0001)
+        XCTAssertEqual(level(at: 4), 1, accuracy: 0.0001)
+        XCTAssertEqual(level(at: 7.5), 1, accuracy: 0.0001)
+        XCTAssertEqual(level(at: 10.99), 1, accuracy: 0.0001)
+        XCTAssertEqual(level(at: 15), 0.5, accuracy: 0.0001)
+        XCTAssertEqual(level(at: 18.999), 0, accuracy: 0.0001)
     }
 
-    /// The end of a pass runs into its start, and any phase lands in it.
+    /// Any phase lands in the pass, and a hold too long for it is cut short.
     func testTheBreathWraps() {
-        let breath = Breath(period: 4, levels: [0, 1, 0, 0.5], step: 1)
-        XCTAssertEqual(breath.level(atPhase: 0.125), 0.5, accuracy: 0.0001)
-        XCTAssertEqual(breath.level(atPhase: 0.875), 0.25, accuracy: 0.0001)
-        XCTAssertEqual(breath.level(atPhase: 1.125), breath.level(atPhase: 0.125), accuracy: 0.0001)
-        XCTAssertEqual(breath.level(atPhase: -0.875), breath.level(atPhase: 0.125), accuracy: 0.0001)
+        let breath = Breath.fourSevenEight
+        XCTAssertEqual(breath.level(atPhase: 1.1), breath.level(atPhase: 0.1), accuracy: 0.0001)
+        XCTAssertEqual(breath.level(atPhase: -0.9), breath.level(atPhase: 0.1), accuracy: 0.0001)
+        let short = Breath(period: 8, rise: 4, hold: 0)
+        XCTAssertEqual(short.level(atPhase: 0.5), 1, accuracy: 0.0001)
+        XCTAssertEqual(short.level(atPhase: 0.75), 0.5, accuracy: 0.0001)
+        XCTAssertEqual(Breath(period: 6).level(atPhase: 0.99), 1, accuracy: 0.0001)
     }
 
-    /// A silent clip has nothing to breathe with, so it breathes evenly.
-    func testASilentClipBreathesEvenly() {
-        let breath = Breath.measuring(samples: Array(repeating: 0, count: 8000), sampleRate: 1000)
-        XCTAssertEqual(breath.period, 8, accuracy: 0.001)
-        XCTAssertGreaterThan(breath.level(atPhase: 0.5), 0.99)
-    }
-
-    /// At full size the light is the reference image, cell for cell: cream
-    /// at the centre, amber on the arms, and a plus rather than a disc.
+    /// At full size the light is the reference image, cell for cell, less
+    /// its unlit cells: cream at the centre, amber on the arms, a plus rather
+    /// than a disc, and black by the corners.
     func testTheLightMatchesTheReference() {
         XCTAssertEqual(BreathingField.intensity(across: 0, down: 0), 1, accuracy: 0.0001)
-        XCTAssertEqual(BreathingField.intensity(across: 1, down: 0), 215 / 255, accuracy: 0.0001)
-        XCTAssertEqual(BreathingField.intensity(across: 0, down: -2), 137 / 255, accuracy: 0.0001)
+        XCTAssertEqual(BreathingField.intensity(across: 1, down: 0), 202 / 242, accuracy: 0.0001)
+        XCTAssertEqual(BreathingField.intensity(across: 0, down: -2), 124 / 242, accuracy: 0.0001)
         XCTAssertGreaterThan(BreathingField.intensity(across: 2, down: 0),
                              BreathingField.intensity(across: 1, down: 1))
-        XCTAssertLessThan(BreathingField.intensity(across: 20, down: 0), 0.005)
+        XCTAssertEqual(BreathingField.intensity(across: 6, down: 6), 0)
+        XCTAssertLessThan(BreathingField.intensity(across: 9, down: 0), 0.005)
         let centre = BreathingField.rgb(1)
         XCTAssertEqual(centre.red, 1, accuracy: 0.001)
         XCTAssertEqual(centre.green, 227 / 255, accuracy: 0.001)
@@ -51,14 +47,29 @@ final class BreathingTests: XCTestCase {
         XCTAssertEqual(dark.red + dark.green + dark.blue, 0, accuracy: 0.0001)
     }
 
-    /// Fade goes to dark at the bottom of a breath; grow keeps an ember and
-    /// spreads past the reference at the top.
-    func testEachStyleAtEachEndOfABreath() {
-        XCTAssertEqual(BreathingField.light(level: 0, style: .fade).gain, 0)
-        XCTAssertEqual(BreathingField.light(level: 1, style: .fade).scale, 1)
-        XCTAssertGreaterThan(BreathingField.light(level: 0, style: .grow).gain, 0.4)
-        XCTAssertLessThan(BreathingField.light(level: 0, style: .grow).scale, 0.5)
-        XCTAssertGreaterThan(BreathingField.light(level: 1, style: .grow).scale, 1)
+    /// Nothing at the bottom of a breath, so it grows out of the dark; the
+    /// centre lights before the rest spreads; past the reference at the top.
+    func testTheLightGrowsOutOfTheDark() {
+        XCTAssertEqual(BreathingField.light(level: 0).gain, 0)
+        XCTAssertLessThan(BreathingField.light(level: 0.05).scale, 0.2)
+        XCTAssertEqual(BreathingField.light(level: 0.5).gain, 1)
+        XCTAssertGreaterThan(BreathingField.light(level: 1).scale, 1)
+    }
+
+    /// The cells shimmer only near the top of a breath, each in its own
+    /// time, and the same cell at the same moment always looks the same.
+    func testTheLightSparklesOnlyAtTheTop() {
+        XCTAssertEqual(BreathingField.sparkle(level: 0.5), 0)
+        XCTAssertEqual(BreathingField.sparkle(level: 0.8), 0)
+        XCTAssertGreaterThan(BreathingField.sparkle(level: 1), 0.2)
+        XCTAssertEqual(BreathingField.twinkle(column: 2, row: -1, at: 100),
+                       BreathingField.twinkle(column: 2, row: -1, at: 100))
+        XCTAssertNotEqual(BreathingField.twinkle(column: 2, row: -1, at: 100),
+                          BreathingField.twinkle(column: -1, row: 2, at: 100))
+        for second in stride(from: 0.0, to: 30, by: 0.37) {
+            let value = BreathingField.twinkle(column: 3, row: 4, at: second)
+            XCTAssert((-0.7...1.3).contains(value))
+        }
     }
 
     /// Music switched off before the loop existed stays off; music that was
@@ -72,6 +83,5 @@ final class BreathingTests: XCTestCase {
         let chosen = try decoder.decode(PreferencesStore.Stored.self,
                                         from: Data(#"{"breakPlaysMusic":false,"breakSound":"playlist"}"#.utf8))
         XCTAssertEqual(chosen.breakSound, .playlist)
-        XCTAssertEqual(PreferencesStore(persisted: false).breathingStyle, .grow)
     }
 }

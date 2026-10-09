@@ -53,7 +53,7 @@ struct BreakOverlayView: View {
         ZStack {
             // Every display draws the same moment of the same breath: the
             // loop's place is the one clock they all read.
-            BreathingGrid(style: state.preferences.breathingStyle) { state.breathingLoop.level(at: $0) }
+            BreathingGrid { state.breathingLoop.level(at: $0) }
                 .ignoresSafeArea()
             VStack(spacing: 18) {
                 Spacer()

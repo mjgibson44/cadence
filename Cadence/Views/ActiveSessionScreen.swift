@@ -8,6 +8,20 @@ struct ActiveSessionScreen: View {
     @Bindable var state: AppState
 
     var body: some View {
+        #if os(iOS)
+        // A break on the phone is its light; once it runs over, the break's
+        // done and the page is the usual one, saying by how much.
+        if state.isOnNothingBreak, !state.isInOvertime {
+            BreakScreen(state: state)
+        } else {
+            sessionPage
+        }
+        #else
+        sessionPage
+        #endif
+    }
+
+    private var sessionPage: some View {
         VStack(spacing: 0) {
             header
             if let session = state.activeSession,
