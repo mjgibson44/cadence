@@ -355,6 +355,8 @@ final class AppState {
     private let breakOverlay = BreakOverlay()
     /// Music during a break; Settings reads it for the playlist picker.
     let breakMusic = BreakMusic()
+    /// The break's own sound, and the clock its light breathes by.
+    let breathingLoop = BreathingLoop()
     #endif
     /// Hands went back to the keyboard during this break.
     private(set) var breakInterrupted = false
@@ -772,7 +774,7 @@ final class AppState {
 
         applyBlockerForSession(typeId: config.id)
         #if os(macOS)
-        breakOverlay.reset()
+        breakOverlay.hide()
         #endif
         breakInterrupted = false
         updateBreakOverlay()
@@ -831,7 +833,9 @@ final class AppState {
         guard let session = activeSession, !isInOvertime else { return }
         let newEnd = session.targetEndDate.addingTimeInterval(-5 * 60)
         guard newEnd.timeIntervalSince(Date()) > 60 else {
-            endSession()
+            // A break taken down to nothing ends the way its own button
+            // ends it, with no write-up to fill in.
+            if isOnNothingBreak { endBreakEarly() } else { endSession() }
             return
         }
         let newSession = Session(retiming: session, newEnd: newEnd)
@@ -1940,14 +1944,6 @@ final class AppState {
         return session.typeId == nothingBreakTypeId
     }
 
-    var breakOverlayHasDeferred: Bool {
-        #if os(macOS)
-        return breakOverlay.hasDeferred
-        #else
-        return true
-        #endif
-    }
-
     /// Covers the screen for a break still under way, when asked to, and
     /// takes the cover away otherwise.
     private func updateBreakOverlay() {
@@ -1961,21 +1957,32 @@ final class AppState {
         #endif
     }
 
-    /// Music plays through a break that wants it, and carries on after —
-    /// ending the break leaves the music to you. Once per break: music paused
-    /// partway through stays paused, rather than coming back at the next +5.
+    /// The break's sound, once per break: sound stopped partway through
+    /// stays stopped, rather than coming back at the next +5.
+    ///
+    /// The breathing loop belongs to the break and ends with it, at the bell.
+    /// Music carries on after — ending the break leaves it to you — and
+    /// Music already playing when a break starts is left playing, with the
+    /// loop a button away rather than talking over it.
     private func updateBreakMusic() {
         #if os(macOS)
-        if isOnNothingBreak, let session = activeSession {
-            guard musicStartedForBreak != session.startDate else { return }
-            musicStartedForBreak = session.startDate
-            if preferences.breakPlaysMusic {
-                breakMusic.startBreak(playlist: preferences.breakPlaylist)
-            } else {
-                breakMusic.refreshPlayerState()
-            }
-        } else {
+        guard isOnNothingBreak, let session = activeSession else {
             musicStartedForBreak = nil
+            breathingLoop.stop()
+            return
+        }
+        if isInOvertime { breathingLoop.stop() }
+        guard musicStartedForBreak != session.startDate else { return }
+        musicStartedForBreak = session.startDate
+        breathingLoop.rewind()
+        switch preferences.breakSound {
+        case .breathing:
+            breakMusic.refreshPlayerState()
+            if !breakMusic.isPlaying { breathingLoop.start() }
+        case .playlist:
+            breakMusic.startBreak(playlist: preferences.breakPlaylist)
+        case .silence:
+            breakMusic.refreshPlayerState()
         }
         #endif
     }
@@ -1986,25 +1993,37 @@ final class AppState {
 
     /// The Play and Pause button on the break overlay and the session's
     /// page: Music itself, now.
+    /// One sound at a time: Music coming on stops the loop.
     func toggleMusic() {
         if breakMusic.isPlaying {
             breakMusic.pause()
         } else {
+            breathingLoop.stop()
             breakMusic.resume()
         }
     }
 
-    /// Music was already playing when the break began, so the playlist was
-    /// left out; this puts it on.
+    /// The playlist in place of whatever's playing — the loop included.
     func startBreakPlaylist() {
+        breathingLoop.stop()
         breakMusic.play(playlist: preferences.breakPlaylist)
     }
 
-    /// Whether to offer the playlist: something's playing that the break
-    /// didn't start, and there's a playlist to switch to.
+    /// Whether to offer the playlist: there's one to switch to, and it isn't
+    /// what's playing.
     var offersBreakPlaylist: Bool {
-        isOnNothingBreak && breakMusic.isPlaying && !breakMusic.isPlayingForBreak
+        isOnNothingBreak && !(breakMusic.isPlaying && breakMusic.isPlayingForBreak)
             && !preferences.breakPlaylist.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    /// The loop on or off. On pauses Music rather than playing over it.
+    func toggleBreathingLoop() {
+        if breathingLoop.isPlaying {
+            breathingLoop.stop()
+        } else {
+            if breakMusic.isPlaying { breakMusic.pause() }
+            breathingLoop.start()
+        }
     }
     #endif
 
@@ -2014,13 +2033,6 @@ final class AppState {
         #if os(macOS)
         // Ending it, or closing the write-up, was a click: you're here.
         pilotTick(now: Date(), secondsSinceInput: 0)
-        #endif
-    }
-
-    /// "1 more minute": the overlay steps aside, once, then comes back.
-    func deferBreakOverlay() {
-        #if os(macOS)
-        breakOverlay.deferOneMinute(state: self)
         #endif
     }
 
@@ -2203,8 +2215,9 @@ final class AppState {
     /// moves on — matching the old completion-screen overtime behavior.
     private func beginOvertime() {
         isInOvertime = true
-        // The break is over; the overlay goes with it.
+        // The break is over; the overlay and the loop go with it.
         updateBreakOverlay()
+        updateBreakMusic()
         // Every fifty minutes the window leaping forward would be the
         // autopilot's opposite; its banner and notification are enough.
         if !isPiloting { bringWindowToFront?() }

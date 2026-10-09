@@ -11,6 +11,23 @@ import Observation
 /// desk that raises and a sofa that doesn't — and the one setting that does
 /// have to agree across devices, the sit/stand ratio, travels inside the
 /// posture clock itself instead, where the devices already merge.
+/// What a break sounds like.
+enum BreakSound: String, Codable, CaseIterable {
+    /// The breathing loop, with the light on the break's screen in time.
+    case breathing
+    /// `breakPlaylist` from the Music app, shuffled.
+    case playlist
+    case silence
+
+    var label: String {
+        switch self {
+        case .breathing: "Breathing loop"
+        case .playlist: "Music playlist"
+        case .silence: "Nothing"
+        }
+    }
+}
+
 @Observable
 final class PreferencesStore {
 
@@ -35,7 +52,10 @@ final class PreferencesStore {
         static let autopilotLevel = Autopilot.Level.guide
         static let breakBlocksWorkSites = true
         static let breakCoversScreen = true
-        static let breakPlaysMusic = true
+        /// The breathing loop: the break's own sound, and what the light on
+        /// its screen keeps time with.
+        static let breakSound = BreakSound.breathing
+        static let breathingStyle = BreathingStyle.grow
         static let breakPlaylist = ""
         static let learnsFromDays = true
         static let writesMorningNote = true
@@ -132,12 +152,16 @@ final class PreferencesStore {
     var breakCoversScreen: Bool {
         didSet { save() }
     }
-    /// During a Break, Music plays `breakPlaylist` (macOS) — the same switch
-    /// the overlay's and the bar's Music button flips.
-    var breakPlaysMusic: Bool {
+    /// What a Break sounds like (macOS). Music already playing when one
+    /// starts is left playing whichever this is, with the loop a button away.
+    var breakSound: BreakSound {
         didSet { save() }
     }
-    /// Empty plays whatever's queued in Music.
+    /// How the light on the break's screen breathes (macOS).
+    var breathingStyle: BreathingStyle {
+        didSet { save() }
+    }
+    /// For `BreakSound.playlist`; empty plays whatever's queued in Music.
     var breakPlaylist: String {
         didSet { save() }
     }
@@ -191,7 +215,8 @@ final class PreferencesStore {
         autopilotLevel = stored.autopilotLevel
         breakBlocksWorkSites = stored.breakBlocksWorkSites
         breakCoversScreen = stored.breakCoversScreen
-        breakPlaysMusic = stored.breakPlaysMusic
+        breakSound = stored.breakSound
+        breathingStyle = stored.breathingStyle
         breakPlaylist = stored.breakPlaylist
         learnsFromDays = stored.learnsFromDays
         writesMorningNote = stored.writesMorningNote
@@ -216,7 +241,8 @@ final class PreferencesStore {
         autopilotLevel = fresh.autopilotLevel
         breakBlocksWorkSites = fresh.breakBlocksWorkSites
         breakCoversScreen = fresh.breakCoversScreen
-        breakPlaysMusic = fresh.breakPlaysMusic
+        breakSound = fresh.breakSound
+        breathingStyle = fresh.breathingStyle
         breakPlaylist = fresh.breakPlaylist
         learnsFromDays = fresh.learnsFromDays
         writesMorningNote = fresh.writesMorningNote
@@ -263,7 +289,11 @@ final class PreferencesStore {
         var autopilotLevel = Default.autopilotLevel
         var breakBlocksWorkSites = Default.breakBlocksWorkSites
         var breakCoversScreen = Default.breakCoversScreen
-        var breakPlaysMusic = Default.breakPlaysMusic
+        var breakSound = Default.breakSound
+        var breathingStyle = Default.breathingStyle
+        /// The on-off switch `breakSound` replaced — read from older files
+        /// only, so music switched off stays off. Never written.
+        var breakPlaysMusic: Bool?
         var breakPlaylist = Default.breakPlaylist
         var learnsFromDays = Default.learnsFromDays
         var writesMorningNote = Default.writesMorningNote
@@ -295,7 +325,11 @@ final class PreferencesStore {
             autopilotLevel = value(.autopilotLevel, Default.autopilotLevel)
             breakBlocksWorkSites = value(.breakBlocksWorkSites, Default.breakBlocksWorkSites)
             breakCoversScreen = value(.breakCoversScreen, Default.breakCoversScreen)
-            breakPlaysMusic = value(.breakPlaysMusic, Default.breakPlaysMusic)
+            breakPlaysMusic = (try? container.decodeIfPresent(Bool.self, forKey: .breakPlaysMusic)) ?? nil
+            // Breaks that played music before the loop existed get the loop:
+            // it's what a break is now. Ones that were kept quiet stay quiet.
+            breakSound = value(.breakSound, breakPlaysMusic == false ? .silence : Default.breakSound)
+            breathingStyle = value(.breathingStyle, Default.breathingStyle)
             breakPlaylist = value(.breakPlaylist, Default.breakPlaylist)
             learnsFromDays = value(.learnsFromDays, Default.learnsFromDays)
             writesMorningNote = value(.writesMorningNote, Default.writesMorningNote)
@@ -322,7 +356,8 @@ final class PreferencesStore {
         stored.autopilotLevel = autopilotLevel
         stored.breakBlocksWorkSites = breakBlocksWorkSites
         stored.breakCoversScreen = breakCoversScreen
-        stored.breakPlaysMusic = breakPlaysMusic
+        stored.breakSound = breakSound
+        stored.breathingStyle = breathingStyle
         stored.breakPlaylist = breakPlaylist
         stored.learnsFromDays = learnsFromDays
         stored.writesMorningNote = writesMorningNote

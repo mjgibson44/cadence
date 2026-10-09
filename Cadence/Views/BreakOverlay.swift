@@ -2,17 +2,16 @@
 import AppKit
 import SwiftUI
 
-/// The break, on every display: a dark sheet over everything, with the time
-/// left and a line about doing nothing. It covers the work rather than
-/// trying to lock it — the sandbox can't stop a keystroke reaching another
-/// app, and doesn't need to: out of sight is most of it.
+/// The break, on every display: black, with a light breathing at the centre
+/// in time with the break's loop, and the clock and the controls along the
+/// bottom. It covers the work rather than trying to lock it — the sandbox
+/// can't stop a keystroke reaching another app, and doesn't need to: out of
+/// sight is most of it.
 ///
-/// Two ways out, both deliberate: end the break, or one more minute to finish
-/// a thought (once per break).
+/// The way out is deliberate — end the break, or take it down five minutes
+/// at a time.
 final class BreakOverlay {
     private var windows: [NSWindow] = []
-    private var reshow: Timer?
-    private(set) var hasDeferred = false
 
     var isShowing: Bool { !windows.isEmpty }
 
@@ -24,8 +23,8 @@ final class BreakOverlay {
             // Above full-screen apps and every Space, the way a screen saver is.
             window.level = .screenSaver
             window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-            window.isOpaque = false
-            window.backgroundColor = .clear
+            window.isOpaque = true
+            window.backgroundColor = .black
             window.isReleasedWhenClosed = false
             window.contentView = NSHostingView(rootView: BreakOverlayView(state: state))
             window.setFrame(screen.frame, display: true)
@@ -36,29 +35,8 @@ final class BreakOverlay {
     }
 
     func hide() {
-        reshow?.invalidate()
-        reshow = nil
         windows.forEach { $0.orderOut(nil) }
         windows = []
-    }
-
-    /// A new break gets its own "one more minute".
-    func reset() {
-        hide()
-        hasDeferred = false
-    }
-
-    /// Out of the way for a minute, then back.
-    func deferOneMinute(state: AppState) {
-        guard !hasDeferred else { return }
-        hasDeferred = true
-        hide()
-        let timer = Timer(timeInterval: 60, repeats: false) { [weak self, weak state] _ in
-            guard let self, let state, state.isOnNothingBreak, !state.isInOvertime else { return }
-            self.show(state: state)
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        reshow = timer
     }
 }
 
@@ -73,39 +51,53 @@ struct BreakOverlayView: View {
 
     var body: some View {
         ZStack {
-            Theme.background.opacity(0.96).ignoresSafeArea()
-            VStack(spacing: 22) {
-                Image(systemName: "cup.and.saucer.fill")
-                    .font(.system(size: 44))
-                    .foregroundStyle(Theme.typePurple)
-                Text("Break")
-                    .font(.system(size: 40, weight: .bold))
-                    .foregroundStyle(Theme.textPrimary)
-                TimelineView(.periodic(from: .now, by: 1)) { _ in
-                    Text(state.activeSession.map { TimeFormatting.sessionClock($0.remaining) } ?? "")
-                        .font(.system(size: 64, weight: .semibold))
-                        .monospacedDigit()
+            // Every display draws the same moment of the same breath: the
+            // loop's place is the one clock they all read.
+            BreathingGrid(style: state.preferences.breathingStyle) { state.breathingLoop.level(at: $0) }
+                .ignoresSafeArea()
+            VStack(spacing: 18) {
+                Spacer()
+                if state.breakInterrupted {
+                    Text("Hands off the keyboard — nothing needs you for a few minutes.")
+                        .font(.system(size: 16))
                         .foregroundStyle(Theme.textSecondary)
                 }
-                Text(state.breakInterrupted
-                     ? "Hands off the keyboard — nothing needs you for a few minutes."
-                     : "Nothing to do. Look away, stand up, breathe.")
-                    .font(.system(size: 20))
-                    .foregroundStyle(Theme.textSecondary)
+                HStack(spacing: 20) {
+                    ChipButton(label: "-5m") { state.subtractFiveMinutes() }
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                        Text(state.activeSession.map { TimeFormatting.sessionClock($0.remaining) } ?? "")
+                            .font(.system(size: 34, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.textSecondary)
+                            .frame(minWidth: 120)
+                    }
+                    ChipButton(label: "+5m") { state.addFiveMinutes() }
+                }
                 HStack(spacing: 12) {
-                    if state.offersBreakPlaylist {
-                        ChipButton(label: "Start playlist") { state.startBreakPlaylist() }
-                    }
-                    ChipButton(label: state.breakMusic.isPlaying ? "Pause music" : "Play music") {
-                        state.toggleMusic()
-                    }
-                    if !state.breakOverlayHasDeferred {
-                        ChipButton(label: "1 more minute") { state.deferBreakOverlay() }
-                    }
+                    breakSoundChips(state: state)
                     ChipButton(label: "End break") { state.endBreakEarly() }
                 }
-                .padding(.top, 12)
             }
+            .padding(.bottom, 56)
+        }
+        .background(Color.black)
+    }
+}
+
+/// The break's sound, the same chips on the overlay and on the session's bar:
+/// the loop on or off, the playlist when there's one to switch to, and Music
+/// itself when it's playing or is what the break plays.
+@ViewBuilder
+func breakSoundChips(state: AppState) -> some View {
+    ChipButton(label: state.breathingLoop.isPlaying ? "Stop breathing loop" : "Start breathing loop") {
+        state.toggleBreathingLoop()
+    }
+    if state.offersBreakPlaylist {
+        ChipButton(label: "Start playlist") { state.startBreakPlaylist() }
+    }
+    if state.breakMusic.isPlaying || state.preferences.breakSound == .playlist {
+        ChipButton(label: state.breakMusic.isPlaying ? "Pause music" : "Play music") {
+            state.toggleMusic()
         }
     }
 }

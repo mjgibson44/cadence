@@ -188,6 +188,8 @@ targets:
       - path: Cadence
         excludes:
           - Info.plist
+          # The break's breathing loop plays on the Mac only.
+          - Resources/BreakRhythm.caf
     dependencies:
       - target: CadenceWidgets
         embed: true

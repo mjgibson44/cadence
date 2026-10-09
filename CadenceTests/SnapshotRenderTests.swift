@@ -125,6 +125,26 @@ final class SnapshotRenderTests: XCTestCase {
                         preferences: preferences)
     }
 
+    /// The break's light at points through a breath, in each style — the
+    /// full-size fade frame is the one to hold against the reference image.
+    func testRenderBreathingLight() {
+        let canvas = CGSize(width: 900, height: 600)
+        for style in BreathingStyle.allCases {
+            for level in [0.0, 0.5, 1.0] {
+                render(BreathingGrid(style: style) { _ in level },
+                       name: "9-breathing-\(style.rawValue)-\(Int(level * 100))", canvas: canvas)
+            }
+        }
+    }
+
+    /// The splash's light, small, at the bottom, middle and top of a breath.
+    func testRenderSplashLight() {
+        for level in [0.0, 0.5, 1.0] {
+            render(SplashLight(heldLevel: level).padding(20).background(SplashLight.pageColor),
+                   name: "0-splash-light-\(Int(level * 100))", canvas: CGSize(width: 280, height: 280))
+        }
+    }
+
     /// The idle reminder standing in for the Day view's idle row, at a width
     /// too narrow for its buttons to share the row and at one wide enough.
     func testRenderIdleNudge() {

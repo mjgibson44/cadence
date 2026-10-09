@@ -55,7 +55,9 @@ struct OnboardingView: View {
         if step == .welcome {
             OnboardingSplash(onStart: advance)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Theme.background)
+                // The light's own black, so its edge fades into the page
+                // instead of showing as a disc on the app's grey.
+                .background(SplashLight.pageColor)
         } else {
             stepPage
         }
@@ -570,8 +572,8 @@ struct OnboardingStepBody: View {
     }
 }
 
-/// The door into setup: the lantern, its name, one line, and one button.
-/// Nothing to read and nothing to decide — the steps after it do that.
+/// The door into setup: the lantern's light, its name, one line, and one
+/// button. Nothing to read and nothing to decide — the steps after it do that.
 struct OnboardingSplash: View {
     let onStart: () -> Void
 
@@ -581,7 +583,7 @@ struct OnboardingSplash: View {
         VStack(spacing: 0) {
             Spacer(minLength: 24)
             VStack(spacing: 20) {
-                LanternLogo(size: 132)
+                SplashLight()
                 VStack(spacing: 10) {
                     Text("Lantern")
                         .font(.system(size: 40, weight: .bold))
@@ -613,39 +615,37 @@ struct OnboardingSplash: View {
     }
 }
 
-/// The app icon's lantern, drawn rather than shipped as a picture: a five by
-/// five field of the app's own squares, brightest at the middle and dimming
-/// out from it. Same values as the icon, so the two read as one mark.
-struct LanternLogo: View {
-    var size: CGFloat = 120
+/// The break's breathing light, drawn small: the same cells and glow,
+/// growing out from an ember at the centre and drawing back into it. The
+/// splash has no loop playing to keep time with, so it breathes evenly on
+/// its own — and holds still, lit, when motion is turned down.
+struct SplashLight: View {
+    var size: CGFloat = 240
+    /// A fixed point in the breath instead of breathing — for snapshots.
+    var heldLevel: Double?
 
-    /// Rings out from the centre: the light, the cross it throws, the arms'
-    /// ends, the near diagonals, the edges beside the arms, the corners.
-    private static let ring: [[Int]] = [
-        [5, 4, 2, 4, 5],
-        [4, 3, 1, 3, 4],
-        [2, 1, 0, 1, 2],
-        [4, 3, 1, 3, 4],
-        [5, 4, 2, 4, 5],
-    ]
-    private static let shades: [UInt32] = [0xFFE3B0, 0xDF9C1F, 0x92630D, 0x573C09, 0x251B06, 0x1A140D]
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// From the dark, so the first thing it does is light up.
+    @State private var start = Date()
+
+    /// What the splash's page is filled with: the darkest of the grid's
+    /// own background, which its edge fades out to.
+    static let pageColor = BreathingGrid.edgeColor
+
+    private static let breath = Breath.steady(period: 8)
+    /// Fifteen cells across, so the light at its fullest just fits.
+    private static let cellsAcross: CGFloat = 15
 
     var body: some View {
-        // The icon's proportions: cells 128 across with 28 between them.
-        let cell = size * 128 / 752
-        let gap = size * 28 / 752
-        VStack(spacing: gap) {
-            ForEach(0..<5, id: \.self) { row in
-                HStack(spacing: gap) {
-                    ForEach(0..<5, id: \.self) { column in
-                        RoundedRectangle(cornerRadius: cell * 0.14)
-                            .fill(Color(hex: Self.shades[Self.ring[row][column]]))
-                            .frame(width: cell, height: cell)
-                    }
-                }
-            }
+        BreathingGrid(style: .grow, pitch: size / Self.cellsAcross) { date in
+            if let heldLevel { return heldLevel }
+            if reduceMotion { return 0.7 }
+            return Self.breath.level(atPhase: date.timeIntervalSince(start) / Self.breath.period)
         }
         .frame(width: size, height: size)
+        // The grid's edge fades into the page rather than ending in a square.
+        .mask(RadialGradient(colors: [.black, .black, .clear], center: .center,
+                             startRadius: 0, endRadius: size / 2))
         .accessibilityHidden(true)
     }
 }
