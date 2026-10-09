@@ -8,16 +8,22 @@ import SwiftUI
 /// The kind of day arrives already chosen, so most mornings are a glance and
 /// one press. Changing it redraws the plan on the spot, since an office day
 /// plans differently from a home one.
+///
+/// The day starts when it's started here — at six if you're up at six — and
+/// finishes when the ideal day says, unless you say otherwise for today.
 struct MorningSheet: View {
     @Bindable var state: AppState
     @State private var choice: AppState.MorningChoice
     @State private var showsSkipped = false
+    /// When today should finish, if not at the ideal day's end.
+    @State private var endMinute: Int?
     private let isStarted: Bool
 
     init(state: AppState) {
         self.state = state
         let context = state.todayContext
         isStarted = context.startedAt != nil
+        _endMinute = State(initialValue: isStarted ? context.endMinute : nil)
         _choice = State(initialValue: isStarted
             ? (context.isUnusual ? .different : AppState.MorningChoice(context.resolvedDayType))
             : AppState.MorningChoice(state.dayTypeGuess().dayType))
@@ -66,7 +72,7 @@ struct MorningSheet: View {
                 showArrow: true,
                 cancelLabel: isStarted ? "Close" : "Not today",
                 onCancel: { isStarted ? (state.activePanel = nil) : state.skipMorning() },
-                onPrimary: { state.startDay(as: choice) }
+                onPrimary: { state.startDay(as: choice, endMinute: endMinute) }
             )
         }
     }
@@ -74,7 +80,7 @@ struct MorningSheet: View {
     /// Internal (not private) so snapshots can render it directly — the
     /// sheet's ScrollView draws blank under ImageRenderer.
     var content: some View {
-        let plan = state.previewPlan(for: choice)
+        let plan = state.previewPlan(for: choice, endMinute: endMinute)
         return VStack(alignment: .leading, spacing: 0) {
             Text(Date().formatted(.dateTime.weekday(.wide).month(.wide).day()))
                 .font(.system(size: 17))
@@ -86,7 +92,9 @@ struct MorningSheet: View {
                     choiceChip(option)
                 }
             }
-            .padding(.bottom, learnedLine == nil ? 24 : 14)
+            .padding(.bottom, 14)
+            finishRow
+                .padding(.bottom, learnedLine == nil ? 24 : 14)
             if !isStarted, let oddDay = state.oddYesterday() {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Yesterday looked different from usual. Leave it out of what Lantern learns?")
@@ -167,6 +175,24 @@ struct MorningSheet: View {
             if isStarted {
                 ChipButton(label: "End my day") { state.endDay() }
                     .padding(.top, 24)
+            }
+        }
+    }
+
+    /// When today finishes: the ideal day's end until you change it, and a
+    /// way back to that once you have.
+    private var finishRow: some View {
+        let usual = state.template(for: choice.dayType).endMinute
+        return FlowLayout(spacing: 10) {
+            TimeOfDayField(caption: "Finish by", minute: Binding(
+                get: { endMinute ?? usual },
+                set: { endMinute = $0 == usual ? nil : $0 }
+            ))
+            .accessibilityLabel("Finish today by")
+            if let endMinute, endMinute != usual {
+                ChipButton(label: "Usual time, \(TimeFormatting.compactClock(minutesFromMidnight: usual))") {
+                    self.endMinute = nil
+                }
             }
         }
     }

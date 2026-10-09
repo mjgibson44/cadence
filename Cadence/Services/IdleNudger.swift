@@ -78,7 +78,8 @@ final class IdleNudger {
         // Ended for the day: no nudging until tomorrow.
         guard !appState.isDayEnded else { return }
 
-        guard preferences.isWithinWorkday(now) else { return }
+        // A day you've started counts as working hours, however early.
+        guard preferences.isWithinWorkday(now) || appState.isDayUnderWay(at: now) else { return }
         let sessionFreeThreshold = TimeInterval(preferences.idleAfterMinutes) * 60
         guard now.timeIntervalSince(lastSessionActivityAt) > sessionFreeThreshold else { return }
         if let last = lastNudgeAt, now.timeIntervalSince(last) < Self.nudgeCooldown { return }

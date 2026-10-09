@@ -209,12 +209,12 @@ enum DayPlanner {
         init(_ input: Input) {
             self.input = input
             midnight = input.calendar.startOfDay(for: input.day)
-            let dayStart = midnight.addingTimeInterval(Double(input.template.startMinute) * 60)
             dayEnd = midnight.addingTimeInterval(Double(input.template.endMinute) * 60)
             // From the five minutes under way, so the block that should be
             // running now is in the plan — the one the autopilot moves to.
-            let from = max(dayStart, input.now)
-            let offset = (from.timeIntervalSince(midnight) / DayPlanner.slot).rounded(.down)
+            // There's no earlier bound: the day starts when you start it, so
+            // up at six, the plan starts at six.
+            let offset = (input.now.timeIntervalSince(midnight) / DayPlanner.slot).rounded(.down)
             gridStart = midnight.addingTimeInterval(offset * DayPlanner.slot)
             slotCount = max(0, Int(dayEnd.timeIntervalSince(gridStart) / DayPlanner.slot))
             busy = [Bool](repeating: false, count: slotCount)

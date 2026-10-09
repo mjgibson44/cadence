@@ -60,13 +60,6 @@ final class LearnerTests: XCTestCase {
         XCTAssertNil(learn(contexts: contexts, days: days).anchorMinutes["workout"])
     }
 
-    func testTheUsualStartTime() throws {
-        let contexts = (1...6).map { context($0) }
-        let events = (1...6).map { PilotEvent(at: at($0, 8, 12), kind: .dayStarted(restObserved: true)) }
-        let start = try XCTUnwrap(learn(contexts: contexts, events: events).startMinute)
-        XCTAssertEqual(start.value, 8 * 60 + 10)
-    }
-
     /// Finished 60m blocks, abandoned 50m ones: 60m should be what wins, and
     /// the explanation should say so.
     func testFocusLengthFollowsWhatGetsFinished() throws {

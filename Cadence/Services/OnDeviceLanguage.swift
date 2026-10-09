@@ -32,11 +32,12 @@ enum OnDeviceLanguage {
             let session = LanguageModelSession(instructions: """
                 You turn someone's description of their ideal working day into structured fields. \
                 Use only what they said. Times are 24-hour, like 08:00 or 16:30. \
-                General work time is not an item — only things with a time or place of their own.
+                General work time is not an item — only things with a time or place of their own. \
+                When the day starts doesn't matter: it starts whenever they sit down.
                 """)
             let generated = try await session.respond(to: text, generating: GeneratedDay.self).content
             return DayDraft(
-                start: generated.start, end: generated.end,
+                end: generated.end,
                 items: generated.items.map {
                     DayDraft.Item(name: $0.name, kind: $0.kind.draftKind, time: $0.time,
                                   followsPrevious: $0.followsPrevious, endsDay: $0.endsDay,
@@ -73,15 +74,13 @@ enum OnDeviceLanguage {
 @available(macOS 26.0, iOS 26.0, *)
 @Generable
 struct GeneratedDay {
-    @Guide(description: "When the working day starts, as a 24-hour time like 08:00. Empty if not said.")
-    var start: String
     @Guide(description: "When the working day ends, as a 24-hour time like 16:30. Empty if not said.")
     var end: String
     @Guide(description: "Things with a time of their own, such as a workout, lunch or wrapping up, in the order they happen.")
     var items: [GeneratedItem]
     @Guide(description: "Whether they have a standing desk. True unless they say otherwise.")
     var standingDesk: Bool
-    @Guide(description: "Anything they said that none of the other fields can hold, in their words. Empty if nothing.")
+    @Guide(description: "Anything they said that none of the other fields can hold, in their words. Not when the day starts. Empty if nothing.")
     var unused: [String]
 }
 

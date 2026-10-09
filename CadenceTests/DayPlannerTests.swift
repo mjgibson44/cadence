@@ -10,15 +10,15 @@ final class DayPlannerTests: XCTestCase {
         calendar.date(bySettingHour: hour, minute: minute, second: 0, of: today)!
     }
 
-    /// The home day as shipped: 8:00–4:30, workout at 11 (±30m, an hour),
-    /// lunch after it (45m); 50m focus and 10m breaks.
+    /// The home day as shipped, started at 8: finishing at 4:30, workout at 11
+    /// (±30m, an hour), lunch after it (45m); 50m focus and 10m breaks.
     private func plan(now: Date? = nil, events: [DayPlanner.Event] = [],
                       satisfied: [String: Date] = [:], busyUntil: Date? = nil,
                       previous: DayPlan? = nil,
                       template: DayTemplate = .defaults(for: .home),
                       fillsGaps: Bool = true) -> DayPlan {
         DayPlanner.plan(DayPlanner.Input(
-            template: template, day: today, now: now ?? at(7), events: events,
+            template: template, day: today, now: now ?? at(8), events: events,
             satisfied: satisfied, busyUntil: busyUntil, previous: previous, fillsGaps: fillsGaps))
     }
 
@@ -66,6 +66,19 @@ final class DayPlannerTests: XCTestCase {
         XCTAssertEqual(plan.blocks[1].minutes, 10)
     }
 
+    /// The day starts when it's started: up at ten to six, the plan starts
+    /// then, not at some hour set in advance.
+    func testAnEarlyStartIsPlannedFromThen() throws {
+        let plan = plan(now: at(5, 50))
+        assertNoOverlaps(plan)
+        let first = try XCTUnwrap(plan.blocks.first)
+        XCTAssertEqual(first.start, at(5, 50))
+        XCTAssertEqual(first.source, .focus)
+        // The anchors keep their times, and the day still finishes as usual.
+        XCTAssertEqual(try XCTUnwrap(block("anchor-workout", in: plan)).start, at(11))
+        XCTAssertEqual(try XCTUnwrap(plan.blocks.last).end, at(16, 30))
+    }
+
     /// Minutes left at the end of a stretch, too few for a break and more
     /// focus, go to the focus before them instead of sitting free.
     func testALeftoverTooShortToUseGoesToTheFocusBeforeIt() throws {
@@ -74,7 +87,7 @@ final class DayPlannerTests: XCTestCase {
             template.anchors = []
             template.endMinute = Int(end.timeIntervalSince(today) / 60)
             let plan = DayPlanner.plan(DayPlanner.Input(
-                template: template, day: today, now: at(7), focusMinutes: 60, breakMinutes: 10))
+                template: template, day: today, now: at(8), focusMinutes: 60, breakMinutes: 10))
             XCTAssertEqual(plan.blocks.count, 1)
             let focus = try XCTUnwrap(plan.blocks.first)
             XCTAssertEqual(focus.source, .focus)
@@ -255,7 +268,7 @@ extension DayPlannerTests {
 
     /// Undo keeps the workout where it was, meeting or not — that was the choice.
     func testAPinnedAnchorStaysPutEvenOverAMeeting() throws {
-        var input = DayPlanner.Input(template: .defaults(for: .home), day: today, now: at(7),
+        var input = DayPlanner.Input(template: .defaults(for: .home), day: today, now: at(8),
                                      events: [event("Design review", at(10, 45), at(11, 30))])
         input.pins = ["workout": at(11)]
         let plan = DayPlanner.plan(input)

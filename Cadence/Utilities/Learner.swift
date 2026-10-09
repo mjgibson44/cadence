@@ -11,8 +11,6 @@ struct Finding<Value: Equatable>: Equatable {
 
 /// What your days of one kind have shown so far.
 struct Learning: Equatable {
-    /// When you tend to sit down. A suggestion — it moves the working hours.
-    var startMinute: Finding<Int>?
     /// The focus length the plan uses today. Applied by itself.
     var focusMinutes: Finding<Int>?
     /// Where each anchor actually happens, by anchor id. Applied by itself,
@@ -64,7 +62,6 @@ enum Learner {
             .filter { !$0.isNote }
 
         var learning = Learning()
-        learning.startMinute = startTime(events, input)
         learning.focusMinutes = focusLength(events, input)
         learning.anchorMinutes = anchorTimes(sessions, input)
         learning.sitAdjustment = posture(events)
@@ -87,21 +84,6 @@ enum Learner {
 
     private static func dayLabel(_ input: Input) -> String {
         input.dayType == .home ? "home" : "office"
-    }
-
-    // MARK: - Start time
-
-    private static func startTime(_ events: [PilotEvent], _ input: Input) -> Finding<Int>? {
-        let starts = events.compactMap { event -> Int? in
-            guard case .dayStarted(restObserved: true) = event.kind else { return nil }
-            return TimeFormatting.minutesFromMidnight(of: event.at)
-        }
-        guard starts.count >= 5, let median = median(starts) else { return nil }
-        let rounded = median / 5 * 5
-        return Finding(value: rounded,
-                       because: "You’ve sat down around \(TimeFormatting.compactClock(minutesFromMidnight: median)) "
-                           + "on your last \(starts.count) \(dayLabel(input)) days",
-                       samples: starts.count)
     }
 
     // MARK: - Focus length
