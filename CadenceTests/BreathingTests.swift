@@ -72,6 +72,18 @@ final class BreathingTests: XCTestCase {
         }
     }
 
+    /// The core of the light holds steady while it shimmers: the centre
+    /// cell not at all, the shimmer growing with the distance out.
+    func testTheCoreStaysSolid() {
+        XCTAssertEqual(BreathingField.sparkleSpread(across: 0, down: 0), 0)
+        XCTAssertEqual(BreathingField.sparkleSpread(across: 0.5, down: 0), 0)
+        let near = BreathingField.sparkleSpread(across: 1.2, down: 0)
+        let far = BreathingField.sparkleSpread(across: 2, down: 0)
+        XCTAssertGreaterThan(near, 0)
+        XCTAssertGreaterThan(far, near)
+        XCTAssertEqual(BreathingField.sparkleSpread(across: 4, down: 3), 1)
+    }
+
     /// Music switched off before the loop existed stays off; music that was
     /// on becomes the loop, which is what a break sounds like now.
     func testTheOldMusicSwitchCarriesOver() throws {

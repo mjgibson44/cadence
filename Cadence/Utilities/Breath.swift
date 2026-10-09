@@ -119,6 +119,15 @@ enum BreathingField {
         return 0.3 * t * t * (3 - 2 * t)
     }
 
+    /// How much of the shimmer a cell takes by how far it is from the
+    /// centre, in the light's own cells, 0...1: none at the core, which
+    /// holds steady and solid, coming in over the next couple of cells and
+    /// all of it from there out.
+    static func sparkleSpread(across x: Double, down y: Double) -> Double {
+        let t = min(1, max(0, (hypot(x, y) - 0.6) / 1.9))
+        return t * t * (3 - 2 * t)
+    }
+
     /// One cell's shimmer at `seconds`, within -0.65...1.3: a slow swell of
     /// its own, and now and then a brief glint. Each cell keeps its own pace
     /// and timing, so the light moves without pulsing as one.
