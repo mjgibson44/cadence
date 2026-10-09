@@ -5,33 +5,28 @@ import SwiftUI
 /// page each working day — it comes up when you sit down, or when you first
 /// open Cadence, until the day is started or waved off.
 ///
-/// The kind of day arrives already chosen, with a line saying why, so most
-/// mornings are a glance and one press. Changing it redraws the plan on the
-/// spot, since an office day plans differently from a home one.
+/// The kind of day arrives already chosen, so most mornings are a glance and
+/// one press. Changing it redraws the plan on the spot, since an office day
+/// plans differently from a home one.
 ///
 /// The day starts when it's started here — at six if you're up at six — and
 /// finishes when the ideal day says, unless you say otherwise for today.
 struct MorningSheet: View {
     @Bindable var state: AppState
     @State private var choice: AppState.MorningChoice
-    /// The on-device note for the current choice, once written.
-    @State private var note: String?
     @State private var showsSkipped = false
     /// When today should finish, if not at the ideal day's end.
     @State private var endMinute: Int?
-    private let guess: DayTypeInference.Guess
     private let isStarted: Bool
 
     init(state: AppState) {
         self.state = state
         let context = state.todayContext
-        let guess = state.dayTypeGuess()
-        self.guess = guess
         isStarted = context.startedAt != nil
         _endMinute = State(initialValue: isStarted ? context.endMinute : nil)
         _choice = State(initialValue: isStarted
             ? (context.isUnusual ? .different : AppState.MorningChoice(context.resolvedDayType))
-            : AppState.MorningChoice(guess.dayType))
+            : AppState.MorningChoice(state.dayTypeGuess().dayType))
     }
 
     var body: some View {
@@ -71,15 +66,6 @@ struct MorningSheet: View {
         // Fresh from the calendar's accounts every time it opens, so an event
         // added a minute ago is in the plan you're looking at.
         .onAppear { state.refreshCalendar() }
-        // Written in the background, so the plan never waits on the model;
-        // rewritten when the kind of day changes.
-        .task(id: choice) {
-            note = nil
-            guard writesNote else { return }
-            let facts = state.morningFacts(for: choice, plan: state.previewPlan(for: choice, endMinute: endMinute),
-                                           endMinute: endMinute)
-            note = try? await OnDeviceLanguage.morningNote(facts: facts)
-        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             SheetFooter(
                 primaryLabel: isStarted ? "Update my day" : "Start my day",
@@ -106,14 +92,9 @@ struct MorningSheet: View {
                     choiceChip(option)
                 }
             }
-            .padding(.bottom, 10)
-            Text(explanation)
-                .font(.system(size: 15))
-                .foregroundStyle(Theme.textTertiary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.bottom, 14)
+            .padding(.bottom, 14)
             finishRow
-                .padding(.bottom, learnedLine == nil ? 24 : 8)
+                .padding(.bottom, learnedLine == nil ? 24 : 14)
             if !isStarted, let oddDay = state.oddYesterday() {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Yesterday looked different from usual. Leave it out of what Lantern learns?")
@@ -131,13 +112,6 @@ struct MorningSheet: View {
                 .padding(.bottom, 20)
             }
 
-            if writesNote, let note {
-                Text(note)
-                    .font(.system(size: 16))
-                    .foregroundStyle(Theme.textPrimary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.bottom, 20)
-            }
             if let learnedLine {
                 Label(learnedLine, systemImage: "sparkles")
                     .font(.system(size: 15))
@@ -185,13 +159,13 @@ struct MorningSheet: View {
                     .font(.system(size: 15))
                     .foregroundStyle(Theme.textSecondary)
             } else {
-                VStack(alignment: .leading, spacing: DayLayout.listRowGap) {
-                    ForEach(plan.blocks) { block in
-                        if block.source == .calendar {
-                            teachMenu(block)
-                        } else {
-                            row(block)
-                        }
+                // The Day page's timeline: blocks sized by their length, and
+                // the time between them one spacer saying how long it's free.
+                VStack(alignment: .leading, spacing: DayTimelineLayout.rowSpacing) {
+                    ForEach(DayTimelineLayout.rows(items: plan.blocks.map(DayListItem.planned),
+                                                   now: Date())) { row in
+                        planRow(row)
+                            .frame(height: DayTimelineLayout.height(of: row))
                     }
                 }
             }
@@ -202,20 +176,6 @@ struct MorningSheet: View {
                 ChipButton(label: "End my day") { state.endDay() }
                     .padding(.top, 24)
             }
-        }
-    }
-
-    /// Why this choice: the guess's reason while the guess stands, and what
-    /// each choice means once you've picked something else.
-    private var explanation: String {
-        switch choice {
-        case .different:
-            return "Planned around your calendar and nothing else, and left out of what Lantern learns."
-        case .home, .office:
-            if choice.dayType == guess.dayType, let reason = guess.reason { return reason + "." }
-            let template = state.template(for: choice.dayType)
-            return "Your \(choice.label.lowercased()), planned from now"
-                + (template.sitStand ? ", with sit/stand." : ", without sit/stand.")
         }
     }
 
@@ -299,10 +259,6 @@ struct MorningSheet: View {
         }
     }
 
-    private var writesNote: Bool {
-        state.preferences.writesMorningNote && OnDeviceLanguage.isAvailable
-    }
-
     /// Today's focus length, when it's been learned rather than set.
     private var learnedLine: String? {
         guard choice != .different, state.preferences.learnsFromDays,
@@ -328,9 +284,24 @@ struct MorningSheet: View {
         .buttonStyle(.plain)
     }
 
-    /// A calendar event's row opens what it could be, so a wrong guess is put
-    /// right once for every event with that title.
-    private func teachMenu(_ block: PlannedBlock) -> some View {
+    @ViewBuilder
+    private func planRow(_ row: DayTimelineRow) -> some View {
+        switch row.kind {
+        case .gap(let isFuture): DayGapRow(row: row, isFuture: isFuture)
+        case .now: DayNowLine(now: row.start)
+        case .item(.planned(let block)):
+            if block.source == .calendar {
+                teachMenu(block, row: row)
+            } else {
+                planBlock(block, row: row)
+            }
+        case .item: EmptyView()
+        }
+    }
+
+    /// A calendar event's block opens what it could be, so a wrong guess is
+    /// put right once for every event with that title.
+    private func teachMenu(_ block: PlannedBlock, row: DayTimelineRow) -> some View {
         Menu {
             Section("Always treat “\(block.title)” as") {
                 ForEach(CalendarEventKind.allCases, id: \.self) { kind in
@@ -346,35 +317,24 @@ struct MorningSheet: View {
                 }
             }
         } label: {
-            row(block)
-                .contentShape(Rectangle())
+            planBlock(block, row: row)
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
+        .frame(maxWidth: .infinity)
         .help("What is this event?")
     }
 
-    private func row(_ block: PlannedBlock) -> some View {
-        let config = block.typeId.flatMap { state.sessionTypeStore.displayConfig(for: $0) }
-        let isAway = block.eventKind?.isAway ?? false
-        let icon = config?.icon ?? (isAway ? "mappin.and.ellipse" : "calendar")
-        let color = config?.color ?? Theme.textSecondary
-        return HStack(spacing: DayLayout.iconGap) {
-            TypeIcon(symbol: icon, size: DayLayout.iconWidth)
-                .foregroundStyle(color)
-                .frame(width: DayLayout.iconWidth)
-            Text(TimeFormatting.compactRange(from: block.start, to: block.end))
-                .font(.system(size: 15))
-                .foregroundStyle(Theme.textPrimary)
-                .lineLimit(1)
-            Spacer(minLength: 12)
-            Text(block.source == .calendar ? "\(block.title) · \(block.eventKind?.label.lowercased() ?? "event")"
-                 : block.title)
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(color)
-                .lineLimit(1)
-        }
+    /// Drawn in full rather than faded as the Day page draws what's still to
+    /// come: here the plan is the whole of what's on the page. An event says
+    /// what it was taken for, which its menu changes.
+    private func planBlock(_ block: PlannedBlock, row: DayTimelineRow) -> some View {
+        DayBlock(planned: block,
+                 name: block.source == .calendar
+                     ? "\(block.title) · \(block.eventKind?.label.lowercased() ?? "event")"
+                     : block.title,
+                 row: row, types: state.sessionTypeStore, style: .done)
     }
 }
 #endif

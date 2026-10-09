@@ -785,20 +785,56 @@ struct SettingsContent: View {
     }
 
     #if os(macOS)
-    /// Music during a break: on or off, and which playlist — read from Music
-    /// when asked, so opening Settings doesn't raise the permission prompt.
+    /// The playlist row only matters when the playlist is what plays —
+    /// though "Start playlist" on the break reaches it either way.
+    private var playsPlaylist: Bool { state.preferences.breakSound == .playlist }
+
+    /// A break's sound, how its light breathes, and which playlist — read
+    /// from Music when asked, so opening Settings doesn't raise the
+    /// permission prompt.
     @ViewBuilder
     private var breakMusicSettings: some View {
-        SettingToggle(label: "Play music during a break",
-                      detail: "From the Music app, shuffled. Music you were already playing is "
-                          + "left playing, with your playlist a button away, and nothing stops "
-                          + "when the break ends.",
-                      isOn: Binding(get: { state.preferences.breakPlaysMusic },
-                                    set: { state.preferences.breakPlaysMusic = $0 }))
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                Text("Sound during a break")
+                    .font(SettingsFont.label)
+                    .foregroundStyle(Theme.textPrimary)
+                Spacer(minLength: 8)
+                Menu {
+                    ForEach(BreakSound.allCases, id: \.self) { sound in
+                        Button(sound.label) { state.preferences.breakSound = sound }
+                    }
+                } label: {
+                    MenuChipLabel(text: state.preferences.breakSound.label)
+                }
+                .menuChipStyle()
+            }
+            Text("The breathing loop plays with the light on the break’s screen, and stops when the "
+                 + "break ends. Music you were already playing is left playing, with the loop a "
+                 + "button away. A playlist plays from the Music app, shuffled, and carries on "
+                 + "after.")
+                .font(SettingsFont.detail)
+                .foregroundStyle(Theme.textSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        HStack(spacing: 10) {
+            Text("Breathing light")
+                .font(SettingsFont.label)
+                .foregroundStyle(Theme.textPrimary)
+            Spacer(minLength: 8)
+            Menu {
+                ForEach(BreathingStyle.allCases, id: \.self) { style in
+                    Button(style.label) { state.preferences.breathingStyle = style }
+                }
+            } label: {
+                MenuChipLabel(text: state.preferences.breathingStyle.label)
+            }
+            .menuChipStyle()
+        }
         HStack(spacing: 10) {
             Text("Playlist")
                 .font(SettingsFont.label)
-                .foregroundStyle(state.preferences.breakPlaysMusic ? Theme.textPrimary : Theme.textTertiary)
+                .foregroundStyle(playsPlaylist ? Theme.textPrimary : Theme.textTertiary)
             Spacer(minLength: 8)
             Menu {
                 Button("Whatever’s queued in Music") { state.preferences.breakPlaylist = "" }
@@ -816,7 +852,7 @@ struct SettingsContent: View {
             }
             .menuChipStyle()
         }
-        .opacity(state.preferences.breakPlaysMusic ? 1 : 0.5)
+        .opacity(playsPlaylist ? 1 : 0.5)
         // When Music won't list them, the name can still be typed: playing a
         // playlist by name needs only playback access.
         if musicPlaylists.isEmpty && state.breakMusic.problem != nil {
@@ -969,11 +1005,6 @@ struct SettingsContent: View {
                     }
                     .disabled(isWritingReview)
                 }
-                SettingToggle(label: "Morning note",
-                              detail: "A couple of sentences on the morning sheet, written on this device.",
-                              isOn: Binding(get: { state.preferences.writesMorningNote },
-                                            set: { state.preferences.writesMorningNote = $0 }))
-                    .padding(.top, 6)
             }
         }
     }

@@ -12,8 +12,8 @@ enum SleepLayout {
 }
 
 /// The full-screen sleep entry: pick the morning it describes, then set the
-/// bed and wake times by clicking or dragging across the quarter-hour cells
-/// (or the clock fields under them). Nothing is kept until Save; Cancel, or
+/// bed and wake times in the clock fields, or by clicking or dragging across
+/// the quarter-hour cells under them. Nothing is kept until Save; Cancel, or
 /// the X, leaves every night as it was.
 struct SleepEntrySheet: View {
     @Bindable var state: AppState
@@ -179,13 +179,14 @@ struct SleepEntryContent: View {
             Text(label)
                 .font(.system(size: 17))
                 .foregroundStyle(Theme.textSecondary)
+            // The exact time first, then the cells to drag it across.
+            timeField(keyPath: keyPath, window: window, fallback: fallback)
             hourNumbers(window: window, slots: slots, cellWidth: cellWidth)
             SelectableSleepCells(
                 kind: kind, slots: slots, selectedSlot: selectedSlot, cellWidth: cellWidth,
                 onSelect: { set(keyPath, slot: $0, window: window) },
                 onDeselect: { clear(keyPath) }
             )
-            timeField(keyPath: keyPath, window: window, fallback: fallback)
         }
     }
 
@@ -238,12 +239,7 @@ struct SleepEntryContent: View {
             get: { dayStart.addingTimeInterval(Double(stored ?? fallback) * 60) },
             set: { newValue in
                 let raw = Int(newValue.timeIntervalSince(dayStart) / 60)
-                // In a window reaching back before midnight, a picker time
-                // like 9:30 PM belongs to the previous evening.
-                let adjusted = raw >= 12 * 60 && window.0 < 0 ? raw - 24 * 60 : raw
-                let clamped = min(max(adjusted, window.0), window.1 - SleepEntry.slotMinutes)
-                let remainder = ((clamped % SleepEntry.slotMinutes) + SleepEntry.slotMinutes) % SleepEntry.slotMinutes
-                draft[keyPath: keyPath] = clamped - remainder
+                draft[keyPath: keyPath] = SleepEntry.minutes(clock: raw, in: window)
             }
         )
         return HStack(spacing: 8) {

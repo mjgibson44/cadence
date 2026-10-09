@@ -42,10 +42,10 @@ final class LanguageTests: XCTestCase {
         XCTAssertTrue(unused.isEmpty)
         XCTAssertEqual(template.endMinute, 990)
         XCTAssertTrue(template.sitStand)
-        XCTAssertEqual(template.anchors.map(\.name), ["Workout", "Lunch", "Wrap up"])
+        // Wrapping up by 4:30 is the day's end, not a session of its own.
+        XCTAssertEqual(template.anchors.map(\.name), ["Workout", "Lunch"])
         XCTAssertEqual(template.anchors[0].timing, .at(minute: 660))
         XCTAssertEqual(template.anchors[1].timing, .after(anchorId: template.anchors[0].id))
-        XCTAssertEqual(template.anchors[2].timing, .atEnd)
     }
 
     /// Anything it can't hold is said back, never silently dropped.

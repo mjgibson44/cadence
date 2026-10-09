@@ -355,6 +355,8 @@ final class AppState {
     private let breakOverlay = BreakOverlay()
     /// Music during a break; Settings reads it for the playlist picker.
     let breakMusic = BreakMusic()
+    /// The break's own sound, and the clock its light breathes by.
+    let breathingLoop = BreathingLoop()
     #endif
     /// Hands went back to the keyboard during this break.
     private(set) var breakInterrupted = false
@@ -489,6 +491,21 @@ final class AppState {
         habitStore.onChange = chain(habitStore.onChange)
         sleepStore.onChange = chain(sleepStore.onChange)
         sessionTypeStore.onChange = chain(sessionTypeStore.onChange)
+        // Siri's phrases name each habit and session type, so a rename or a
+        // new one has to reach it too.
+        let refreshPhrases = { (existing: (() -> Void)?) -> () -> Void in
+            { existing?(); AppState.refreshSiriPhrases() }
+        }
+        habitStore.onChange = refreshPhrases(habitStore.onChange)
+        sessionTypeStore.onChange = refreshPhrases(sessionTypeStore.onChange)
+    }
+
+    /// Hands Siri the current habit and session-type names for the phrases
+    /// that name them. Not under tests, which have no business telling the
+    /// system anything.
+    static func refreshSiriPhrases() {
+        guard !SyncService.isRunningTests else { return }
+        LanternShortcuts.updateAppShortcutParameters()
     }
 
     /// Applies whatever was ticked in a widget while the app wasn't looking.
@@ -664,6 +681,7 @@ final class AppState {
         // — a widget placed before the app was ever opened is exactly the
         // case that needs it.
         publishWidgetSnapshot(immediately: true)
+        AppState.refreshSiriPhrases()
 
         // On a first run these wait for the end of onboarding: two system
         // permission sheets over a window the user hasn't seen yet explain
@@ -756,7 +774,7 @@ final class AppState {
 
         applyBlockerForSession(typeId: config.id)
         #if os(macOS)
-        breakOverlay.reset()
+        breakOverlay.hide()
         #endif
         breakInterrupted = false
         updateBreakOverlay()
@@ -815,7 +833,9 @@ final class AppState {
         guard let session = activeSession, !isInOvertime else { return }
         let newEnd = session.targetEndDate.addingTimeInterval(-5 * 60)
         guard newEnd.timeIntervalSince(Date()) > 60 else {
-            endSession()
+            // A break taken down to nothing ends the way its own button
+            // ends it, with no write-up to fill in.
+            if isOnNothingBreak { endBreakEarly() } else { endSession() }
             return
         }
         let newSession = Session(retiming: session, newEnd: newEnd)
@@ -1455,44 +1475,6 @@ final class AppState {
 
     // MARK: - Words
 
-    /// Today's shape in plain facts, for the morning note. Worked out here so
-    /// the model only has to say them, never find them.
-    func morningFacts(for choice: MorningChoice, plan: DayPlan, endMinute: Int? = nil,
-                      now: Date = Date()) -> String {
-        func clock(_ date: Date) -> String { TimeFormatting.compactClock(of: date) }
-        var lines: [String] = []
-        let template = template(for: choice.dayType)
-        if choice == .different {
-            lines.append("Today is off the usual path: only the calendar is planned.")
-        } else {
-            lines.append("Today is \(choice == .home ? "a home" : "an office") day, starting now and finishing by "
-                         + TimeFormatting.compactClock(minutesFromMidnight: endMinute ?? template.endMinute)
-                         + (template.sitStand ? ", at a standing desk." : ", without a standing desk."))
-        }
-        let anchors = plan.blocks.filter { $0.source == .anchor }
-        if !anchors.isEmpty {
-            lines.append("Planned: " + anchors.map { "\($0.title) at \(clock($0.start))" }.joined(separator: ", ") + ".")
-        }
-        let meetings = plan.blocks.filter { $0.eventKind == .meeting }
-        if let first = meetings.first {
-            lines.append("\(meetings.count) meeting\(meetings.count == 1 ? "" : "s"), the first at \(clock(first.start)).")
-        } else {
-            lines.append("No meetings.")
-        }
-        for away in plan.blocks where away.eventKind?.isAway == true {
-            lines.append("Out for “\(away.title)” \(TimeFormatting.compactRange(from: away.start, to: away.end)).")
-        }
-        let focus = plan.blocks.filter { $0.source == .focus }.reduce(0) { $0 + $1.minutes }
-        if focus > 0 { lines.append("About \(TimeFormatting.durationLabel(minutes: focus)) of focus planned.") }
-        lines += plan.notes.map(\.text)
-        if let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: now),
-           let stats = statsStore.allDays.first(where: { $0.date == DayRows.key(for: yesterday) }) {
-            let minutes = stats.minutes(for: sessionType(for: .focusHold)?.id ?? "focus")
-            if minutes > 0 { lines.append("Yesterday: \(TimeFormatting.durationLabel(minutes: minutes)) of focus.") }
-        }
-        return lines.joined(separator: "\n")
-    }
-
     /// The last seven days, counted.
     func weekDigest(now: Date = Date()) -> WeekDigest {
         let today = statsStore.today
@@ -1940,14 +1922,6 @@ final class AppState {
         return session.typeId == nothingBreakTypeId
     }
 
-    var breakOverlayHasDeferred: Bool {
-        #if os(macOS)
-        return breakOverlay.hasDeferred
-        #else
-        return true
-        #endif
-    }
-
     /// Covers the screen for a break still under way, when asked to, and
     /// takes the cover away otherwise.
     private func updateBreakOverlay() {
@@ -1961,21 +1935,32 @@ final class AppState {
         #endif
     }
 
-    /// Music plays through a break that wants it, and carries on after —
-    /// ending the break leaves the music to you. Once per break: music paused
-    /// partway through stays paused, rather than coming back at the next +5.
+    /// The break's sound, once per break: sound stopped partway through
+    /// stays stopped, rather than coming back at the next +5.
+    ///
+    /// The breathing loop belongs to the break and ends with it, at the bell.
+    /// Music carries on after — ending the break leaves it to you — and
+    /// Music already playing when a break starts is left playing, with the
+    /// loop a button away rather than talking over it.
     private func updateBreakMusic() {
         #if os(macOS)
-        if isOnNothingBreak, let session = activeSession {
-            guard musicStartedForBreak != session.startDate else { return }
-            musicStartedForBreak = session.startDate
-            if preferences.breakPlaysMusic {
-                breakMusic.startBreak(playlist: preferences.breakPlaylist)
-            } else {
-                breakMusic.refreshPlayerState()
-            }
-        } else {
+        guard isOnNothingBreak, let session = activeSession else {
             musicStartedForBreak = nil
+            breathingLoop.stop()
+            return
+        }
+        if isInOvertime { breathingLoop.stop() }
+        guard musicStartedForBreak != session.startDate else { return }
+        musicStartedForBreak = session.startDate
+        breathingLoop.rewind()
+        switch preferences.breakSound {
+        case .breathing:
+            breakMusic.refreshPlayerState()
+            if !breakMusic.isPlaying { breathingLoop.start() }
+        case .playlist:
+            breakMusic.startBreak(playlist: preferences.breakPlaylist)
+        case .silence:
+            breakMusic.refreshPlayerState()
         }
         #endif
     }
@@ -1986,25 +1971,37 @@ final class AppState {
 
     /// The Play and Pause button on the break overlay and the session's
     /// page: Music itself, now.
+    /// One sound at a time: Music coming on stops the loop.
     func toggleMusic() {
         if breakMusic.isPlaying {
             breakMusic.pause()
         } else {
+            breathingLoop.stop()
             breakMusic.resume()
         }
     }
 
-    /// Music was already playing when the break began, so the playlist was
-    /// left out; this puts it on.
+    /// The playlist in place of whatever's playing — the loop included.
     func startBreakPlaylist() {
+        breathingLoop.stop()
         breakMusic.play(playlist: preferences.breakPlaylist)
     }
 
-    /// Whether to offer the playlist: something's playing that the break
-    /// didn't start, and there's a playlist to switch to.
+    /// Whether to offer the playlist: there's one to switch to, and it isn't
+    /// what's playing.
     var offersBreakPlaylist: Bool {
-        isOnNothingBreak && breakMusic.isPlaying && !breakMusic.isPlayingForBreak
+        isOnNothingBreak && !(breakMusic.isPlaying && breakMusic.isPlayingForBreak)
             && !preferences.breakPlaylist.trimmingCharacters(in: .whitespaces).isEmpty
+    }
+
+    /// The loop on or off. On pauses Music rather than playing over it.
+    func toggleBreathingLoop() {
+        if breathingLoop.isPlaying {
+            breathingLoop.stop()
+        } else {
+            if breakMusic.isPlaying { breakMusic.pause() }
+            breathingLoop.start()
+        }
     }
     #endif
 
@@ -2014,13 +2011,6 @@ final class AppState {
         #if os(macOS)
         // Ending it, or closing the write-up, was a click: you're here.
         pilotTick(now: Date(), secondsSinceInput: 0)
-        #endif
-    }
-
-    /// "1 more minute": the overlay steps aside, once, then comes back.
-    func deferBreakOverlay() {
-        #if os(macOS)
-        breakOverlay.deferOneMinute(state: self)
         #endif
     }
 
@@ -2203,8 +2193,9 @@ final class AppState {
     /// moves on — matching the old completion-screen overtime behavior.
     private func beginOvertime() {
         isInOvertime = true
-        // The break is over; the overlay goes with it.
+        // The break is over; the overlay and the loop go with it.
         updateBreakOverlay()
+        updateBreakMusic()
         // Every fifty minutes the window leaping forward would be the
         // autopilot's opposite; its banner and notification are enough.
         if !isPiloting { bringWindowToFront?() }

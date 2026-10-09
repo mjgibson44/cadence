@@ -26,6 +26,14 @@ struct SessionReflectionSheet: View {
     /// say when it happened; everything else has a time on the record.
     private var showsTime: Bool { pending.source == .newEntry }
 
+    private var showsDelete: Bool { pending.source == .summaryEdit }
+
+    /// The least the column can be squeezed to: the form at its smallest,
+    /// and the delete button under it.
+    private var minimumHeight: CGFloat {
+        SessionReflectionForm.minimumHeight(showsTime: showsTime) + (showsDelete ? 70 : 0)
+    }
+
     private var config: SessionTypeConfig? {
         state.sessionTypeStore.displayConfig(for: pending.typeId)
     }
@@ -42,8 +50,13 @@ struct SessionReflectionSheet: View {
 
             Rectangle().fill(Theme.divider).frame(height: 1)
 
-            // Centered like the mockup on a roomy window, scrollable when the
-            // questions and the keyboard together outgrow the screen.
+            // Centered like the mockup on a roomy window. The column is given
+            // the visible height outright, not just a floor of it, so the
+            // notes box can give way to the keyboard: it used to keep its
+            // full height and run on underneath Cancel and Save, with the
+            // line being typed hidden behind them. Only when even the box's
+            // smallest size won't fit — a phone on its side with the
+            // keyboard up — does the form scroll.
             GeometryReader { geo in
                 ScrollView {
                     VStack(spacing: 0) {
@@ -53,16 +66,18 @@ struct SessionReflectionSheet: View {
                         // Only an entry that already exists can be deleted —
                         // the post-session prompt and a fresh form have
                         // nothing logged behind them to remove.
-                        if pending.source == .summaryEdit {
+                        if showsDelete {
                             deleteButton
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 24)
                                 .padding(.bottom, 24)
                         }
                     }
-                    .frame(minHeight: geo.size.height)
+                    .frame(height: max(geo.size.height, minimumHeight))
                     .sheetContentWidth()
                 }
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollDismissesKeyboard(.interactively)
             }
         }
         .background(Theme.background)
@@ -204,13 +219,30 @@ struct SessionReflectionForm: View {
     @Binding var time: Date
     @Binding var notes: String
 
+    /// The notes box's height when there's room for it, and the least it
+    /// gives way to when there isn't — the keyboard taking half the screen.
+    static let notesHeight: CGFloat = 220
+    static let minimumNotesHeight: CGFloat = 100
+
+    /// How short the form can get with the notes box at its smallest, a
+    /// little over: the padding, the gaps either side of the spacers, each
+    /// question's label and control. Below this the sheet scrolls instead.
+    static func minimumHeight(showsTime: Bool) -> CGFloat {
+        let notes = 22 + 12 + minimumNotesHeight + 12
+        let time: CGFloat = showsTime ? 28 + 22 + 12 + 46 : 0
+        return 48 + 2 * 28 + notes + time
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
             Spacer(minLength: 0)
             if showsTime {
                 timeQuestion
             }
+            // Offered the space first, so the box grows to its full height
+            // before the spacers centering the form get any.
             notesQuestion
+                .layoutPriority(1)
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -248,7 +280,10 @@ struct SessionReflectionForm: View {
                     .font(.system(size: 16))
                     .foregroundStyle(Theme.textPrimary)
                     .scrollContentBackground(.hidden)
-                    .frame(height: 220)
+                    // Ideal for the snapshot renders, which propose no size.
+                    .frame(minHeight: Self.minimumNotesHeight,
+                           idealHeight: Self.notesHeight,
+                           maxHeight: Self.notesHeight)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 6)
                 if notes.isEmpty {

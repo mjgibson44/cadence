@@ -329,7 +329,7 @@ extension AutopilotTests {
         XCTAssertTrue(state.isOnNothingBreak)
         state.toggleMusic()
         state.toggleMusic()
-        XCTAssertTrue(state.preferences.breakPlaysMusic)
+        XCTAssertEqual(state.preferences.breakSound, .breathing)
         // Nothing plays under tests, so there's nothing to switch from.
         XCTAssertFalse(state.offersBreakPlaylist)
     }
@@ -449,5 +449,43 @@ extension AutopilotTests {
         XCTAssertEqual(state.statsStore.today.sessionLog.count, before)
         state.saveDayNote("Wrapped up early, good day.")
         XCTAssertEqual(state.statsStore.today.sessionLog.last?.reflection?.notes, "Wrapped up early, good day.")
+    }
+}
+
+extension AutopilotTests {
+    /// A break plays its loop from the start and stops it at the end; Music
+    /// coming on takes over from it.
+    func testTheBreathingLoopRunsForTheBreak() {
+        let state = makeState(level: .suggest)
+        state.selectedTypeId = "break"
+        state.selectPreset(5)
+        state.startSession()
+        XCTAssertTrue(state.breathingLoop.isPlaying)
+
+        state.startBreakPlaylist()
+        XCTAssertFalse(state.breathingLoop.isPlaying)
+        state.toggleBreathingLoop()
+        XCTAssertTrue(state.breathingLoop.isPlaying)
+
+        state.endBreakEarly()
+        XCTAssertFalse(state.breathingLoop.isPlaying)
+    }
+
+    /// A quiet break stays quiet until asked, and -5m that would leave less
+    /// than a minute ends it like its own button does — no write-up.
+    func testAQuietBreakOffersTheLoopAndEndsCleanly() {
+        let state = makeState(level: .suggest)
+        state.preferences.breakSound = .silence
+        state.selectedTypeId = "break"
+        state.selectPreset(5)
+        state.startSession()
+        XCTAssertFalse(state.breathingLoop.isPlaying)
+        state.toggleBreathingLoop()
+        XCTAssertTrue(state.breathingLoop.isPlaying)
+
+        state.subtractFiveMinutes()
+        XCTAssertNil(state.activeSession)
+        XCTAssertNil(state.pendingReflection)
+        XCTAssertFalse(state.breathingLoop.isPlaying)
     }
 }

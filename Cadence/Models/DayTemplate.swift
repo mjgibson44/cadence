@@ -1,9 +1,10 @@
 import Foundation
 
 /// A day as you'd like it to go, independent of what the calendar says: when
-/// it ends, the few things that have a time of their own (a workout, lunch, a
-/// wrap-up), and whether you're at a standing desk. Focus and breaks fill
-/// whatever's left, so they aren't listed here.
+/// it ends, the few things that have a time of their own (a workout, lunch),
+/// and whether you're at a standing desk. Focus and breaks fill whatever's
+/// left, so they aren't listed here. The end is a time to finish by, not a
+/// session: the plan runs up to it, and the day's wrap-up is offered there.
 ///
 /// There's no start: the day starts when you start it — up early, the plan
 /// runs from then — so only the end is worth saying.
@@ -23,6 +24,10 @@ struct DayTemplate: Codable, Equatable {
     /// standing desk.
     var sitStand: Bool
 
+    private enum CodingKeys: String, CodingKey {
+        case dayType, endMinute, anchors, sitStand
+    }
+
     static func defaults(for dayType: DayType) -> DayTemplate {
         switch dayType {
         case .home:
@@ -34,8 +39,6 @@ struct DayTemplate: Codable, Equatable {
                     workout,
                     DayAnchor(id: "lunch", name: "Lunch", typeId: "needs",
                               timing: .after(anchorId: workout.id), minutes: 45, flexibility: .half),
-                    DayAnchor(id: "wrapup", name: "Wrap up", typeId: "focus",
-                              timing: .atEnd, minutes: 15, flexibility: .exact),
                 ],
                 sitStand: true)
         case .office:
@@ -44,11 +47,25 @@ struct DayTemplate: Codable, Equatable {
                 anchors: [
                     DayAnchor(id: "lunch", name: "Lunch", typeId: "needs",
                               timing: .at(minute: 12 * 60 + 30), minutes: 45, flexibility: .half),
-                    DayAnchor(id: "wrapup", name: "Wrap up", typeId: "focus",
-                              timing: .atEnd, minutes: 15, flexibility: .exact),
                 ],
                 sitStand: false)
         }
+    }
+}
+
+extension DayTemplate {
+    /// Leaves out anything saved to finish the day — the "Wrap up" every
+    /// template used to start with. The day's end time already says when to
+    /// stop; as a session it only took the last quarter hour from focus. An
+    /// older template's start time is left out the same way: the day starts
+    /// whenever you start it.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        dayType = try container.decode(DayType.self, forKey: .dayType)
+        endMinute = try container.decode(Int.self, forKey: .endMinute)
+        anchors = try container.decode([DayAnchor].self, forKey: .anchors)
+            .filter { $0.timing != .atEnd }
+        sitStand = try container.decode(Bool.self, forKey: .sitStand)
     }
 }
 
@@ -59,7 +76,8 @@ struct DayAnchor: Codable, Equatable, Identifiable {
         case at(minute: Int)
         /// Straight after another anchor, wherever that one lands.
         case after(anchorId: String)
-        /// Finishing the day.
+        /// Finishing the day. Only ever read from an older template, and
+        /// dropped as it's read: the day's end time is the finish now.
         case atEnd
     }
 

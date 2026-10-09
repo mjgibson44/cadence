@@ -5,21 +5,7 @@ import AppKit
 
 @main
 struct CadenceApp: App {
-    @State private var appState: AppState = {
-        // Under tests, before anything reads a setting: a test run mustn't
-        // touch the real app's settings or data — see `TestIsolation`.
-        TestIsolation.isolateDefaults()
-        if SyncService.isRunningTests {
-            return AppState(statsStore: StatsStore(persisted: false),
-                            habitStore: HabitStore(persisted: false),
-                            sleepStore: SleepStore(persisted: false),
-                            sessionTypeStore: SessionTypeStore(persisted: false),
-                            preferences: PreferencesStore(persisted: false))
-        }
-        // Before any store reads UserDefaults.
-        LegacyDefaults.migrateIfNeeded()
-        return AppState()
-    }()
+    @State private var appState: AppState = .live
 
     var body: some Scene {
         #if os(macOS)
@@ -108,3 +94,26 @@ private struct WindowOpener: ViewModifier {
     }
 }
 #endif
+
+extension AppState {
+    /// The one the app runs on. Shared rather than owned by the scene so the
+    /// Siri and Shortcuts actions in `LanternIntents.swift` act on the same
+    /// stores and running session as the window — they run in this process,
+    /// sometimes after the system has launched it in the background with no
+    /// scene at all.
+    static let live: AppState = {
+        // Under tests, before anything reads a setting: a test run mustn't
+        // touch the real app's settings or data — see `TestIsolation`.
+        TestIsolation.isolateDefaults()
+        if SyncService.isRunningTests {
+            return AppState(statsStore: StatsStore(persisted: false),
+                            habitStore: HabitStore(persisted: false),
+                            sleepStore: SleepStore(persisted: false),
+                            sessionTypeStore: SessionTypeStore(persisted: false),
+                            preferences: PreferencesStore(persisted: false))
+        }
+        // Before any store reads UserDefaults.
+        LegacyDefaults.migrateIfNeeded()
+        return AppState()
+    }()
+}

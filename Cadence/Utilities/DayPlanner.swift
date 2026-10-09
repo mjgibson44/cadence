@@ -5,7 +5,7 @@ struct PlannedBlock: Codable, Equatable, Identifiable {
     enum Source: String, Codable {
         /// From the calendar: a meeting, an appointment, a focus hold.
         case calendar
-        /// One of the ideal day's anchors: a workout, lunch, the wrap-up.
+        /// One of the ideal day's anchors: a workout, lunch.
         case anchor
         /// Focus filling the time between.
         case focus
@@ -272,11 +272,11 @@ enum DayPlanner {
             for anchor in anchors {
                 if let end = input.satisfied[anchor.typeId] { anchorEnds[anchor.id] = end }
             }
-            let pending = anchors.filter { input.satisfied[$0.typeId] == nil }
-            // The end of the day first — it has one place to be — then the
-            // anchors with a time, then those that follow another.
-            let order = pending.filter { $0.timing == .atEnd }
-                + pending.filter { if case .at = $0.timing { true } else { false } }
+            // One that would finish the day isn't a block: the day's end is
+            // the finish, and focus runs up to it.
+            let pending = anchors.filter { input.satisfied[$0.typeId] == nil && $0.timing != .atEnd }
+            // The anchors with a time first, then those that follow another.
+            let order = pending.filter { if case .at = $0.timing { true } else { false } }
                 + pending.filter { if case .after = $0.timing { true } else { false } }
             for anchor in order { place(anchor) }
         }
@@ -288,7 +288,7 @@ enum DayPlanner {
             case .at(let minute):
                 return (midnight.addingTimeInterval(Double(minute) * 60), true)
             case .atEnd:
-                return (dayEnd.addingTimeInterval(-Double(anchor.minutes) * 60), true)
+                return nil
             case .after(let parentId):
                 // After where the other one landed — unless that was before
                 // now (a workout done at 7 shouldn't put lunch at 7:45), in
@@ -383,7 +383,9 @@ enum DayPlanner {
         /// Focus in blocks of the preferred length with a break after each,
         /// through every free stretch long enough to use. Each stretch starts
         /// fresh: whatever came before it — a meeting, lunch — was a break
-        /// from focus too.
+        /// from focus too. What's left at a stretch's end too short for a
+        /// break and more focus goes to the focus before it, rather than
+        /// sitting in the plan as ten minutes free.
         mutating func fill() {
             let minimum = DayPlanner.minUsefulMinutes / 5
             let focusLength = max(minimum, input.focusMinutes / 5)
@@ -417,6 +419,10 @@ enum DayPlanner {
                         cursor += length
                         focusedLast = true
                     }
+                }
+                if cursor < runEnd, let last = blocks.indices.last,
+                   blocks[last].source == .focus, blocks[last].end == time(cursor) {
+                    blocks[last].end = time(runEnd)
                 }
                 index = runEnd
             }

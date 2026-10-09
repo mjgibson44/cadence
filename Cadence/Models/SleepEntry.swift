@@ -90,4 +90,15 @@ struct SleepEntry: Codable, Equatable {
     static func minutes(forSlot slot: Int, window: (Int, Int)) -> Int {
         window.0 + slot * slotMinutes
     }
+
+    /// A clock time — minutes from its own midnight — as the quarter hour it
+    /// falls in inside `window`. In a window reaching back before midnight an
+    /// evening time like 9:30pm is the previous evening; anything outside the
+    /// window is pulled to its nearest edge.
+    static func minutes(clock: Int, in window: (Int, Int)) -> Int {
+        let adjusted = clock >= 12 * 60 && window.0 < 0 ? clock - 24 * 60 : clock
+        let clamped = min(max(adjusted, window.0), window.1 - slotMinutes)
+        let remainder = ((clamped % slotMinutes) + slotMinutes) % slotMinutes
+        return clamped - remainder
+    }
 }
