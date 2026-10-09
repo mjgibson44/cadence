@@ -575,7 +575,7 @@ struct OnboardingStepBody: View {
 struct OnboardingSplash: View {
     let onStart: () -> Void
 
-    static let tagline = "Helping every day to nudge you into the light"
+    static let tagline = "A little light on every day"
 
     var body: some View {
         VStack(spacing: 0) {
