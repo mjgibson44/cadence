@@ -32,6 +32,13 @@ final class SnapshotRenderTests: XCTestCase {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try? png.write(to: dir.appendingPathComponent("\(name).png"))
         print("SNAPSHOT-DIR \(dir.path)")
+        // The container itself can't be read from outside the app, so each
+        // render rides along in the result bundle too, for
+        // `xcresulttool export attachments`.
+        let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     private func seededState() -> AppState {
@@ -125,15 +132,13 @@ final class SnapshotRenderTests: XCTestCase {
                         preferences: preferences)
     }
 
-    /// The break's light at points through a breath, in each style — the
-    /// full-size fade frame is the one to hold against the reference image.
+    /// The break's light at points through a breath, growing out of the
+    /// dark: nothing at the bottom, an ember, halfway, and full.
     func testRenderBreathingLight() {
         let canvas = CGSize(width: 900, height: 600)
-        for style in BreathingStyle.allCases {
-            for level in [0.0, 0.5, 1.0] {
-                render(BreathingGrid(style: style) { _ in level },
-                       name: "9-breathing-\(style.rawValue)-\(Int(level * 100))", canvas: canvas)
-            }
+        for level in [0.0, 0.1, 0.5, 1.0] {
+            render(BreathingGrid { _ in level },
+                   name: "9-breathing-\(Int(level * 100))", canvas: canvas)
         }
     }
 

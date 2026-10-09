@@ -355,8 +355,14 @@ final class AppState {
     private let breakOverlay = BreakOverlay()
     /// Music during a break; Settings reads it for the playlist picker.
     let breakMusic = BreakMusic()
+    #endif
     /// The break's own sound, and the clock its light breathes by.
     let breathingLoop = BreathingLoop()
+    #if os(iOS)
+    /// The loop was playing when the app went into the background, where
+    /// the phone silences it.
+    @ObservationIgnored private var loopResumesOnReturn = false
+    @ObservationIgnored private var backgroundObservers: [NSObjectProtocol] = []
     #endif
     /// Hands went back to the keyboard during this break.
     private(set) var breakInterrupted = false
@@ -452,6 +458,30 @@ final class AppState {
         }
         RunLoop.main.add(timer, forMode: .common)
         planTimer = timer
+        #if os(iOS)
+        // The phone cuts the sound when the app goes; coming back mid-break
+        // brings it back, from wherever the breath has got to.
+        backgroundObservers = [
+            NotificationCenter.default.addObserver(
+                forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                guard let self else { return }
+                self.loopResumesOnReturn = self.breathingLoop.isPlaying
+                self.breathingLoop.stop()
+            },
+            NotificationCenter.default.addObserver(
+                forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                guard let self, self.loopResumesOnReturn else { return }
+                self.loopResumesOnReturn = false
+                // The timer may not have caught up yet: the break's own end
+                // says whether it's still on.
+                if self.isOnNothingBreak, let session = self.activeSession, session.targetEndDate > Date() {
+                    self.breathingLoop.start()
+                }
+            },
+        ]
+        #endif
         #if os(macOS)
         // In front of Cadence's own window its bar says it all; behind it,
         // the panel does.
@@ -782,7 +812,13 @@ final class AppState {
         persistActiveSession()
         idleNudger.noteSessionActivity()
         isIdleNudgeVisible = false
+        #if os(iOS)
+        // A break on the phone opens on its light, the way the Mac's covers
+        // the screen.
+        activePanel = isOnNothingBreak ? .activeSession : nil
+        #else
         activePanel = nil
+        #endif
         updateMenuBarTitle()
         pilotLog.record(.sessionStarted(typeId: config.id, plannedSeconds: Int(duration), via: source,
                                         suggestedTypeId: suggestion?.config.id,
@@ -1943,7 +1979,6 @@ final class AppState {
     /// Music already playing when a break starts is left playing, with the
     /// loop a button away rather than talking over it.
     private func updateBreakMusic() {
-        #if os(macOS)
         guard isOnNothingBreak, let session = activeSession else {
             musicStartedForBreak = nil
             breathingLoop.stop()
@@ -1953,6 +1988,7 @@ final class AppState {
         guard musicStartedForBreak != session.startDate else { return }
         musicStartedForBreak = session.startDate
         breathingLoop.rewind()
+        #if os(macOS)
         switch preferences.breakSound {
         case .breathing:
             breakMusic.refreshPlayerState()
@@ -1962,12 +1998,19 @@ final class AppState {
         case .silence:
             breakMusic.refreshPlayerState()
         }
+        #else
+        // The phone has no playlist to offer: the loop, unless the break is
+        // meant to be quiet or something's already playing.
+        if preferences.breakSound != .silence, !BreathingLoop.otherAudioIsPlaying {
+            breathingLoop.start()
+        }
         #endif
     }
 
-    #if os(macOS)
     /// The break the music was last started (or left alone) for.
     @ObservationIgnored private var musicStartedForBreak: Date?
+
+    #if os(macOS)
 
     /// The Play and Pause button on the break overlay and the session's
     /// page: Music itself, now.
@@ -1994,16 +2037,20 @@ final class AppState {
             && !preferences.breakPlaylist.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
-    /// The loop on or off. On pauses Music rather than playing over it.
+    #endif
+
+    /// The loop on or off. On pauses Music rather than playing over it —
+    /// on the phone, its audio session pauses whatever was playing.
     func toggleBreathingLoop() {
         if breathingLoop.isPlaying {
             breathingLoop.stop()
         } else {
+            #if os(macOS)
             if breakMusic.isPlaying { breakMusic.pause() }
+            #endif
             breathingLoop.start()
         }
     }
-    #endif
 
     /// Puts the plan's next step to you now rather than at the next tick —
     /// after a session ends early, or the write-up that followed it closes.

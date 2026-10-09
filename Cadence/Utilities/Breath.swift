@@ -1,102 +1,39 @@
 import Foundation
 
-/// One breath of the break's light: how bright it is through one pass of the
-/// loop, read off how loud the clip is at each moment. The clip swells in
-/// over a second, holds, and fades out to nothing before it starts again, so
-/// the light does the same — and since the curve is measured rather than
-/// written down, a different clip brings its own breath with it.
+/// One breath of the break's light, 4-7-8: it grows for `rise` seconds,
+/// holds at its fullest for `hold`, then shrinks back to nothing over
+/// whatever's left of the pass — eight seconds of a 19-second loop. The pass
+/// is the loop's length, so the light starts again each time the clip does.
 struct Breath: Equatable {
-    /// One pass, in seconds: the clip's length.
+    /// One pass, in seconds: the loop's length.
     let period: TimeInterval
-    /// Brightness, 0...1, one value per `step` from the start of the pass.
-    let levels: [Double]
-    /// The time between two `levels`.
-    let step: TimeInterval
+    /// Seconds from dark to full: breathing in.
+    var rise: TimeInterval = 4
+    /// Seconds held at full before it starts back down.
+    var hold: TimeInterval = 7
 
-    /// Brightness at `phase` (0..<1 through the pass), between the measured
-    /// points rather than stepping from one to the next. The end of the pass
-    /// runs into its start, the way the loop does.
+    /// In for four, hold for seven, out for eight.
+    static let fourSevenEight = Breath(period: 19)
+
+    /// Brightness, 0...1, at `phase` (0..<1 through the pass). Each move
+    /// eases in and out, so the light never lurches at a turn; the end of
+    /// the pass, back at dark, runs into its start.
     func level(atPhase phase: Double) -> Double {
-        guard !levels.isEmpty, period > 0 else { return 0 }
-        let wrapped = phase - phase.rounded(.down)
-        let position = wrapped * period / step
-        let index = min(Int(position), levels.count - 1)
-        let fraction = min(1, position - Double(index))
-        let next = levels[(index + 1) % levels.count]
-        return levels[index] + (next - levels[index]) * fraction
+        guard period > 0 else { return 0 }
+        let time = (phase - phase.rounded(.down)) * period
+        let rise = min(max(0, self.rise), period)
+        let hold = min(max(0, self.hold), period - rise)
+        let fall = period - rise - hold
+        if time < rise { return Self.eased(time / rise) }
+        if time < rise + hold || fall <= 0 { return 1 }
+        return 1 - Self.eased((time - rise - hold) / fall)
     }
 
-    /// An even rise and fall — for when there's no clip to measure.
-    static func steady(period: TimeInterval) -> Breath {
-        let count = 100
-        return Breath(period: period,
-                      levels: (0..<count).map { 0.5 - 0.5 * cos(2 * .pi * Double($0) / Double(count)) },
-                      step: period / Double(count))
-    }
+    /// For when there's no clip to keep time with.
+    static let fallback = fourSevenEight
 
-    static let fallback = steady(period: 16)
-
-    /// The breath in a clip's samples (mono, -1...1).
-    ///
-    /// Loudness is taken every `window` as decibels, since that's closer to
-    /// how loud something sounds than the raw level is, and the bottom
-    /// `range` dB below the peak is spread over 0...1. Smoothed so the light
-    /// follows the swell of the clip rather than every beat in it — around
-    /// the loop's join too, so the end eases into the start — then stretched
-    /// so the quietest moment is dark and the loudest fully bright.
-    static func measuring(samples: [Float], sampleRate: Double,
-                          window: TimeInterval = 0.05,
-                          range: Double = 36,
-                          smoothing: TimeInterval = 0.4) -> Breath {
-        let size = max(1, Int(sampleRate * window))
-        guard sampleRate > 0, samples.count >= size * 4 else { return fallback }
-        let period = Double(samples.count) / sampleRate
-
-        let decibels: [Double] = stride(from: 0, to: samples.count, by: size).map { start in
-            let end = min(start + size, samples.count)
-            var sum: Double = 0
-            for index in start..<end { sum += Double(samples[index]) * Double(samples[index]) }
-            // Mean square in decibels is the RMS level's, without the root.
-            return 10 * log10(sum / Double(end - start) + 1e-18)
-        }
-        let peak = decibels.max() ?? 0
-        var levels = decibels.map { min(1, max(0, ($0 - (peak - range)) / range)) }
-        let reach = max(1, Int(smoothing / window))
-        levels = smoothed(smoothed(levels, reach: reach), reach: reach)
-
-        guard let low = levels.min(), let high = levels.max(), high - low > 0.01 else {
-            // One level all the way through: nothing to breathe with.
-            return steady(period: period)
-        }
-        return Breath(period: period, levels: levels.map { ($0 - low) / (high - low) }, step: window)
-    }
-
-    /// A moving average `reach` either side, wrapping at the ends.
-    private static func smoothed(_ values: [Double], reach: Int) -> [Double] {
-        let count = values.count
-        return (0..<count).map { index in
-            var sum: Double = 0
-            for offset in -reach...reach {
-                sum += values[((index + offset) % count + count) % count]
-            }
-            return sum / Double(2 * reach + 1)
-        }
-    }
-}
-
-/// How the light shows a breath.
-enum BreathingStyle: String, Codable, CaseIterable {
-    /// The light spreads out from an ember at the centre as the breath comes
-    /// in, and draws back into it as it goes out.
-    case grow
-    /// One size throughout, rising out of the dark and sinking back into it.
-    case fade
-
-    var label: String {
-        switch self {
-        case .grow: "Grow and shrink"
-        case .fade: "Fade in and out"
-        }
+    private static func eased(_ progress: Double) -> Double {
+        0.5 - 0.5 * cos(.pi * min(1, max(0, progress)))
     }
 }
 
@@ -106,7 +43,8 @@ enum BreathingStyle: String, Codable, CaseIterable {
 /// read between the cells so it can be drawn larger or smaller than it was.
 enum BreathingField {
     /// Brightness (the red channel, of 255) by distance from the centre cell,
-    /// `[down][across]`.
+    /// `[down][across]` — less the reference's own unlit cells, `floor`, so
+    /// the light fades to black rather than to a grid.
     private static let table: [[Double]] = [
         [255, 215, 137, 52, 26, 22, 19],
         [215, 83, 81, 32, 23, 20, 16],
@@ -115,13 +53,16 @@ enum BreathingField {
         [26, 23, 20, 18, 16, 14, 14],
         [22, 20, 18, 16, 14, 14, 13],
         [19, 16, 14, 14, 14, 13, 13],
-    ].map { $0.map { $0 / 255 } }
+    ].map { $0.map { max(0, $0 - floor) / (255 - floor) } }
+
+    /// The reference image's cells where no light reaches them.
+    private static let floor = 13.0
 
     /// How far out, in cells, the measurements go.
     static let measuredReach = Double(table.count - 1)
     /// How far out, in cells, past `measuredReach`, the glow takes to fall
     /// by a factor of e.
-    private static let falloff = 4.0
+    private static let falloff = 1.5
 
     /// Brightness, 0...1, at an offset from the centre in cells.
     static func intensity(across x: Double, down y: Double) -> Double {
@@ -139,7 +80,7 @@ enum BreathingField {
 
     /// How far out the light reaches before it's too faint to see, in cells
     /// at full size.
-    static let reach = measuredReach + 2 * falloff
+    static let reach = measuredReach + falloff
 
     /// The colour a cell glows at `intensity`: black, through brown and
     /// amber, to cream at the very centre — each step sampled from the same
@@ -170,14 +111,43 @@ enum BreathingField {
         (1, 255, 227, 175),
     ]
 
-    /// How large and how bright the light is at `level` of a breath. Grow
-    /// keeps an ember lit at the bottom of the breath, so there's somewhere
-    /// for it to grow from; fade goes all the way to dark.
-    static func light(level: Double, style: BreathingStyle) -> (scale: Double, gain: Double) {
+    /// How much the cells shimmer at `level` of a breath: none on the way
+    /// up, coming in near the top, and fully through the hold, so the light
+    /// stays alive while it waits rather than sitting still.
+    static func sparkle(level: Double) -> Double {
+        let t = min(1, max(0, (level - 0.8) / 0.2))
+        return 0.3 * t * t * (3 - 2 * t)
+    }
+
+    /// One cell's shimmer at `seconds`, within -0.65...1.3: a slow swell of
+    /// its own, and now and then a brief glint. Each cell keeps its own pace
+    /// and timing, so the light moves without pulsing as one.
+    static func twinkle(column: Int, row: Int, at seconds: Double) -> Double {
+        let swell = sin(2 * .pi * (0.3 + 0.5 * cellNoise(column, row, 1)) * seconds
+                        + 2 * .pi * cellNoise(column, row, 2))
+        let glint = sin(2 * .pi * (0.15 + 0.25 * cellNoise(column, row, 3)) * seconds
+                        + 2 * .pi * cellNoise(column, row, 4))
+        return 0.6 * swell + 0.75 * pow(max(0, glint), 12) - 0.05
+    }
+
+    /// A steady 0..<1 for each cell and `salt`, the same every frame.
+    private static func cellNoise(_ column: Int, _ row: Int, _ salt: UInt64) -> Double {
+        var h = UInt64(bitPattern: Int64(column)) &* 0x9E37_79B9_7F4A_7C15
+            ^ UInt64(bitPattern: Int64(row)) &* 0xC2B2_AE3D_27D4_EB4F
+            ^ salt &* 0x1656_67B1_9E37_79F9
+        h ^= h >> 33
+        h &*= 0xFF51_AFD7_ED55_8CCD
+        h ^= h >> 33
+        return Double(h >> 11) / Double(1 << 53)
+    }
+
+    /// How large and how bright the light is at `level` of a breath. At the
+    /// bottom there's nothing: the centre cell rises out of the black first,
+    /// and the rest spreads out from it as the breath comes in, past the
+    /// reference at the top.
+    static func light(level: Double) -> (scale: Double, gain: Double) {
         let level = min(1, max(0, level))
-        switch style {
-        case .grow: return (0.25 + 1.0 * level, 0.55 + 0.45 * level)
-        case .fade: return (1, level)
-        }
+        let gain = min(1, level / 0.35)
+        return (0.05 + 1.45 * level, gain * gain * (3 - 2 * gain))
     }
 }

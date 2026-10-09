@@ -616,7 +616,7 @@ struct OnboardingSplash: View {
 }
 
 /// The break's breathing light, drawn small: the same cells and glow,
-/// growing out from an ember at the centre and drawing back into it. The
+/// growing out of the dark at the centre and drawing back into it. The
 /// splash has no loop playing to keep time with, so it breathes evenly on
 /// its own — and holds still, lit, when motion is turned down.
 struct SplashLight: View {
@@ -628,16 +628,18 @@ struct SplashLight: View {
     /// From the dark, so the first thing it does is light up.
     @State private var start = Date()
 
-    /// What the splash's page is filled with: the darkest of the grid's
-    /// own background, which its edge fades out to.
-    static let pageColor = BreathingGrid.edgeColor
+    /// What the splash's page is filled with: the same black the light
+    /// grows out of, so there's no edge to the grid.
+    static let pageColor = Color.black
 
-    private static let breath = Breath.steady(period: 8)
+    /// In and straight back out, evenly — the splash isn't up long enough
+    /// for the break's held breath.
+    private static let breath = Breath(period: 8, rise: 4, hold: 0)
     /// Fifteen cells across, so the light at its fullest just fits.
     private static let cellsAcross: CGFloat = 15
 
     var body: some View {
-        BreathingGrid(style: .grow, pitch: size / Self.cellsAcross) { date in
+        BreathingGrid(pitch: size / Self.cellsAcross) { date in
             if let heldLevel { return heldLevel }
             if reduceMotion { return 0.7 }
             return Self.breath.level(atPhase: date.timeIntervalSince(start) / Self.breath.period)
