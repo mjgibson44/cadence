@@ -203,11 +203,14 @@ final class AppState {
     /// The session waiting to be reflected on. Non-nil puts the prompt up.
     var pendingReflection: PendingReflection?
 
-    /// The phone's + menu, a sheet rising from its +. The Mac hangs it off the
-    /// button as a popover instead.
+    /// The phone's + menu, a pane of glass growing out of its +. The Mac
+    /// hangs it off the button as a popover instead.
     var isAddMenuOpen = false
 
     #if os(iOS)
+    /// A finger that went down on the phone's + and is sliding onto its menu.
+    var addMenuDrag: AddMenuDrag?
+
     /// The phone's navigation stack over Summary — kept here so Search and
     /// Settings can be pushed from any page, and a search hit can go straight
     /// to its day.
