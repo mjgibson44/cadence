@@ -143,6 +143,59 @@ final class PreferencesTests: XCTestCase {
         XCTAssertFalse(preferences.hasCompletedOnboarding)
         XCTAssertEqual(preferences.sitMinutes, PreferencesStore.Default.sitMinutes)
     }
+
+    func testEveryFeatureStartsOn() {
+        let preferences = store()
+        XCTAssertTrue(preferences.sessionsEnabled)
+        XCTAssertTrue(preferences.habitsEnabled)
+        XCTAssertTrue(preferences.sleepEnabled)
+        XCTAssertTrue(preferences.plansDay)
+    }
+
+    /// A file written before the switches existed has every part in use.
+    func testOlderFileReadsWithEveryFeatureOn() throws {
+        let stored = try JSONDecoder().decode(PreferencesStore.Stored.self,
+                                              from: Data(#"{"sitMinutes": 30}"#.utf8))
+        XCTAssertTrue(stored.sessionsEnabled)
+        XCTAssertTrue(stored.habitsEnabled)
+        XCTAssertTrue(stored.sleepEnabled)
+    }
+
+    /// The plan is made of sessions: with them off nothing is planned, and
+    /// the level chosen is still there when they come back.
+    func testSessionsOffSwitchesThePlannerOffWithoutForgettingItsLevel() {
+        let preferences = store()
+        preferences.autopilotLevel = .suggest
+        preferences.sessionsEnabled = false
+        XCTAssertEqual(preferences.pilotLevel, .off)
+        XCTAssertFalse(preferences.plansDay)
+        XCTAssertEqual(preferences.autopilotLevel, .suggest)
+        preferences.sessionsEnabled = true
+        XCTAssertEqual(preferences.pilotLevel, .suggest)
+    }
+
+    func testPlannerSwitchRestoresTheDefaultLevelFromOff() {
+        let preferences = store()
+        LanternFeature.planner.set(false, in: preferences)
+        XCTAssertEqual(preferences.autopilotLevel, .off)
+        LanternFeature.planner.set(true, in: preferences)
+        XCTAssertEqual(preferences.autopilotLevel, PreferencesStore.Default.autopilotLevel)
+        // Already on at a level of its own: switching on again leaves it.
+        preferences.autopilotLevel = .suggest
+        LanternFeature.planner.set(true, in: preferences)
+        XCTAssertEqual(preferences.autopilotLevel, .suggest)
+    }
+
+    func testResetSwitchesEveryFeatureBackOn() {
+        let preferences = store()
+        preferences.sessionsEnabled = false
+        preferences.habitsEnabled = false
+        preferences.sleepEnabled = false
+        preferences.resetToDefaults()
+        XCTAssertTrue(preferences.sessionsEnabled)
+        XCTAssertTrue(preferences.habitsEnabled)
+        XCTAssertTrue(preferences.sleepEnabled)
+    }
 }
 
 /// The stepper's arithmetic, which has to cope with a value that isn't on the

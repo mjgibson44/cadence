@@ -1006,7 +1006,7 @@ final class AppState {
     /// toward the type furthest from its daily goal — so every goal gets met
     /// without the user planning anything.
     func suggestedNextSession(at now: Date = Date()) -> SessionSuggestion? {
-        guard preferences.suggestionsEnabled else { return nil }
+        guard preferences.sessionsEnabled, preferences.suggestionsEnabled else { return nil }
         statsStore.ensureToday()
         let stats = statsStore.today
         let types = sessionTypeStore.orderedTypes
@@ -1275,7 +1275,7 @@ final class AppState {
         let key = DayRows.key(for: now)
         let context = dayContextStore.context(for: key)
         guard context.startedAt != nil, context.endedAt == nil,
-              preferences.autopilotLevel != .off else {
+              preferences.pilotLevel != .off else {
             todayPlan = nil
             todayPlanDayKey = nil
             return
@@ -1559,7 +1559,7 @@ final class AppState {
     /// The morning hasn't been answered, and it's a working day that isn't
     /// over.
     func isMorningDue(at now: Date = Date()) -> Bool {
-        guard !isOnboarding, activeSession == nil, preferences.autopilotLevel != .off,
+        guard !isOnboarding, activeSession == nil, preferences.pilotLevel != .off,
               !dayContextStore.context(for: DayRows.key(for: now)).isMorningHandled else { return false }
         if let until = morningDeferredUntil, now < until { return false }
         let weekday = Calendar.current.component(.weekday, from: now) // 1 = Sun
@@ -1633,7 +1633,7 @@ final class AppState {
     /// and not paused.
     var isPiloting: Bool {
         #if os(macOS)
-        return preferences.autopilotLevel.prompts && todayPlan != nil && !isPilotPaused()
+        return preferences.pilotLevel.prompts && todayPlan != nil && !isPilotPaused()
         #else
         return false
         #endif
@@ -1654,7 +1654,7 @@ final class AppState {
     func pilotTick(now: Date = Date(), secondsSinceInput: TimeInterval) {
         noteAway(now: now, secondsSinceInput: secondsSinceInput)
         noteBreakInput(now: now, secondsSinceInput: secondsSinceInput)
-        guard preferences.autopilotLevel.prompts, let plan = todayPlan,
+        guard preferences.pilotLevel.prompts, let plan = todayPlan,
               !isPilotPaused(at: now) else {
             if pilotOffer != nil { pilotOffer = nil }
             return
@@ -2174,7 +2174,7 @@ final class AppState {
     /// Called by IdleNudger: at the computer during work hours with no
     /// session running. Shown in place of the Day view's idle row.
     func showIdleNudge() {
-        guard idleNudgesEnabled, activeSession == nil else { return }
+        guard idleNudgesEnabled, preferences.sessionsEnabled, activeSession == nil else { return }
         mode = .day
         isIdleNudgeVisible = true
         bringWindowToFront?()

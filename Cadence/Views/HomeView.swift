@@ -87,6 +87,9 @@ struct HomeCards: View {
             sleepStore: state.sleepStore, sessionTypeStore: state.sessionTypeStore,
             active: state.activeSession, suggestion: nil, now: now)
         let statsByDay = statsByDay
+        // A part switched off takes its card with it; Today stays, as the
+        // day's own page.
+        let features = state.preferences
         VStack(alignment: .leading, spacing: 12) {
             Grid(horizontalSpacing: 12, verticalSpacing: 12) {
                 GridRow {
@@ -94,22 +97,28 @@ struct HomeCards: View {
                         .gridCellColumns(2)
                 }
                 // Four weeks of days a row needs the page's whole width.
-                GridRow {
-                    HabitsCard(state: state, snapshot: snapshot, now: now)
-                        .gridCellColumns(2)
+                if features.habitsEnabled {
+                    GridRow {
+                        HabitsCard(state: state, snapshot: snapshot, now: now)
+                            .gridCellColumns(2)
+                    }
                 }
-                GridRow {
-                    SleepCard(state: state, now: now)
-                        .gridCellColumns(2)
+                if features.sleepEnabled {
+                    GridRow {
+                        SleepCard(state: state, now: now)
+                            .gridCellColumns(2)
+                    }
                 }
-                GridRow {
-                    WindowCard(page: .sessions, days: 28,
-                               state: state, statsByDay: statsByDay, now: now)
-                        .gridCellColumns(2)
-                }
-                GridRow {
-                    AllTimeCard(state: state, statsByDay: statsByDay, now: now)
-                        .gridCellColumns(2)
+                if features.sessionsEnabled {
+                    GridRow {
+                        WindowCard(page: .sessions, days: 28,
+                                   state: state, statsByDay: statsByDay, now: now)
+                            .gridCellColumns(2)
+                    }
+                    GridRow {
+                        AllTimeCard(state: state, statsByDay: statsByDay, now: now)
+                            .gridCellColumns(2)
+                    }
                 }
             }
         }
@@ -286,7 +295,7 @@ private struct TodayCard: View {
     static let rowGap: CGFloat = 6
 
     var body: some View {
-        let habits = snapshot.habits
+        let habits = state.preferences.habitsEnabled ? snapshot.habits : []
         let column = streakWidth(for: habits)
         HomeCard(state: state, page: .day, tint: Theme.accent,
                  trailing: now.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())) {
@@ -294,8 +303,10 @@ private struct TodayCard: View {
             // names read as two things, not one run of marks.
             HStack(alignment: .top, spacing: 36) {
                 VStack(alignment: .leading, spacing: 10) {
-                    Figure(value: TimeFormatting.durationLabel(minutes: snapshot.today?.totalMinutes ?? 0),
-                           caption: "Logged")
+                    if state.preferences.sessionsEnabled {
+                        Figure(value: TimeFormatting.durationLabel(minutes: snapshot.today?.totalMinutes ?? 0),
+                               caption: "Logged")
+                    }
                     TodayGrid(state: state, now: now)
                         .frame(height: max(170, CGFloat(habits.count) * (Self.rowHeight + Self.rowGap)))
                 }

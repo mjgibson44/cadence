@@ -24,16 +24,31 @@ struct OnboardingView: View {
         pagedIndex ?? (steps.firstIndex(of: initialStep) ?? 0)
     }
 
-    /// The steps this platform has. The idle reminder needs to know whether
-    /// you're at the computer, which only the Mac can answer, and only the
-    /// Mac plans the day, so the phone never offers to set up either.
+    /// The steps this platform has, for the parts of Lantern in use. The
+    /// idle reminder needs to know whether you're at the computer, which only
+    /// the Mac can answer, and only the Mac plans the day, so the phone never
+    /// offers to set up either. A part switched off on the first step takes
+    /// its steps with it — they appear again if it's switched back on.
     private var steps: [Step] {
-        Step.allCases.filter { step in
-            #if os(macOS)
-            true
-            #else
-            step != .reminders && step != .idealDay
-            #endif
+        let features = state.preferences
+        return Step.allCases.filter { step in
+            switch step {
+            case .types, .rhythm: features.sessionsEnabled
+            case .habits: features.habitsEnabled
+            case .reminders:
+                #if os(macOS)
+                features.sessionsEnabled
+                #else
+                false
+                #endif
+            case .idealDay:
+                #if os(macOS)
+                features.plansDay
+                #else
+                false
+                #endif
+            case .welcome, .features, .calendars, .ready: true
+            }
         }
     }
 
@@ -42,6 +57,7 @@ struct OnboardingView: View {
 
     enum Step: String, CaseIterable {
         case welcome
+        case features
         case types
         case rhythm
         case idealDay
@@ -166,6 +182,7 @@ struct OnboardingStepBody: View {
     private var title: String {
         switch step {
         case .welcome: "Lantern"
+        case .features: "What do you want to use?"
         case .types: "What do you spend time on?"
         case .rhythm: "Your rhythm"
         case .idealDay: "Your ideal day"
@@ -189,6 +206,9 @@ struct OnboardingStepBody: View {
         case .welcome:
             "Time your work in sessions, keep up the habits you care about, and see "
                 + "the shape of a day, a week, a month and a year."
+        case .features:
+            "Lantern is a few things in one. Keep the parts you want — the rest "
+                + "stay out of your way, and you can switch them back on in Settings."
         case .types:
             "Sessions are one of these types. Rename them, recolour them, give each "
                 + "one a daily goal, and say which ask how it went and which keep you "
@@ -216,6 +236,7 @@ struct OnboardingStepBody: View {
     private var content: some View {
         switch step {
         case .welcome: OnboardingSplash(onStart: {})
+        case .features: FeatureToggles(preferences: state.preferences, isProminent: true)
         case .types: typesStep
         case .rhythm: rhythmStep
         case .idealDay:
@@ -480,18 +501,28 @@ struct OnboardingStepBody: View {
     // MARK: - Ready
 
     private var readyStep: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            summaryRow("Session types",
-                       state.sessionTypeStore.orderedTypes.map(\.name).joined(separator: ", "))
-            summaryRow("Habits", habitSummary)
-            summaryRow("Summaries", promptedTypeSummary)
-            summaryRow("Focus / break",
-                       "\(state.preferences.focusBlockMinutes)m focus, \(state.preferences.breakBlockMinutes)m break")
-            summaryRow("Sit / stand",
-                       "\(state.preferences.sitMinutes)m sitting, \(state.preferences.standMinutes)m standing")
+        let features = state.preferences
+        return VStack(alignment: .leading, spacing: 14) {
+            summaryRow("Using", featureSummary)
+            if features.sessionsEnabled {
+                summaryRow("Session types",
+                           state.sessionTypeStore.orderedTypes.map(\.name).joined(separator: ", "))
+            }
+            if features.habitsEnabled {
+                summaryRow("Habits", habitSummary)
+            }
+            if features.sessionsEnabled {
+                summaryRow("Summaries", promptedTypeSummary)
+                summaryRow("Focus / break",
+                           "\(state.preferences.focusBlockMinutes)m focus, \(state.preferences.breakBlockMinutes)m break")
+                summaryRow("Sit / stand",
+                           "\(state.preferences.sitMinutes)m sitting, \(state.preferences.standMinutes)m standing")
+            }
             summaryRow("Calendars", calendarSummary)
             #if os(macOS)
-            summaryRow("Reminder", reminderSummary)
+            if features.sessionsEnabled {
+                summaryRow("Reminder", reminderSummary)
+            }
             #endif
 
             if let note = permissionNote {
@@ -502,6 +533,13 @@ struct OnboardingStepBody: View {
                     .padding(.top, 6)
             }
         }
+    }
+
+    /// The parts switched on, by name — or, with all of them off, what's
+    /// left: the day itself, and notes on it.
+    private var featureSummary: String {
+        let names = LanternFeature.available.filter { $0.isOn(state.preferences) }.map(\.name)
+        return names.isEmpty ? "Notes only" : names.joined(separator: ", ")
     }
 
     /// "2 Work, 1 Personal" — the calendars that are read, by role.
