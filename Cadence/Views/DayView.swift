@@ -153,7 +153,10 @@ struct DayColumns: View {
     @State private var tab: DayListTab = .sessions
 
     var body: some View {
-        let showsGrid = !tabsOnTop || tab == .sessions
+        // The Habits tab, left open when habits were switched off, is
+        // the timeline again.
+        let shownTab = DayListTab.available(state.preferences).contains(tab) ? tab : .sessions
+        let showsGrid = !tabsOnTop || shownTab == .sessions
         let cells = DayLayout.cells(pageWidth: pageWidth)
         let columnWidth = DayLayout.timelineColumnWidth(cells: cells)
         let dayKey = DayRows.key(for: day)
@@ -172,7 +175,7 @@ struct DayColumns: View {
         // rows keep their width on a wide window instead of stretching,
         // and the scroller still runs down the page's right edge.
         let list = DayEntryList(state: state, day: day, dayKey: dayKey, stats: stats,
-                                tab: tab,
+                                tab: shownTab,
                                 planned: isToday ? state.upcomingPlan(now: now) : [],
                                 active: isToday ? state.activeSession : nil,
                                 now: isToday ? now : nil)
@@ -195,7 +198,7 @@ struct DayColumns: View {
 
         VStack(spacing: 0) {
             if tabsOnTop {
-                DayListTabs(selection: $tab)
+                DayListTabs(preferences: state.preferences, selection: $tab)
                     .padding(.horizontal, DayLayout.gutter)
                     .frame(height: tabsHeight)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -218,7 +221,7 @@ struct DayColumns: View {
                 VStack(spacing: 0) {
                     if !tabsOnTop {
                         // Held still over the list, which scrolls under it.
-                        DayListTabs(selection: $tab)
+                        DayListTabs(preferences: state.preferences, selection: $tab)
                             .padding(.horizontal, DayLayout.gutter)
                             .frame(height: tabsHeight, alignment: .bottom)
                             .frame(maxWidth: DayLayout.maxListWidth, alignment: .leading)
@@ -365,31 +368,45 @@ enum DayListTab: String, CaseIterable, Identifiable {
     case notes = "Notes"
 
     var id: String { rawValue }
+
+    /// The tabs the parts in use leave. The timeline stays whatever's off —
+    /// it carries the wakeup and the calendar too — but is only called
+    /// Sessions while there are sessions to call it after.
+    static func available(_ preferences: PreferencesStore) -> [DayListTab] {
+        allCases.filter { $0 != .habits || preferences.habitsEnabled }
+    }
+
+    func label(_ preferences: PreferencesStore) -> String {
+        self == .sessions && !preferences.sessionsEnabled ? "Day" : rawValue
+    }
 }
 
 /// The tabs over the day's list, as one row of capsules like the Summary
 /// page's.
 struct DayListTabs: View {
+    let preferences: PreferencesStore
     @Binding var selection: DayListTab
 
     var body: some View {
+        let tabs = DayListTab.available(preferences)
+        let current = tabs.contains(selection) ? selection : .sessions
         HStack(spacing: 6) {
-            ForEach(DayListTab.allCases) { tab in
+            ForEach(tabs) { tab in
                 Button {
                     selection = tab
                 } label: {
-                    Text(tab.rawValue)
+                    Text(tab.label(preferences))
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(selection == tab ? Theme.textPrimary : Theme.textSecondary)
+                        .foregroundStyle(current == tab ? Theme.textPrimary : Theme.textSecondary)
                         .lineLimit(1)
                         .fixedSize()
                         .padding(.horizontal, 12)
                         .frame(height: Theme.controlHeight)
-                        .background(Capsule().fill(selection == tab ? Theme.controlHover : .clear))
+                        .background(Capsule().fill(current == tab ? Theme.controlHover : .clear))
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .accessibilityAddTraits(selection == tab ? .isSelected : [])
+                .accessibilityAddTraits(current == tab ? .isSelected : [])
             }
         }
     }
@@ -433,7 +450,7 @@ struct DayEntryList: View {
         let items = DaySummary.dayItems(entries: sessions, wake: wakeDate, bed: bedDate,
                                         planned: planned, active: active)
         if items.isEmpty {
-            emptyText("No sessions yet.")
+            emptyText(state.preferences.sessionsEnabled ? "No sessions yet." : "Nothing yet.")
         } else {
             VStack(alignment: .leading, spacing: DayTimelineLayout.rowSpacing) {
                 ForEach(DayTimelineLayout.rows(items: items, now: now)) { row in
@@ -470,7 +487,8 @@ struct DayEntryList: View {
     @ViewBuilder
     private var notesList: some View {
         let notes = DayNote.notes(entries: stats?.sessionLog ?? [],
-                                  sleepNotes: state.sleepStore.entry(for: dayKey)?.notes,
+                                  sleepNotes: state.preferences.sleepEnabled
+                                      ? state.sleepStore.entry(for: dayKey)?.notes : nil,
                                   wake: wakeDate)
         if notes.isEmpty {
             emptyText("Nothing written yet. A note added to a session, or on its own, lands here.")
@@ -548,14 +566,16 @@ struct DayEntryList: View {
     /// When this day's sleep entry says the day started, or nil before one
     /// has been written.
     private var wakeDate: Date? {
-        guard let wakeMinutes = state.sleepStore.entry(for: dayKey)?.wakeMinutes else { return nil }
+        guard state.preferences.sleepEnabled,
+              let wakeMinutes = state.sleepStore.entry(for: dayKey)?.wakeMinutes else { return nil }
         return day.addingTimeInterval(Double(wakeMinutes) * 60)
     }
 
     /// When this day ended in sleep — credited back retroactively by the NEXT
     /// day's entry, so it appears once that morning is logged.
     private var bedDate: Date? {
-        guard let retro = state.sleepStore.retroBedtime(forDayKey: dayKey) else { return nil }
+        guard state.preferences.sleepEnabled,
+              let retro = state.sleepStore.retroBedtime(forDayKey: dayKey) else { return nil }
         return day.addingTimeInterval(Double(retro.minutes) * 60)
     }
 

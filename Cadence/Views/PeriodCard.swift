@@ -202,10 +202,16 @@ struct PeriodCard: View {
     var body: some View {
         let stats = PeriodSummary.stats(period: period, habitStore: state.habitStore,
                                         sleepStore: state.sleepStore, today: now)
-        let types = PeriodSummary.typeStats(
-            period: period, statsByDay: statsByDay,
-            averageOver: layout.averageUnitDays, today: now
-        )
+        let features = state.preferences
+        let types = features.sessionsEnabled
+            ? PeriodSummary.typeStats(period: period, statsByDay: statsByDay,
+                                      averageOver: layout.averageUnitDays, today: now)
+            : []
+        // Overall is sleep over habits; with both switched off it has
+        // nothing to say.
+        let showsOverall = kind.showsOverallAndHabits
+            && (features.sleepEnabled || (features.habitsEnabled && stats.habitCount > 0))
+        let showsHabits = kind.showsOverallAndHabits && features.habitsEnabled && !stats.habits.isEmpty
         VStack(alignment: .leading, spacing: 0) {
             if kind.showsLabel {
                 Text(period.label)
@@ -215,31 +221,32 @@ struct PeriodCard: View {
                     .padding(.bottom, PeriodLayout.headingGap)
             }
 
-            if kind.showsOverallAndHabits {
+            if showsOverall {
                 section("Overall") { statBlock(stats) }
             }
 
-            if case .summary(let range) = kind {
-                sectionRule
+            if case .summary(let range) = kind, !SummaryChart.Metric.available(features).isEmpty {
+                if showsOverall { sectionRule }
                 SummaryChart(state: state, range: range, period: chartPeriod ?? period,
                              statsByDay: statsByDay, width: layout.contentWidth, now: now)
                     .frame(width: layout.contentWidth)
             }
 
-            if kind.showsOverallAndHabits, !stats.habits.isEmpty {
+            if showsHabits {
                 sectionRule
                 habitSection(stats)
             }
 
             if !types.isEmpty {
-                if kind.showsOverallAndHabits { sectionRule }
+                // Anything above it — the Summary page always has its graph.
+                if showsOverall || showsHabits || !kind.drawsPerDay { sectionRule }
                 sessionSection(types)
             }
 
             // Never on the Summary page: its stretch can run to a year, and
             // the graph says what a list of day rows that long would.
-            if kind.drawsPerDay {
-                if kind.showsOverallAndHabits || !types.isEmpty { sectionRule }
+            if kind.drawsPerDay, features.sessionsEnabled {
+                if showsOverall || showsHabits || !types.isEmpty { sectionRule }
                 section("Sessions by Day") { dayRows }
             }
         }
@@ -304,8 +311,10 @@ struct PeriodCard: View {
     /// same columns.
     private func statBlock(_ stats: PeriodStats) -> some View {
         VStack(alignment: .leading, spacing: PeriodLayout.statRowGap) {
-            sleepRow(stats)
-            if stats.habitCount > 0 {
+            if state.preferences.sleepEnabled {
+                sleepRow(stats)
+            }
+            if state.preferences.habitsEnabled, stats.habitCount > 0 {
                 habitsRow(stats)
             }
         }

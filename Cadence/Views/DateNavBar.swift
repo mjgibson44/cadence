@@ -32,21 +32,30 @@ struct AddMenuItem: Identifiable {
 
     var id: String { title }
 
+    /// Only the parts of Lantern that are switched on; a Note is always
+    /// offered, since it belongs to the day rather than to any one of them.
     static func all(_ state: AppState) -> [AddMenuItem] {
-        day(state) + [
-            AddMenuItem(title: "Sleep", icon: "moon", color: Theme.nightBright) {
+        let features = state.preferences
+        var items = day(state)
+        if features.sleepEnabled {
+            items.append(AddMenuItem(title: "Sleep", icon: "moon", color: Theme.nightBright) {
                 state.openSleepEntry()
-            },
-            AddMenuItem(title: "Habit", icon: "face.smiling", color: Theme.typePurple) {
+            })
+        }
+        if features.habitsEnabled {
+            items.append(AddMenuItem(title: "Habit", icon: "face.smiling", color: Theme.typePurple) {
                 state.activePanel = .habitEntry
-            },
-            AddMenuItem(title: "Session", icon: "cursorarrow", color: Theme.accent) {
+            })
+        }
+        if features.sessionsEnabled {
+            items.append(AddMenuItem(title: "Session", icon: "cursorarrow", color: Theme.accent) {
                 state.beginSessionFromMenu()
-            },
-            AddMenuItem(title: "Note", icon: "IconStickyNote", color: Theme.mood) {
-                state.beginNewEntry()
-            },
-        ]
+            })
+        }
+        items.append(AddMenuItem(title: "Note", icon: "IconStickyNote", color: Theme.mood) {
+            state.beginNewEntry()
+        })
+        return items
     }
 
     /// The day's own items: plan it, then end it once it's going — or, once
@@ -54,11 +63,15 @@ struct AddMenuItem: Identifiable {
     /// the day.
     private static func day(_ state: AppState) -> [AddMenuItem] {
         #if os(macOS)
+        guard state.preferences.sessionsEnabled else { return [] }
+        // Offered whether or not the planner is on: an ended day quiets the
+        // suggestions too, and this is the way to have them back.
         if state.isDayEnded {
             return [AddMenuItem(title: "Resume Day", icon: "sunrise", color: Theme.accent) {
                 state.resumeDay()
             }]
         }
+        guard state.preferences.plansDay else { return [] }
         var items = [AddMenuItem(title: "Plan Day", icon: "sunrise", color: Theme.accent) {
             state.openMorningSheet()
         }]

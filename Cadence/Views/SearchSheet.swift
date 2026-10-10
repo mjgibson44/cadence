@@ -127,7 +127,8 @@ struct SearchResultsList: View {
     var body: some View {
         let terms = EntrySearch.terms(in: query)
         let results = EntrySearch.results(query: query, days: days,
-                                          sleepEntries: state.sleepStore.entries) { entry in
+                                          sleepEntries: state.preferences.sleepEnabled
+                                              ? state.sleepStore.entries : [:]) { entry in
             DaySummary.kind(of: entry, types: state.sessionTypeStore)
         }
         VStack(alignment: .leading, spacing: DayLayout.listRowGap) {

@@ -18,21 +18,28 @@ struct MenuBarPopover: View {
     private static let width: CGFloat = 320
 
     var body: some View {
+        // With sessions switched off there's nothing to run from here, and
+        // no day to end: only the way into the app and out of it.
+        let sessions = state.preferences.sessionsEnabled
         VStack(alignment: .leading, spacing: 0) {
-            Group {
-                if let session = state.activeSession,
-                   let config = state.sessionTypeStore.config(for: session.typeId) {
-                    running(session: session, config: config)
-                } else {
-                    idle
+            if sessions || state.activeSession != nil {
+                Group {
+                    if let session = state.activeSession,
+                       let config = state.sessionTypeStore.config(for: session.typeId) {
+                        running(session: session, config: config)
+                    } else {
+                        idle
+                    }
                 }
-            }
-            .padding(14)
+                .padding(14)
 
-            Rectangle().fill(Theme.divider).frame(height: 1)
+                Rectangle().fill(Theme.divider).frame(height: 1)
+            }
 
             VStack(alignment: .leading, spacing: 0) {
-                if state.isDayEnded {
+                if !sessions {
+                    EmptyView()
+                } else if state.isDayEnded {
                     MenuRow(label: "Resume My Day", shortcut: "") {
                         state.resumeDay()
                     }

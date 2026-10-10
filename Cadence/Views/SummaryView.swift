@@ -225,7 +225,11 @@ struct SummaryChart: View {
     /// The room the graph has, which decides a year's weeks or months.
     let width: CGFloat
     let now: Date
-    @State private var metric: Metric = .sessions
+    @State private var picked: Metric = .sessions
+
+    private var metrics: [Metric] { Metric.available(state.preferences) }
+    /// What was picked, or with its part switched off, the first graph left.
+    private var metric: Metric { metrics.contains(picked) ? picked : (metrics.first ?? picked) }
 
     enum Metric: String, CaseIterable, Identifiable {
         case sessions = "Sessions"
@@ -233,6 +237,17 @@ struct SummaryChart: View {
         case sleep = "Sleep"
 
         var id: String { rawValue }
+
+        /// The graphs of the parts in use.
+        static func available(_ preferences: PreferencesStore) -> [Metric] {
+            allCases.filter {
+                switch $0 {
+                case .sessions: preferences.sessionsEnabled
+                case .habits: preferences.habitsEnabled
+                case .sleep: preferences.sleepEnabled
+                }
+            }
+        }
     }
 
     /// The narrowest a year's week may draw before the graph falls back to
@@ -306,9 +321,9 @@ struct SummaryChart: View {
     /// Sessions, Habits or Sleep: one choice, lit.
     private var picker: some View {
         HStack(spacing: 6) {
-            ForEach(Metric.allCases) { option in
+            ForEach(metrics) { option in
                 Button {
-                    metric = option
+                    picked = option
                 } label: {
                     Text(option.rawValue)
                         .font(.system(size: 14, weight: .semibold))

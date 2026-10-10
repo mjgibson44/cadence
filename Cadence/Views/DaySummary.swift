@@ -173,7 +173,8 @@ enum DaySummary {
             for: day,
             log: stats?.sessionLog ?? [],
             activeSession: (isToday ? state.activeSession : nil).map { ($0.typeId, $0.startDate) },
-            sleepIntervals: state.sleepStore.intervals(forDayKey: dayKey),
+            sleepIntervals: state.preferences.sleepEnabled
+                ? state.sleepStore.intervals(forDayKey: dayKey) : [],
             now: now
         )
     }

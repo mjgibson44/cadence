@@ -57,6 +57,10 @@ final class PreferencesStore {
         static let breakSound = BreakSound.breathing
         static let breakPlaylist = ""
         static let learnsFromDays = true
+        /// Everything Lantern does is on until it's switched off.
+        static let sessionsEnabled = true
+        static let habitsEnabled = true
+        static let sleepEnabled = true
     }
 
     /// What each setting will accept. The UI clamps to these too, but a value
@@ -168,6 +172,32 @@ final class PreferencesStore {
         didSet { save() }
     }
 
+    // MARK: - Features
+
+    /// The parts of Lantern in use. Off hides a part everywhere it shows —
+    /// its card, its + item, its rows and its figures — and keeps its data,
+    /// so switching it back on picks up where it was left. The day planner
+    /// has no switch of its own here: it's the autopilot's Off.
+    var sessionsEnabled: Bool {
+        didSet { save() }
+    }
+    var habitsEnabled: Bool {
+        didSet { save() }
+    }
+    var sleepEnabled: Bool {
+        didSet { save() }
+    }
+
+    /// The autopilot as the app runs it: the plan is made of sessions, so
+    /// with sessions off there's nothing to plan, whatever the level says.
+    /// The level itself is left as chosen, for when sessions come back.
+    var pilotLevel: Autopilot.Level {
+        sessionsEnabled ? autopilotLevel : .off
+    }
+
+    /// Whether the Mac plans the day — the switch onboarding shows for it.
+    var plansDay: Bool { pilotLevel != .off }
+
     // MARK: - Onboarding
 
     /// Set once the first-run flow is finished *or* skipped — either way the
@@ -207,6 +237,9 @@ final class PreferencesStore {
         breakSound = stored.breakSound
         breakPlaylist = stored.breakPlaylist
         learnsFromDays = stored.learnsFromDays
+        sessionsEnabled = stored.sessionsEnabled
+        habitsEnabled = stored.habitsEnabled
+        sleepEnabled = stored.sleepEnabled
         hasCompletedOnboarding = stored.hasCompletedOnboarding
     }
 
@@ -231,6 +264,9 @@ final class PreferencesStore {
         breakSound = fresh.breakSound
         breakPlaylist = fresh.breakPlaylist
         learnsFromDays = fresh.learnsFromDays
+        sessionsEnabled = fresh.sessionsEnabled
+        habitsEnabled = fresh.habitsEnabled
+        sleepEnabled = fresh.sleepEnabled
         hasCompletedOnboarding = fresh.hasCompletedOnboarding
     }
 
@@ -280,6 +316,9 @@ final class PreferencesStore {
         var breakPlaysMusic: Bool?
         var breakPlaylist = Default.breakPlaylist
         var learnsFromDays = Default.learnsFromDays
+        var sessionsEnabled = Default.sessionsEnabled
+        var habitsEnabled = Default.habitsEnabled
+        var sleepEnabled = Default.sleepEnabled
         var hasCompletedOnboarding = false
         /// Which default break length this file has been brought up to. The
         /// shipped length went from 10 minutes to 5; a file still holding
@@ -314,6 +353,9 @@ final class PreferencesStore {
             breakSound = value(.breakSound, breakPlaysMusic == false ? .silence : Default.breakSound)
             breakPlaylist = value(.breakPlaylist, Default.breakPlaylist)
             learnsFromDays = value(.learnsFromDays, Default.learnsFromDays)
+            sessionsEnabled = value(.sessionsEnabled, Default.sessionsEnabled)
+            habitsEnabled = value(.habitsEnabled, Default.habitsEnabled)
+            sleepEnabled = value(.sleepEnabled, Default.sleepEnabled)
             hasCompletedOnboarding = value(.hasCompletedOnboarding, false)
             breakDefaultRevision = value(.breakDefaultRevision, 0)
         }
@@ -340,6 +382,9 @@ final class PreferencesStore {
         stored.breakSound = breakSound
         stored.breakPlaylist = breakPlaylist
         stored.learnsFromDays = learnsFromDays
+        stored.sessionsEnabled = sessionsEnabled
+        stored.habitsEnabled = habitsEnabled
+        stored.sleepEnabled = sleepEnabled
         stored.hasCompletedOnboarding = hasCompletedOnboarding
         stored.breakDefaultRevision = 1
         guard let data = try? JSONEncoder().encode(stored) else { return }

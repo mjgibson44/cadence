@@ -252,6 +252,8 @@ struct SettingsContent: View {
     }
 
     @ViewBuilder private var generalSections: some View {
+        featuresSection.settingsSection()
+        sectionDivider
         #if os(iOS)
         calendarSection.settingsSection()
         sectionDivider
@@ -281,6 +283,21 @@ struct SettingsContent: View {
             ChipButton(label: buttonLabel, action: action)
         }
         .padding(.bottom, SettingsLayout.titleSpacing)
+    }
+
+    // MARK: - Features
+
+    /// The switches the first step of setup offered, where they can be found
+    /// again.
+    private var featuresSection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SettingsSectionTitle(
+                title: "Features",
+                detail: "Switch off what you don’t use and it’s hidden everywhere. "
+                    + "Anything you’ve logged is kept, and comes back with it."
+            )
+            FeatureToggles(preferences: state.preferences)
+        }
     }
 
     // MARK: - Sit / stand

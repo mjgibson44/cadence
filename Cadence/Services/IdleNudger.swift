@@ -70,7 +70,7 @@ final class IdleNudger {
         let preferences = appState.preferences
         // The timer keeps running while nudges are off so flipping the
         // setting back on needs no restart.
-        guard preferences.idleNudgesEnabled else { return }
+        guard preferences.idleNudgesEnabled, preferences.sessionsEnabled else { return }
         guard appState.activeSession == nil else { return }
         // With the day's plan running itself there's nothing to nudge about:
         // the autopilot offers what's next.
