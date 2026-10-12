@@ -86,9 +86,7 @@ struct DayRibbonView: View {
     /// The headline is focus time, which is what the day is usually being
     /// measured by — meetings get named underneath rather than folded in.
     private func focusMinutes(_ snapshot: WidgetSnapshot) -> Int {
-        let focusIds = snapshot.types.filter { $0.dailyGoalMinutes > 0 || $0.id == "focus" }.map(\.id)
-        let primary = focusIds.contains("focus") ? "focus" : (focusIds.first ?? "focus")
-        return snapshot.minutesToday(primary)
+        snapshot.minutesToday("focus")
     }
 
     private func subtitle(_ snapshot: WidgetSnapshot) -> String {

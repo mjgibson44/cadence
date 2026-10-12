@@ -12,12 +12,11 @@ struct SessionTypeConfig: Codable, Identifiable, Equatable {
     /// form is still reachable from the day's list, so a type you normally
     /// don't write up can still be written up when there's something to say.
     var reflectionEnabled: Bool
-    var dailyGoalMinutes: Int
     var sortOrder: Int
 
     var color: Color { colorName.color }
 
-    init(id: String, name: String, icon: String, colorName: NamedColor, mode: SessionMode, sitStandEnabled: Bool = false, reflectionEnabled: Bool = true, dailyGoalMinutes: Int = 0, sortOrder: Int) {
+    init(id: String, name: String, icon: String, colorName: NamedColor, mode: SessionMode, sitStandEnabled: Bool = false, reflectionEnabled: Bool = true, sortOrder: Int) {
         self.id = id
         self.name = name
         self.icon = icon
@@ -25,7 +24,6 @@ struct SessionTypeConfig: Codable, Identifiable, Equatable {
         self.mode = mode
         self.sitStandEnabled = sitStandEnabled
         self.reflectionEnabled = reflectionEnabled
-        self.dailyGoalMinutes = dailyGoalMinutes
         self.sortOrder = sortOrder
     }
 
@@ -40,24 +38,19 @@ struct SessionTypeConfig: Codable, Identifiable, Equatable {
         // Types saved before the prompt was optional were all being asked, so
         // upgrading silences nothing.
         reflectionEnabled = try container.decodeIfPresent(Bool.self, forKey: .reflectionEnabled) ?? true
-        let defaultGoal: Int
-        switch id {
-        case "focus": defaultGoal = 300
-        case "move": defaultGoal = 30
-        case "break", "needs": defaultGoal = 15
-        default: defaultGoal = 0
-        }
-        dailyGoalMinutes = try container.decodeIfPresent(Int.self, forKey: .dailyGoalMinutes) ?? defaultGoal
+        // A `dailyGoalMinutes` saved by an older build is left unread: goals
+        // are gone, and what to suggest next no longer needs one.
         sortOrder = try container.decode(Int.self, forKey: .sortOrder)
     }
 
+    /// Focus and Meeting to work in, Break and Move between them, and Eat
+    /// for meals — the ideal day's Lunch and a meal on the calendar run as it.
     static let defaultTypes: [SessionTypeConfig] = [
-        SessionTypeConfig(id: "focus", name: "Focus", icon: "cursorarrow", colorName: .orange, mode: .focus, sitStandEnabled: true, dailyGoalMinutes: 300, sortOrder: 0),
-        SessionTypeConfig(id: "meeting", name: "Meeting", icon: "video.fill", colorName: .yellow, mode: .focus, sitStandEnabled: true, dailyGoalMinutes: 0, sortOrder: 1),
-        SessionTypeConfig(id: "break", name: "Break", icon: "cup.and.saucer.fill", colorName: .purple, mode: .break, dailyGoalMinutes: 15, sortOrder: 2),
-        SessionTypeConfig(id: "move", name: "Move", icon: "bolt.fill", colorName: .red, mode: .break, dailyGoalMinutes: 30, sortOrder: 3),
-        SessionTypeConfig(id: "needs", name: "Needs", icon: "face.smiling", colorName: .green, mode: .break, dailyGoalMinutes: 15, sortOrder: 4),
-        SessionTypeConfig(id: "media", name: "Media", icon: "sun.max", colorName: .blue, mode: .break, dailyGoalMinutes: 0, sortOrder: 5),
+        SessionTypeConfig(id: "focus", name: "Focus", icon: "cursorarrow", colorName: .orange, mode: .focus, sitStandEnabled: true, sortOrder: 0),
+        SessionTypeConfig(id: "meeting", name: "Meeting", icon: "video.fill", colorName: .yellow, mode: .focus, sitStandEnabled: true, sortOrder: 1),
+        SessionTypeConfig(id: "break", name: "Break", icon: "cup.and.saucer.fill", colorName: .purple, mode: .break, sortOrder: 2),
+        SessionTypeConfig(id: "move", name: "Move", icon: "bolt.fill", colorName: .red, mode: .break, sortOrder: 3),
+        SessionTypeConfig(id: "eat", name: "Eat", icon: "IconUtensils", colorName: .green, mode: .break, sortOrder: 4),
     ]
 
     /// Session logs recorded before the four-mode redesign use old type ids.

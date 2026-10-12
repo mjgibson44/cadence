@@ -45,11 +45,20 @@ enum HomeSummary {
 
     // MARK: - Days
 
+    /// The first day anything was logged — a session, a night or a habit
+    /// ticked — which is where everything on record starts.
+    static func firstRecordedDay(statsStore: StatsStore, sleepStore: SleepStore,
+                                 habitStore: HabitStore) -> Date? {
+        [statsStore.allDays.map(\.date).min().flatMap(DayRows.date(for:)),
+         sleepStore.earliestDate,
+         habitStore.earliestCompletionDate].compactMap { $0 }.min()
+    }
+
     /// What each day of a period came to, type by type, in the order the
     /// types are listed — oldest day first, and nothing for a day not yet
     /// reached. Notes carry no time, so they add nothing.
     static func dayTotals(period: PeriodRow, statsByDay: [String: DailyStats],
-                          typeOrder: [String], today: Date = Date()) -> [[(typeId: String, minutes: Int)]] {
+                          typeOrder: [String], today: Date = Date()) -> [[TypeMinutes]] {
         let todayStart = Calendar.current.startOfDay(for: today)
         return period.days.map { day in
             guard day.date <= todayStart else { return [] }
@@ -57,21 +66,21 @@ enum HomeSummary {
             for entry in statsByDay[day.key]?.sessionLog ?? [] where !entry.isNote {
                 minutes[SessionTypeConfig.canonicalTypeId(entry.category), default: 0] += entry.durationMinutes
             }
-            let ordered = typeOrder.compactMap { id in minutes[id].map { (typeId: id, minutes: $0) } }
+            let ordered = typeOrder.compactMap { id in minutes[id].map { TypeMinutes(typeId: id, minutes: $0) } }
             let rest = minutes.keys.filter { !typeOrder.contains($0) }.sorted()
-                .map { (typeId: $0, minutes: minutes[$0] ?? 0) }
+                .map { TypeMinutes(typeId: $0, minutes: minutes[$0] ?? 0) }
             return (ordered + rest).filter { $0.minutes > 0 }
         }
     }
 
     /// Everything logged across a period's days so far.
-    static func trackedMinutes(_ totals: [[(typeId: String, minutes: Int)]]) -> Int {
+    static func trackedMinutes(_ totals: [[TypeMinutes]]) -> Int {
         totals.reduce(0) { $0 + $1.reduce(0) { $0 + $1.minutes } }
     }
 
     /// A day's worth, on average, over the days of a period that have
     /// happened.
-    static func dailyAverage(_ totals: [[(typeId: String, minutes: Int)]], period: PeriodRow,
+    static func dailyAverage(_ totals: [[TypeMinutes]], period: PeriodRow,
                              today: Date = Date()) -> Int {
         let todayStart = Calendar.current.startOfDay(for: today)
         let elapsed = max(1, period.days.filter { $0.date <= todayStart }.count)

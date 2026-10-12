@@ -36,7 +36,7 @@ final class PreferencesStore {
     enum Default {
         static let sitMinutes = Int(Constants.SitStand.sitDuration / 60)
         static let standMinutes = Int(Constants.SitStand.standDuration / 60)
-        static let idleNudgesEnabled = true
+        static let idleNudgesEnabled = false
         static let idleAfterMinutes = 5
         /// 8am to 4pm, weekdays — the hours the reminder used to hard-code.
         static let workdayStartMinute = 8 * 60
@@ -121,8 +121,7 @@ final class PreferencesStore {
     var suggestionsEnabled: Bool {
         didSet { save() }
     }
-    /// How long a recommended focus block and a recommended break run when
-    /// no daily goal is steering the length.
+    /// How long a recommended focus block and a recommended break run.
     var focusBlockMinutes: Int {
         didSet { if held(\.focusBlockMinutes, to: Limits.blockMinutes) { save() } }
     }

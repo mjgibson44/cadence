@@ -23,9 +23,22 @@ struct DayTemplate: Codable, Equatable {
     /// Sit/stand prompts run on this kind of day. Off where there's no
     /// standing desk.
     var sitStand: Bool
+    /// The days of the week this kind of day is planned on, as `Calendar`
+    /// numbers them (1 is Sunday). A day in neither kind's set gets no
+    /// morning and no plan; a day in both is left to the morning's guess.
+    var weekdays: Set<Int> = DayTemplate.workingWeek
+
+    /// Monday to Friday — where every template starts, and where one saved
+    /// before the days could be chosen lands.
+    static let workingWeek: Set<Int> = [2, 3, 4, 5, 6]
+
+    /// Whether this kind of day is planned on `date`'s weekday.
+    func isPlanned(on date: Date, calendar: Calendar = .current) -> Bool {
+        weekdays.contains(calendar.component(.weekday, from: date))
+    }
 
     private enum CodingKeys: String, CodingKey {
-        case dayType, endMinute, anchors, sitStand
+        case dayType, endMinute, anchors, sitStand, weekdays
     }
 
     static func defaults(for dayType: DayType) -> DayTemplate {
@@ -37,7 +50,7 @@ struct DayTemplate: Codable, Equatable {
                 dayType: .home, endMinute: 16 * 60 + 30,
                 anchors: [
                     workout,
-                    DayAnchor(id: "lunch", name: "Lunch", typeId: "needs",
+                    DayAnchor(id: "lunch", name: "Lunch", typeId: "eat",
                               timing: .after(anchorId: workout.id), minutes: 45, flexibility: .half),
                 ],
                 sitStand: true)
@@ -45,7 +58,7 @@ struct DayTemplate: Codable, Equatable {
             return DayTemplate(
                 dayType: .office, endMinute: 17 * 60,
                 anchors: [
-                    DayAnchor(id: "lunch", name: "Lunch", typeId: "needs",
+                    DayAnchor(id: "lunch", name: "Lunch", typeId: "eat",
                               timing: .at(minute: 12 * 60 + 30), minutes: 45, flexibility: .half),
                 ],
                 sitStand: false)
@@ -66,6 +79,7 @@ extension DayTemplate {
         anchors = try container.decode([DayAnchor].self, forKey: .anchors)
             .filter { $0.timing != .atEnd }
         sitStand = try container.decode(Bool.self, forKey: .sitStand)
+        weekdays = try container.decodeIfPresent(Set<Int>.self, forKey: .weekdays) ?? Self.workingWeek
     }
 }
 

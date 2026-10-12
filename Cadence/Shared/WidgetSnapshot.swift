@@ -21,7 +21,11 @@ struct WidgetSnapshot: Codable, Equatable {
     /// Bumped when a field the widgets rely on changes meaning. A snapshot
     /// from a newer app than the extension is ignored rather than
     /// mis-rendered; the next publish from the matching build replaces it.
-    static let currentVersion = 2
+    static let currentVersion = 3
+
+    /// How far back Home's cards look, and the medium widgets that copy
+    /// them. The small ones show the newer half.
+    static let windowLength = 28
 
     var version: Int = WidgetSnapshot.currentVersion
     var generatedAt: Date
@@ -41,6 +45,17 @@ struct WidgetSnapshot: Codable, Equatable {
     /// ends recorded, which is the average's divisor.
     var weekSleepMinutes: Int
     var weekSleepNights: Int
+    /// Each of the last `windowLength` nights, oldest first, the last being
+    /// the one that ended this morning; nil where either end is missing, so
+    /// a missed night keeps its place rather than closing up the gap.
+    var nights: [Int?]
+    /// What each of the last `windowLength` days came to, type by type in
+    /// the app's order, oldest first and ending today. Totals only — the
+    /// spans behind them are what `days` is for, and only a fortnight of
+    /// those is worth carrying.
+    var dayTotals: [[TypeMinutes]]
+    /// Everything on record, for the Summary card.
+    var allTime: AllTimeBrief
 
     // MARK: - Reading it
 
@@ -88,6 +103,27 @@ struct WidgetSnapshot: Codable, Equatable {
     }
 }
 
+/// Minutes logged to one type.
+struct TypeMinutes: Codable, Equatable {
+    var typeId: String
+    var minutes: Int
+}
+
+/// Everything on record, from the first day anything was logged through
+/// today.
+struct AllTimeBrief: Codable, Equatable {
+    /// The first day on record; today, on a fresh install.
+    var startKey: String
+    /// Days from `startKey` through today, both counted.
+    var dayCount: Int
+    var totalMinutes: Int
+    /// The biggest few types, biggest first.
+    var types: [TypeMinutes]
+
+    /// How many types are carried — more than either card size shows.
+    static let typeLimit = 6
+}
+
 /// A session type: what a widget needs to draw one, and nothing about how it
 /// behaves.
 struct TypeBrief: Codable, Equatable, Identifiable {
@@ -96,7 +132,6 @@ struct TypeBrief: Codable, Equatable, Identifiable {
     /// SF Symbol name; `TypeIcon` swaps in the custom asset where one exists.
     var icon: String
     var colorName: NamedColor
-    var dailyGoalMinutes: Int
 
     var color: Color { colorName.color }
 }
@@ -183,7 +218,7 @@ struct HabitBrief: Codable, Equatable, Identifiable {
     /// that read that as a broken run would be lying.
     var streak: Int
 
-    static let trailLength = 28
+    static let trailLength = WidgetSnapshot.windowLength
 
     var color: Color { colorName.color }
 

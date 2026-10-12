@@ -179,9 +179,9 @@ final class AutopilotTests: XCTestCase {
         state.pilotTick(now: now.addingTimeInterval(45 * 60), secondsSinceInput: 2)
         let away = try XCTUnwrap(state.awayReturn)
         XCTAssertEqual(away.typeIds.first, "move") // the workout hasn't happened yet
-        state.answerAway(typeId: "needs")
+        state.answerAway(typeId: "eat")
         XCTAssertNil(state.awayReturn)
-        XCTAssertTrue(state.statsStore.today.sessionLog.contains { $0.category == "needs" })
+        XCTAssertTrue(state.statsStore.today.sessionLog.contains { $0.category == "eat" })
     }
 }
 
@@ -309,12 +309,12 @@ extension AutopilotTests {
         state.pilotTick(now: now.addingTimeInterval(30 * 60), secondsSinceInput: 2)
         let away = try XCTUnwrap(state.awayReturn)
         let others = state.awayOtherTypes(away).map(\.id)
-        XCTAssertTrue(others.contains("media"))
+        let other = try XCTUnwrap(others.first)
         XCTAssertTrue(Set(others).isDisjoint(with: away.typeIds))
         XCTAssertEqual(Set(others + away.typeIds), Set(state.sessionTypeStore.orderedTypes.map(\.id)))
 
-        state.answerAway(typeId: "media")
-        XCTAssertTrue(state.statsStore.today.sessionLog.contains { $0.category == "media" })
+        state.answerAway(typeId: other)
+        XCTAssertTrue(state.statsStore.today.sessionLog.contains { $0.category == other })
     }
 }
 

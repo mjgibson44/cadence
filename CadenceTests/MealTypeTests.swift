@@ -53,8 +53,26 @@ final class MealTypeTests: XCTestCase {
         XCTAssertNil(state.todayPlan?.blocks.first { $0.id == "anchor-lunch" })
     }
 
-    func testWithoutAMealTypeLunchStaysOnNeeds() {
+    /// A fresh install ships Eat, and the shipped plans' Lunch runs as it.
+    func testAFreshInstallsLunchRunsAsTheShippedEat() {
         let state = makeState(eatName: "Reading")
+        XCTAssertEqual(state.mealTypeId, "eat")
+        XCTAssertEqual(state.template(for: .home).anchors.first { $0.id == "lunch" }?.typeId, "eat")
+    }
+
+    /// An install from before Eat shipped has Needs instead, and the shipped
+    /// plans' Lunch lands on it rather than on a type it doesn't have.
+    func testAnOlderInstallsLunchRunsAsNeeds() throws {
+        struct Payload: Encodable {
+            var version = 2
+            var types: [String: Mergeable<SessionTypeConfig>]
+        }
+        let state = makeState(eatName: "Reading")
+        let needs = SessionTypeConfig(id: "needs", name: "Needs", icon: "face.smiling",
+                                      colorName: .green, mode: .break, sortOrder: 4)
+        state.sessionTypeStore.merge(remoteData: try JSONEncoder().encode(Payload(types: ["needs": Mergeable(needs)])))
+        state.sessionTypeStore.delete(id: "eat")
+
         XCTAssertEqual(state.mealTypeId, "needs")
         XCTAssertEqual(state.template(for: .home).anchors.first { $0.id == "lunch" }?.typeId, "needs")
     }

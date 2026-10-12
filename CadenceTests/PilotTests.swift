@@ -145,12 +145,12 @@ final class PilotTests: XCTestCase {
     func testStartingASessionRecordsWhatWasRecommendedAtTheTime() throws {
         let state = makeState()
         let recommended = try XCTUnwrap(state.suggestedNextSession())
-        state.selectedTypeId = "media"
+        state.selectedTypeId = "move"
         state.selectPreset(20)
         state.startSession()
 
         let started = try XCTUnwrap(state.pilotLog.events().last?.kind)
-        XCTAssertEqual(started, .sessionStarted(typeId: "media", plannedSeconds: 20 * 60, via: .newSession,
+        XCTAssertEqual(started, .sessionStarted(typeId: "move", plannedSeconds: 20 * 60, via: .newSession,
                                                 suggestedTypeId: recommended.config.id,
                                                 suggestedSeconds: recommended.minutes * 60))
     }
@@ -228,14 +228,21 @@ final class MorningTests: XCTestCase {
         preferences.workdayWeekdaysOnly = false
         preferences.workdayStartMinute = 0
         preferences.workdayEndMinute = 24 * 60 - 5
-        return AppState(statsStore: StatsStore(persisted: false),
-                        habitStore: HabitStore(persisted: false),
-                        sleepStore: SleepStore(persisted: false),
-                        sessionTypeStore: SessionTypeStore(persisted: false),
-                        preferences: preferences,
-                        dayContextStore: DayContextStore(persisted: false),
-                        pilotLog: PilotLog(fileURL: nil),
-                        dayTemplateStore: DayTemplateStore(persisted: false))
+        let state = AppState(statsStore: StatsStore(persisted: false),
+                             habitStore: HabitStore(persisted: false),
+                             sleepStore: SleepStore(persisted: false),
+                             sessionTypeStore: SessionTypeStore(persisted: false),
+                             preferences: preferences,
+                             dayContextStore: DayContextStore(persisted: false),
+                             pilotLog: PilotLog(fileURL: nil),
+                             dayTemplateStore: DayTemplateStore(persisted: false))
+        // Every day planned, so these hold on a weekend too.
+        for type in DayType.allCases {
+            var template = state.template(for: type)
+            template.weekdays = Set(1...7)
+            state.updateTemplate(template)
+        }
+        return state
     }
 
     private var morning: Date {
@@ -259,6 +266,31 @@ final class MorningTests: XCTestCase {
         XCTAssertFalse(state.isMorningDue(at: morning))
         XCTAssertEqual(state.pilotLog.events().map(\.kind).first { if case .morningAnswered = $0 { true } else { false } },
                        .morningAnswered(guessed: "home", answer: "home"))
+    }
+
+    /// A weekday you've left out of both kinds of day gets no morning.
+    func testADayLeftOutOfBothGetsNoMorning() {
+        let state = makeState()
+        let today = Calendar.current.component(.weekday, from: morning)
+        for type in DayType.allCases {
+            var template = state.template(for: type)
+            template.weekdays.remove(today)
+            state.updateTemplate(template)
+        }
+        XCTAssertTrue(state.plannedDayTypes(on: morning).isEmpty)
+        XCTAssertFalse(state.isMorningDue(at: morning))
+    }
+
+    /// A weekday given to one kind of day is that kind, without guessing.
+    func testADayGivenToOneKindIsThatKind() {
+        let state = makeState()
+        let today = Calendar.current.component(.weekday, from: morning)
+        var home = state.template(for: .home)
+        home.weekdays.remove(today)
+        state.updateTemplate(home)
+        XCTAssertEqual(state.plannedDayTypes(on: morning), [.office])
+        XCTAssertEqual(state.dayTypeGuess(now: morning).dayType, .office)
+        XCTAssertTrue(state.isMorningDue(at: morning))
     }
 
     func testNotTodayMeansNotAgainToday() {

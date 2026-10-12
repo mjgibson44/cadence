@@ -31,7 +31,7 @@ final class PreferencesTests: XCTestCase {
         XCTAssertEqual(preferences.breakBlockMinutes, Constants.Suggestions.breakMinutes)
         XCTAssertEqual(preferences.workdayStartMinute, 8 * 60)
         XCTAssertEqual(preferences.workdayEndMinute, 16 * 60)
-        XCTAssertTrue(preferences.idleNudgesEnabled)
+        XCTAssertFalse(preferences.idleNudgesEnabled, "the idle reminder is opt-in")
         XCTAssertTrue(preferences.workdayWeekdaysOnly)
         XCTAssertFalse(preferences.hasCompletedOnboarding)
     }

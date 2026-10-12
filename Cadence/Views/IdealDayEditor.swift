@@ -43,6 +43,7 @@ struct IdealDayEditor: View {
                     }
                 }
                 describePanel
+                weekdayLine(template)
             }
 
             SettingsGroup {
@@ -52,9 +53,17 @@ struct IdealDayEditor: View {
                         anchorRow(anchor, in: template)
                     }
                 }
+                // At the foot of the list it adds to, in the icon column's
+                // indent so it lines up with the names above it.
+                addMenu(template)
+                    .padding(.leading, 28)
             }
 
             SettingsGroup {
+                SettingsSubheading(title: "Rhythm")
+                    // Further from the list than the groups are from each
+                    // other, so the heading reads as starting something new.
+                    .padding(.top, 18)
                 SettingToggle(label: "Sit / stand",
                               help: "Stand-up prompts on this kind of day.",
                               isOn: binding(\.sitStand))
@@ -80,6 +89,54 @@ struct IdealDayEditor: View {
         }
     }
 
+    /// The days of the week this kind of day is planned on, Monday first.
+    /// Wraps under its label where the page is too narrow for one line.
+    private func weekdayLine(_ template: DayTemplate) -> some View {
+        let label = SettingLabel(
+            text: "Apply day planner on",
+            help: "The mornings this kind of day is planned. A day you leave out of both "
+                + "gets no morning and no plan; a day in both is guessed from your calendar."
+        )
+        let days = HStack(spacing: 6) {
+            ForEach(Self.weekOrder, id: \.self) { weekday in
+                weekdayChip(weekday, isOn: template.weekdays.contains(weekday))
+            }
+        }
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                label
+                Spacer(minLength: 8)
+                days
+            }
+            VStack(alignment: .leading, spacing: SettingsLayout.rowSpacing) {
+                label
+                days
+            }
+        }
+    }
+
+    /// `Calendar` weekdays, Monday first, as the rest of the app runs the week.
+    private static let weekOrder = [2, 3, 4, 5, 6, 7, 1]
+
+    private func weekdayChip(_ weekday: Int, isOn: Bool) -> some View {
+        let calendar = Calendar.current
+        return Button {
+            var days = state.template(for: dayType).weekdays
+            if isOn { days.remove(weekday) } else { days.insert(weekday) }
+            binding(\.weekdays).wrappedValue = days
+        } label: {
+            Text(calendar.veryShortWeekdaySymbols[weekday - 1])
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(isOn ? Theme.onFill : Theme.textSecondary)
+                .frame(width: 32, height: 32)
+                .background(Circle().fill(isOn ? Theme.accent : Theme.control))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(calendar.weekdaySymbols[weekday - 1])
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+
     private var dayTypeChips: some View {
         HStack(spacing: 10) {
             ForEach(DayType.allCases) { type in
@@ -88,9 +145,8 @@ struct IdealDayEditor: View {
         }
     }
 
-    /// "Finish by", its time and "Add something" on one line — the head of
-    /// the list of timed things under it — or the add under the time where
-    /// the page is too narrow for all three.
+    /// "Finish by" and its time — the head of the list of timed things under
+    /// it.
     private func finishByLine(_ template: DayTemplate) -> some View {
         let label = SettingLabel(
             text: "Finish by",
@@ -100,21 +156,21 @@ struct IdealDayEditor: View {
         )
         let time = TimeOfDayField(minute: binding(\.endMinute))
             .accessibilityLabel("Finish by")
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) {
-                label
-                time
-                Spacer(minLength: 8)
-                addMenu(template)
-            }
-            VStack(alignment: .leading, spacing: SettingsLayout.rowSpacing) {
-                HStack(spacing: 10) {
-                    label
-                    time
-                }
-                addMenu(template)
-            }
+        return HStack(spacing: 10) {
+            finishIcon
+            label
+            time
         }
+    }
+
+    /// A flag in the anchors' icon column, so the day's end reads as the
+    /// first of the list rather than a setting above it. Grey: it isn't a
+    /// session of any type.
+    private var finishIcon: some View {
+        TypeIcon(symbol: "IconFlag", size: 16)
+            .foregroundStyle(Theme.textSecondary)
+            .frame(width: 18)
+            .accessibilityHidden(true)
     }
 
     // MARK: - Editing

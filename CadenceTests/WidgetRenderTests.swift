@@ -48,6 +48,13 @@ final class WidgetRenderTests: XCTestCase {
         else { return XCTFail("Could not render \(name)") }
         try? png.write(to: directory.appendingPathComponent("\(name).png"))
         print("WIDGET-DIR \(directory.path)")
+        // The directory is inside the app's sandbox container, so each render
+        // rides along in the result bundle too, for
+        // `xcresulttool export attachments`.
+        let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
     }
 
     // MARK: - A plausible Wednesday afternoon
@@ -70,9 +77,10 @@ final class WidgetRenderTests: XCTestCase {
 
         let stats = StatsStore(persisted: false)
         var days: [DailyStats] = []
-        // A fortnight of plausible days; today stops at 1:45pm because the
-        // session running now hasn't been logged yet.
-        for offset in stride(from: -13, through: 0, by: 1) {
+        // Four weeks of plausible days, as far back as Home's cards look;
+        // today stops at 1:45pm because the session running now hasn't been
+        // logged yet.
+        for offset in stride(from: -27, through: 0, by: 1) {
             let day = todayStart.addingTimeInterval(Double(offset) * 86400)
             let weekday = calendar.component(.weekday, from: day)
             var stat = DailyStats(date: DayRows.key(for: day))
@@ -104,10 +112,12 @@ final class WidgetRenderTests: XCTestCase {
         stats.seed(days: days)
 
         let sleep = SleepStore(persisted: false)
-        for offset in stride(from: -13, through: 0, by: 1) {
+        // Nights that vary, with one missed, so the bars have a shape.
+        for offset in stride(from: -27, through: 0, by: 1) where offset != -9 {
             let day = todayStart.addingTimeInterval(Double(offset) * 86400)
+            let wobble = [0, 35, -40, 20, -75, 50, 10][(-offset) % 7]
             sleep.setEntry(SleepEntry(dateKey: DayRows.key(for: day),
-                                      bedMinutes: -55, wakeMinutes: 405))
+                                      bedMinutes: -55 - wobble / 2, wakeMinutes: 405 + wobble))
         }
 
         let habits = HabitStore(persisted: false)
@@ -164,15 +174,20 @@ final class WidgetRenderTests: XCTestCase {
                size: Family.small)
         render(HabitWeekView(entry: entry, familyOverride: .systemSmall), "B2-habit-week-small",
                size: Family.small)
-        render(HabitTrailView(entry: entry, familyOverride: .systemSmall), "H8-habit-trail-small",
-               size: Family.small)
+        for (family, size, suffix) in [(WidgetFamily.systemSmall, Family.small, "small"),
+                                       (.systemMedium, Family.medium, "medium")] {
+            render(HabitTrailView(entry: entry, familyOverride: family), "home-habits-\(suffix)", size: size)
+            render(SleepCardView(entry: entry, familyOverride: family), "home-sleep-\(suffix)", size: size)
+            render(SessionsCardView(entry: entry, familyOverride: family), "home-sessions-\(suffix)",
+                   size: size)
+            render(SummaryCardView(entry: entry, familyOverride: family), "home-summary-\(suffix)",
+                   size: size)
+        }
         render(HabitsTodayView(entry: entry), "H1-habits-today", size: Family.small)
 
         render(WeekView(entry: entry, familyOverride: .systemMedium), "C1-week-medium",
                size: Family.medium)
         render(HabitWeekView(entry: entry, familyOverride: .systemMedium), "H6-habit-week-medium",
-               size: Family.medium)
-        render(HabitTrailView(entry: entry, familyOverride: .systemMedium), "H8-habit-trail-medium",
                size: Family.medium)
         render(TodayView(entry: entry), "H7-today", size: Family.medium)
 
