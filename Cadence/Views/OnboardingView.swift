@@ -210,9 +210,9 @@ struct OnboardingStepBody: View {
             "Lantern is a few things in one. Keep the parts you want — the rest "
                 + "stay out of your way, and you can switch them back on in Settings."
         case .types:
-            "Sessions are one of these types. Rename them, recolour them, give each "
-                + "one a daily goal, and say which ask how it went and which keep you "
-                + "moving between sitting and standing — or leave them as they are."
+            "Sessions are one of these types. Rename them, recolour them, and say "
+                + "which ask how it went and which keep you moving between sitting and "
+                + "standing — or leave them as they are."
         case .rhythm:
             "How long a block of work runs, how long a break does, and what "
                 + "Lantern suggests next."
@@ -307,13 +307,6 @@ struct OnboardingStepBody: View {
                 .accessibilityLabel("Remove \(config.name)")
             }
             VStack(alignment: .leading, spacing: 14) {
-                SettingStepper(
-                    label: "Daily goal",
-                    value: binding(\.dailyGoalMinutes),
-                    range: 0...600,
-                    step: 15,
-                    format: { $0 == 0 ? "None" : TimeFormatting.durationLabel(minutes: $0) }
-                )
                 SettingToggle(label: "Ask how it went", isOn: binding(\.reflectionEnabled),
                               tint: config.color)
                 SettingToggle(label: "Sit/stand clock", isOn: binding(\.sitStandEnabled),
@@ -371,8 +364,8 @@ struct OnboardingStepBody: View {
             )
             SettingToggle(
                 label: "Suggest what to do next",
-                detail: "Lantern alternates focus and breaks, leaning toward whichever "
-                    + "type is furthest from its daily goal.",
+                detail: "Lantern alternates focus and breaks, and takes turns between "
+                    + "the kinds of break.",
                 isOn: $prefs.suggestionsEnabled
             )
             SettingToggle(

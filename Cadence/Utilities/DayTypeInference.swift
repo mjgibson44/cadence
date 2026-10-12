@@ -19,10 +19,15 @@ enum DayTypeInference {
     }
 
     /// Strongest clue first: something on the calendar that says so, then
-    /// what this weekday has been lately, then booked meeting rooms. Rooms are
-    /// only a nudge — they get booked for hybrid meetings you join from home.
+    /// the days you've given each kind of day, then what this weekday has
+    /// been lately, then booked meeting rooms. Rooms are only a nudge — they
+    /// get booked for hybrid meetings you join from home.
+    ///
+    /// `planned` is the kinds of day planned on today's weekday. When it's
+    /// just one, that's the answer short of the calendar saying otherwise —
+    /// you said so yourself.
     static func guess(allDayTitles: [String], meetings: Int, meetingsWithRoom: Int,
-                      history: [PastDay], today: Date,
+                      history: [PastDay], planned: [DayType] = DayType.allCases, today: Date,
                       calendar: Calendar = .current) -> Guess {
         for title in allDayTitles {
             let words = EventClassifier.normalized(title)
@@ -34,6 +39,11 @@ enum DayTypeInference {
             if homePhrases.contains(where: { words.contains(" \($0) ") }) {
                 return Guess(dayType: .home, reason: "“\(title)” is on your calendar")
             }
+        }
+
+        if planned.count == 1, let only = planned.first {
+            let name = today.formatted(.dateTime.weekday(.wide))
+            return Guess(dayType: only, reason: "\(name)s are \(only.label.lowercased())s")
         }
 
         let weekday = calendar.component(.weekday, from: today)

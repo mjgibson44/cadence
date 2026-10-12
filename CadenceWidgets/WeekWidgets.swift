@@ -218,11 +218,13 @@ struct WeekCardView: View {
                 totals[id, default: 0] += minutes
             }
         }
-        return totals
-            .compactMap { id, minutes in snapshot.type(id).map { ($0, minutes) } }
-            .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0.id < $1.0.id }
-            .prefix(4)
-            .map { (type: $0.0, minutes: $0.1) }
+        let known: [(type: TypeBrief, minutes: Int)] = totals.compactMap { id, minutes in
+            snapshot.type(id).map { (type: $0, minutes: minutes) }
+        }
+        let sorted = known.sorted { lhs, rhs in
+            lhs.minutes != rhs.minutes ? lhs.minutes > rhs.minutes : lhs.type.id < rhs.type.id
+        }
+        return Array(sorted.prefix(4))
     }
 
     private func typeRow(_ item: (type: TypeBrief, minutes: Int), of largest: Int,

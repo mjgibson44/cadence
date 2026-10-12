@@ -156,9 +156,8 @@ final class AppState {
     /// or a night's sleep. Nil until something has been logged, which the All
     /// page reads as "today".
     var firstRecordedDay: Date? {
-        [statsStore.allDays.map(\.date).min().flatMap(DayRows.date(for:)),
-         sleepStore.earliestDate,
-         habitStore.earliestCompletionDate].compactMap { $0 }.min()
+        HomeSummary.firstRecordedDay(statsStore: statsStore, sleepStore: sleepStore,
+                                     habitStore: habitStore)
     }
 
     /// Jumps to one day on the Day page from wherever the app was — a search
@@ -1002,17 +1001,13 @@ final class AppState {
     // MARK: - Next-session suggestions
 
     /// The session type Cadence recommends next: alternate focus and breaks,
-    /// slot meetings when the calendar says so, and steer within each mode
-    /// toward the type furthest from its daily goal — so every goal gets met
-    /// without the user planning anything.
+    /// slot meetings when the calendar says so, and take turns between the
+    /// break types — nothing for anyone to set up first.
     func suggestedNextSession(at now: Date = Date()) -> SessionSuggestion? {
         guard preferences.sessionsEnabled, preferences.suggestionsEnabled else { return nil }
         statsStore.ensureToday()
         let stats = statsStore.today
         let types = sessionTypeStore.orderedTypes
-        func remaining(_ config: SessionTypeConfig) -> Int {
-            max(0, config.dailyGoalMinutes - stats.minutes(for: config.id))
-        }
 
         // Keeps a suggested block from overrunning the next calendar event —
         // unless the user would rather the calendar stayed out of it.
@@ -1081,40 +1076,25 @@ final class AppState {
         let afterFocus = previousTypeId
             .flatMap { sessionTypeStore.displayConfig(for: $0)?.mode } == .focus
 
-        // After focus: a break, preferring the type furthest from its goal.
-        // Sized to chip away at the goal without ballooning the break.
+        // After focus: a break, the one that's had least of today so they
+        // take turns — Break, then Move, then Break. Meals are left to the
+        // plan and the calendar: Eat at three in the afternoon is no break.
         if afterFocus {
-            let breaks = types.filter { $0.mode == .break }
-            let pick = breaks.filter { remaining($0) > 0 }.max { remaining($0) < remaining($1) }
-                ?? breaks.first
-            if let pick {
-                // A break stretched to chip away at its goal, but no more
-                // than five minutes past the length you asked breaks to be.
-                let minutes = remaining(pick) > 0
-                    ? min(max(remaining(pick), 5), preferences.breakBlockMinutes + 5)
-                    : preferences.breakBlockMinutes
-                return SessionSuggestion(config: pick, minutes: fitBeforeNextEvent(minutes), reason: breakReason(at: now))
+            let meal = mealTypeId
+            let breaks = types.filter { $0.mode == .break && $0.id != meal }
+            if let pick = breaks.min(by: { stats.minutes(for: $0.id) < stats.minutes(for: $1.id) }) {
+                return SessionSuggestion(config: pick, minutes: fitBeforeNextEvent(preferences.breakBlockMinutes),
+                                         reason: breakReason(at: now))
             }
         }
 
-        // Otherwise (fresh day, or coming off a break): focus, preferring the
-        // focus type with the most goal time outstanding.
+        // Otherwise (fresh day, or coming off a break): focus. Meetings come
+        // from the calendar, not from here.
         let focusTypes = types.filter { $0.mode == .focus }
-        if let pick = focusTypes.filter({ remaining($0) > 0 }).max(by: { remaining($0) < remaining($1) })
-            ?? focusTypes.first {
-            let left = remaining(pick)
-            let minutes = left > 0
-                ? min(max(left, 15), preferences.focusBlockMinutes)
-                : preferences.focusBlockMinutes
-            let reason: String?
-            if pick.dailyGoalMinutes > 0 {
-                reason = left > 0
-                    ? "\(left)m left to hit today’s \(pick.name.lowercased()) goal"
-                    : "\(pick.name) goal met for today"
-            } else {
-                reason = nil
-            }
-            return SessionSuggestion(config: pick, minutes: fitBeforeNextEvent(minutes), reason: reason)
+        if let pick = focusTypes.first(where: { $0.id == "focus" })
+            ?? focusTypes.first(where: { $0.id != "meeting" }) ?? focusTypes.first {
+            return SessionSuggestion(config: pick, minutes: fitBeforeNextEvent(preferences.focusBlockMinutes),
+                                     reason: nil)
         }
         if let any = types.first {
             return SessionSuggestion(config: any, minutes: fitBeforeNextEvent(15), reason: nil)
@@ -1139,12 +1119,16 @@ final class AppState {
 
     /// The type meals run as: one you've named for eating — "Eat", "Lunch",
     /// "Food" — when there is one, so a meal on the plan and the session you
-    /// actually start for it are the same thing. Needs otherwise, the type
-    /// the shipped plan uses.
+    /// actually start for it are the same thing. Otherwise the shipped type
+    /// for it: Eat, or Needs on an install from before Eat existed.
     var mealTypeId: String? {
         let types = sessionTypeStore.orderedTypes
-        return types.first { Self.isMealName($0.name) }?.id ?? types.first { $0.id == "needs" }?.id
+        return types.first { Self.isMealName($0.name) }?.id
+            ?? types.first { Self.shippedMealTypeIds.contains($0.id) }?.id
     }
+
+    /// The types the shipped plans have put meals on, newest first.
+    static let shippedMealTypeIds = ["eat", "needs"]
 
     static func isMealName(_ name: String) -> Bool {
         let words = EventClassifier.normalized(name)
@@ -1197,13 +1181,15 @@ final class AppState {
         if dayType == .home {
             template.endMinute = preferences.workdayEndMinute
         }
-        // A meal still on the shipped Needs type runs as your meal type, so
+        // A meal still on a shipped meal type runs as your meal type, so
         // "Lunch" is satisfied by an Eat session, starts one when you step
-        // away, and is what time away is offered as. An anchor you've put on
-        // some other type yourself is left as you set it.
-        if let meal = mealTypeId, meal != "needs" {
+        // away, and is what time away is offered as — and a shipped plan's
+        // Eat lunch lands on Needs on an install that only has Needs. An
+        // anchor you've put on some other type yourself is left as you set it.
+        if let meal = mealTypeId {
             for index in template.anchors.indices
-            where template.anchors[index].typeId == "needs" && Self.isMealName(template.anchors[index].name) {
+            where Self.shippedMealTypeIds.contains(template.anchors[index].typeId)
+                && Self.isMealName(template.anchors[index].name) {
                 template.anchors[index].typeId = meal
             }
         }
@@ -1553,7 +1539,14 @@ final class AppState {
             meetings: meetings.count,
             meetingsWithRoom: meetings.filter(\.hasRoom).count,
             history: dayContextStore.startedDays(),
+            planned: plannedDayTypes(on: now),
             today: now)
+    }
+
+    /// The kinds of day whose ideal day is planned on `date`'s weekday.
+    /// Empty on a day you've left out of both: no morning, no plan.
+    func plannedDayTypes(on date: Date) -> [DayType] {
+        DayType.allCases.filter { template(for: $0).isPlanned(on: date) }
     }
 
     /// The morning hasn't been answered, and it's a working day that isn't
@@ -1562,8 +1555,7 @@ final class AppState {
         guard !isOnboarding, activeSession == nil, preferences.pilotLevel != .off,
               !dayContextStore.context(for: DayRows.key(for: now)).isMorningHandled else { return false }
         if let until = morningDeferredUntil, now < until { return false }
-        let weekday = Calendar.current.component(.weekday, from: now) // 1 = Sun
-        if preferences.workdayWeekdaysOnly, !(2...6).contains(weekday) { return false }
+        if plannedDayTypes(on: now).isEmpty { return false }
         let minute = TimeFormatting.minutesFromMidnight(of: now)
         let latestEnd = DayType.allCases.map { template(for: $0).endMinute }.max() ?? 24 * 60
         return minute >= DayStartDetector.earliestHour * 60 && minute < latestEnd

@@ -204,6 +204,26 @@ final class DayPlannerTests: XCTestCase {
         XCTAssertNotNil(guess.reason)
     }
 
+    /// A weekday planned as one kind of day is that kind — unless the
+    /// calendar says otherwise for this one.
+    func testTheDaysYouChoseDecideShortOfTheCalendar() {
+        let office = DayTypeInference.guess(allDayTitles: [], meetings: 0, meetingsWithRoom: 0,
+                                            history: [], planned: [.office], today: at(8))
+        XCTAssertEqual(office.dayType, .office)
+        XCTAssertNotNil(office.reason)
+
+        let wfh = DayTypeInference.guess(allDayTitles: ["WFH"], meetings: 0, meetingsWithRoom: 0,
+                                         history: [], planned: [.office], today: at(8))
+        XCTAssertEqual(wfh.dayType, .home)
+    }
+
+    /// A template saved before the days could be chosen runs Monday to Friday.
+    func testAnOlderTemplateIsPlannedOnWeekdays() throws {
+        let json = #"{"dayType":"home","endMinute":990,"anchors":[],"sitStand":true}"#
+        let template = try JSONDecoder().decode(DayTemplate.self, from: Data(json.utf8))
+        XCTAssertEqual(template.weekdays, DayTemplate.workingWeek)
+    }
+
     func testOutOfOfficeIsNotTheOffice() {
         let guess = DayTypeInference.guess(allDayTitles: ["Out of office"], meetings: 0, meetingsWithRoom: 0,
                                            history: [], today: at(8))
@@ -252,11 +272,11 @@ extension DayPlannerTests {
     func testStartingAnAnchorIsNotAnnouncedAsDroppingIt() throws {
         let before = plan()
         XCTAssertEqual(try XCTUnwrap(block("anchor-lunch", in: before)).start, at(12))
-        let after = plan(now: at(11, 50), satisfied: ["needs": at(12, 50)], busyUntil: at(12, 50),
+        let after = plan(now: at(11, 50), satisfied: ["eat": at(12, 50)], busyUntil: at(12, 50),
                          previous: before)
         XCTAssertNil(block("anchor-lunch", in: after))
         XCTAssertNil(DayPlanner.change(from: before, to: after, now: at(11, 50), busyUntil: at(12, 50),
-                                       satisfied: ["needs": at(12, 50)]))
+                                       satisfied: ["eat": at(12, 50)]))
         // Without it having started, the same gap is news.
         XCTAssertNotNil(DayPlanner.change(from: before, to: after, now: at(11, 50), busyUntil: at(12, 50)))
     }

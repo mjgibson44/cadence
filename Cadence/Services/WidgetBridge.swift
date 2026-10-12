@@ -37,9 +37,12 @@ enum WidgetBridge {
         let trailKeys: [String] = (0..<HabitBrief.trailLength).reversed().compactMap {
             calendar.date(byAdding: .day, value: -$0, to: todayStart).map(DayKey.key(for:))
         }
-        let statsByDay = Dictionary(
+        var statsByDay = Dictionary(
             statsStore.allDays.map { ($0.date, $0) }, uniquingKeysWith: { _, last in last }
         )
+        // Today's log lives on `today` until it saves, as Home reads it.
+        statsByDay[statsStore.today.date] = statsStore.today
+        let typeOrder = sessionTypeStore.orderedTypes.map(\.id)
 
         let days = zip(dayDates, dayKeys).map { date, key in
             dayBrief(key: key, dayStart: date,
@@ -57,8 +60,7 @@ enum WidgetBridge {
         return WidgetSnapshot(
             generatedAt: now,
             types: sessionTypeStore.orderedTypes.map {
-                TypeBrief(id: $0.id, name: $0.name, icon: $0.icon,
-                          colorName: $0.colorName, dailyGoalMinutes: $0.dailyGoalMinutes)
+                TypeBrief(id: $0.id, name: $0.name, icon: $0.icon, colorName: $0.colorName)
             },
             days: days,
             todayKey: DayKey.key(for: todayStart),
@@ -83,8 +85,36 @@ enum WidgetBridge {
                 )
             },
             weekSleepMinutes: nights.reduce(0, +),
-            weekSleepNights: nights.count
+            weekSleepNights: nights.count,
+            // The same arithmetic Home's cards do, so a card and the widget
+            // copied from it can't disagree.
+            nights: HomeSummary.nights(count: WidgetSnapshot.windowLength,
+                                       sleepStore: sleepStore, today: now).map(\.minutes),
+            dayTotals: HomeSummary.dayTotals(
+                period: TrailingRows.row(days: WidgetSnapshot.windowLength, today: now),
+                statsByDay: statsByDay, typeOrder: typeOrder, today: now
+            ),
+            allTime: allTime(statsStore: statsStore, habitStore: habitStore,
+                             sleepStore: sleepStore, statsByDay: statsByDay, now: now)
         )
+    }
+
+    /// Everything on record, as the Summary card adds it up.
+    private static func allTime(statsStore: StatsStore, habitStore: HabitStore,
+                                sleepStore: SleepStore, statsByDay: [String: DailyStats],
+                                now: Date) -> AllTimeBrief {
+        let period = AllTimeRows.row(
+            from: HomeSummary.firstRecordedDay(statsStore: statsStore, sleepStore: sleepStore,
+                                               habitStore: habitStore),
+            today: now)
+        let stats = PeriodSummary.typeStats(period: period, statsByDay: statsByDay,
+                                            averageOver: 1, today: now)
+        return AllTimeBrief(
+            startKey: period.key,
+            dayCount: period.days.count,
+            totalMinutes: stats.reduce(0) { $0 + $1.totalMinutes },
+            types: stats.prefix(AllTimeBrief.typeLimit)
+                .map { TypeMinutes(typeId: $0.id, minutes: $0.totalMinutes) })
     }
 
     /// One day, as minutes from its own midnight.

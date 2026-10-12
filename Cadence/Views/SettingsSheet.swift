@@ -367,8 +367,8 @@ struct SettingsContent: View {
             SettingsGroup {
                 SettingToggle(
                     label: "Suggest what to do next",
-                    help: "Lantern alternates focus and breaks, and steers toward whichever "
-                        + "type is furthest from its daily goal.",
+                    help: "Lantern alternates focus and breaks, and takes turns between "
+                        + "the kinds of break.",
                     isOn: Binding(
                         get: { state.preferences.suggestionsEnabled },
                         set: { state.preferences.suggestionsEnabled = $0 }
@@ -380,7 +380,7 @@ struct SettingsContent: View {
                     // The Mac keeps both lengths with the ideal day they shape.
                     SettingStepper(
                         label: "Focus block",
-                        help: "The length suggested when no daily goal is setting one.",
+                        help: "The length a suggested focus block runs.",
                         value: Binding(
                             get: { state.preferences.focusBlockMinutes },
                             set: { state.preferences.focusBlockMinutes = $0 }

@@ -214,7 +214,7 @@ struct SettingStepper: View {
     /// Computed from `value` rather than by adding `step` to it, so a value
     /// that isn't already on the grid — a 7-minute idle delay read back from
     /// an older build — steps to 10 and to 5 rather than to 12 and 2. The
-    /// bounds are allowed off the grid: a daily goal's 0 and an idle delay's
+    /// bounds are allowed off the grid: a range that starts at 0 and an idle delay’s
     /// 1 minute are both reachable, and stepping off one returns to it.
     /// Internal rather than private so the off-by-one has a test.
     func neighbour(up: Bool) -> Int {
@@ -383,6 +383,20 @@ struct SettingsSectionTitle: View {
         }
         .padding(.bottom, SettingsLayout.titleSpacing)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A heading inside a section, over a few settings that belong together — a
+/// step down from the section's own title, a step up from a row's label.
+struct SettingsSubheading: View {
+    let title: String
+
+    var body: some View {
+        Text(title)
+            .font(.system(size: 18, weight: .semibold))
+            .foregroundStyle(Theme.textPrimary)
+            .accessibilityAddTraits(.isHeader)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

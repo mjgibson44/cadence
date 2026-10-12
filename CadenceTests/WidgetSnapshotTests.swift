@@ -206,6 +206,58 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(Array(trail.suffix(snapshot.days.count)), snapshot.habits[0].kept)
     }
 
+    // MARK: - Home's cards
+
+    /// Four weeks of nights, ending with the one that ended this morning, and
+    /// a missed night kept in its place.
+    func testNightsAreFourWeeksEndingThisMorning() {
+        let (stats, habits, sleep, types) = makeStores()
+        sleep.setEntry(SleepEntry(dateKey: "2026-09-16", bedMinutes: -60, wakeMinutes: 420))
+        sleep.setEntry(SleepEntry(dateKey: "2026-08-20", bedMinutes: 0, wakeMinutes: 360))
+
+        let snapshot = build(stats: stats, habits: habits, sleep: sleep, types: types,
+                             now: date("2026-09-16 14:11"))
+
+        XCTAssertEqual(snapshot.nights.count, WidgetSnapshot.windowLength)
+        XCTAssertEqual(snapshot.nights.last, 480)
+        XCTAssertEqual(snapshot.nights.first, 360)
+        XCTAssertEqual(snapshot.nights[snapshot.nights.count - 2], nil, "last night but one wasn't logged")
+    }
+
+    /// Each day's totals by type, four weeks of them ending today.
+    func testDayTotalsAreFourWeeksEndingToday() {
+        let (stats, habits, sleep, types) = makeStores()
+        var day = DailyStats(date: "2026-09-16")
+        day.sessionLog = [entry("focus", date("2026-09-16 09:00"), date("2026-09-16 09:45"))]
+        stats.seed(days: [day])
+
+        let snapshot = build(stats: stats, habits: habits, sleep: sleep, types: types,
+                             now: date("2026-09-16 14:11"))
+
+        XCTAssertEqual(snapshot.dayTotals.count, WidgetSnapshot.windowLength)
+        XCTAssertEqual(snapshot.dayTotals.last, [TypeMinutes(typeId: "focus", minutes: 45)])
+        XCTAssertTrue(snapshot.dayTotals.dropLast().allSatisfy(\.isEmpty))
+    }
+
+    /// Everything on record runs from the first day anything was logged —
+    /// here a night — and adds up every type, biggest first.
+    func testAllTimeStartsAtTheFirstThingLogged() {
+        let (stats, habits, sleep, types) = makeStores()
+        sleep.setEntry(SleepEntry(dateKey: "2026-09-07", bedMinutes: -60, wakeMinutes: 420))
+        var day = DailyStats(date: "2026-09-16")
+        day.sessionLog = [entry("focus", date("2026-09-16 09:00"), date("2026-09-16 10:30")),
+                          entry("move", date("2026-09-16 11:00"), date("2026-09-16 11:15"))]
+        stats.seed(days: [day])
+
+        let snapshot = build(stats: stats, habits: habits, sleep: sleep, types: types,
+                             now: date("2026-09-16 14:11"))
+
+        XCTAssertEqual(snapshot.allTime.startKey, "2026-09-07")
+        XCTAssertEqual(snapshot.allTime.dayCount, 10)
+        XCTAssertEqual(snapshot.allTime.totalMinutes, 105)
+        XCTAssertEqual(snapshot.allTime.types.map(\.typeId), ["focus", "move"])
+    }
+
     func testTheWeekAHabitReportsLeavesDaysTheWeekHasNotReachedUndecided() {
         let (stats, habits, sleep, types) = makeStores()
         let id = habits.add(name: "Water")

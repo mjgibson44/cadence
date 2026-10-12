@@ -215,3 +215,72 @@ struct HabitTick: View {
             .frame(width: size, height: size)
     }
 }
+
+// MARK: - Nights and days, side by side
+
+/// A column of cells a night, an hour a cell from the bottom, against ten
+/// hours — a half hour's remainder dimmed in the cell it reaches. A night
+/// with nothing logged keeps its place, empty. Home's Sleep card and the
+/// widgets copied from it.
+struct NightBars: View {
+    /// Minutes asleep, oldest night first; nil where it wasn't logged.
+    let nights: [Int?]
+    var gap: CGFloat = 3
+    var empty: Color = Theme.cellEmpty
+    private static let hours = 10
+
+    var body: some View {
+        HStack(alignment: .bottom, spacing: gap) {
+            ForEach(Array(nights.enumerated()), id: \.offset) { _, night in
+                let minutes = night ?? 0
+                VStack(spacing: gap) {
+                    ForEach((0..<Self.hours).reversed(), id: \.self) { hour in
+                        RoundedRectangle(cornerRadius: 1.5)
+                            .fill(fill(minutes: minutes, hour: hour))
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                }
+            }
+        }
+    }
+
+    private func fill(minutes: Int, hour: Int) -> Color {
+        let into = minutes - hour * 60
+        if into >= 60 || (hour == Self.hours - 1 && into > 0) { return Theme.nightBright }
+        if into >= 30 { return Theme.nightBright.opacity(0.5) }
+        return empty
+    }
+}
+
+/// A bar a day, as tall as the day's logged time against the period's
+/// biggest day, stacked type by type in each type's own colour. Home's
+/// Sessions card and the widgets copied from it.
+struct StackedDayBars: View {
+    /// Each day's minutes by type, oldest day first.
+    let totals: [[TypeMinutes]]
+    let color: (String) -> Color
+    var empty: Color = Theme.cellEmpty
+
+    var body: some View {
+        let largest = max(1, totals.map { $0.reduce(0) { $0 + $1.minutes } }.max() ?? 1)
+        GeometryReader { geo in
+            HStack(alignment: .bottom, spacing: totals.count > 20 ? 2 : 3) {
+                ForEach(Array(totals.enumerated()), id: \.offset) { _, day in
+                    let sum = day.reduce(0) { $0 + $1.minutes }
+                    VStack(spacing: 0) {
+                        ForEach(Array(day.reversed().enumerated()), id: \.offset) { _, part in
+                            Rectangle()
+                                .fill(color(part.typeId))
+                                .frame(height: geo.size.height * Double(part.minutes) / Double(largest))
+                        }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .frame(height: sum == 0 ? 3 : nil)
+                    .background(sum == 0 ? empty : .clear)
+                    .clipShape(RoundedRectangle(cornerRadius: 2))
+                }
+            }
+            .frame(maxHeight: .infinity, alignment: .bottom)
+        }
+    }
+}

@@ -413,41 +413,9 @@ private struct SleepCard: View {
             Figure(value: nights.last?.minutes.map(TimeFormatting.durationLabel) ?? "—",
                    caption: "Last night")
             Spacer(minLength: 0)
-            NightBars(nights: nights)
+            NightBars(nights: nights.map(\.minutes), gap: HabitsCard.cellGap)
                 .frame(height: 96)
         }
-    }
-}
-
-/// A column of cells a night, an hour a cell from the bottom, against ten
-/// hours — a half hour's remainder dimmed in the cell it reaches. A night
-/// with nothing logged keeps its place, empty. Spaced as the habits card's
-/// cells are.
-private struct NightBars: View {
-    let nights: [HomeSummary.Night]
-    private static let hours = 10
-
-    var body: some View {
-        let gap = HabitsCard.cellGap
-        HStack(alignment: .bottom, spacing: gap) {
-            ForEach(nights) { night in
-                let minutes = night.minutes ?? 0
-                VStack(spacing: gap) {
-                    ForEach((0..<Self.hours).reversed(), id: \.self) { hour in
-                        RoundedRectangle(cornerRadius: 1.5)
-                            .fill(fill(minutes: minutes, hour: hour))
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
-                }
-            }
-        }
-    }
-
-    private func fill(minutes: Int, hour: Int) -> Color {
-        let into = minutes - hour * 60
-        if into >= 60 || (hour == Self.hours - 1 && into > 0) { return Theme.nightBright }
-        if into >= 30 { return Theme.nightBright.opacity(0.5) }
-        return Theme.cellEmpty
     }
 }
 
@@ -472,39 +440,10 @@ private struct WindowCard: View {
                         minutes: HomeSummary.dailyAverage(totals, period: period, today: now)),
                    caption: "A day")
             Spacer(minLength: 0)
-            StackedDayBars(totals: totals, state: state)
+            StackedDayBars(totals: totals,
+                           color: { state.sessionTypeStore.displayConfig(for: $0)?.color
+                                    ?? Theme.textSecondary })
                 .frame(height: 46)
-        }
-    }
-}
-
-/// A bar a day, as tall as the day's logged time against the period's
-/// biggest day, stacked type by type in each type's own colour.
-private struct StackedDayBars: View {
-    let totals: [[(typeId: String, minutes: Int)]]
-    let state: AppState
-
-    var body: some View {
-        let largest = max(1, totals.map { $0.reduce(0) { $0 + $1.minutes } }.max() ?? 1)
-        GeometryReader { geo in
-            HStack(alignment: .bottom, spacing: totals.count > 20 ? 2 : 3) {
-                ForEach(Array(totals.enumerated()), id: \.offset) { _, day in
-                    let sum = day.reduce(0) { $0 + $1.minutes }
-                    VStack(spacing: 0) {
-                        ForEach(Array(day.reversed().enumerated()), id: \.offset) { _, part in
-                            Rectangle()
-                                .fill(state.sessionTypeStore.displayConfig(for: part.typeId)?.color
-                                      ?? Theme.textSecondary)
-                                .frame(height: geo.size.height * Double(part.minutes) / Double(largest))
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                    .frame(height: sum == 0 ? 3 : nil)
-                    .background(sum == 0 ? Theme.cellEmpty : .clear)
-                    .clipShape(RoundedRectangle(cornerRadius: 2))
-                }
-            }
-            .frame(maxHeight: .infinity, alignment: .bottom)
         }
     }
 }

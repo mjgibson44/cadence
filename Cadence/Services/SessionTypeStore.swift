@@ -29,8 +29,9 @@ final class SessionTypeStore {
     /// test host shares the app's UserDefaults domain.
     private let persisted: Bool
 
-    /// New key for the four-mode redesign: everyone starts from the new
-    /// Focus/Meeting/Break/Move/Needs/Media set.
+    /// New key for the four-mode redesign. Installs from then until Eat
+    /// arrived started with Needs and Media; they keep them, and only a fresh
+    /// install starts from today's `defaultTypes`.
     private static let key = "cadence.sessionTypes.v2"
 
     private static let newTypeColorCycle: [NamedColor] = [.teal, .pink, .indigo, .mint, .cyan, .brown]
