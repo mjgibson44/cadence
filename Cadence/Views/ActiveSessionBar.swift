@@ -13,30 +13,16 @@ struct ActiveSessionBar: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            #if os(macOS)
-            if let away = state.awayReturn {
-                awayBanner(away)
-            }
-
-            if let offer = state.pilotOffer {
-                pilotBanner(offer)
-            } else if state.isPilotPaused(), let until = state.pilotPausedUntil {
-                banner(icon: "pause.circle",
-                       message: "Autopilot paused until \(TimeFormatting.compactClock(of: until))") {
-                    ChipButton(label: "Resume") { state.resumePilot() }
-                }
-            }
-
-            if let change = state.planChange {
-                banner(icon: "arrow.triangle.swap", message: change.message) {
-                    ChipButton(label: "Undo") { state.undoPlanChange() }
-                    ChipButton(label: "OK") { state.dismissPlanChange() }
-                }
-            }
-            #endif
+            DayPromptBanners(state: state)
 
             if state.isIdleNudgeVisible, state.activeSession == nil {
-                idleNudgeBanner
+                promptBanner(icon: "bell.badge", message: "You're working without a session") {
+                    ChipButton(label: "Start Session", prominent: true) {
+                        state.dismissIdleNudge(startingSession: true)
+                        state.activePanel = .newSession
+                    }
+                    ChipButton(label: "Dismiss") { state.dismissIdleNudge() }
+                }
             }
 
             #if os(macOS)
@@ -73,7 +59,8 @@ struct ActiveSessionBar: View {
     }
 
     #if os(macOS)
-    /// The running session; or, with nothing running and nothing being asked,
+    /// The running session; or the one running on another device, with the
+    /// way to take it over; or, with nothing running and nothing being asked,
     /// what to start next — so the foot of the window is never without it.
     /// A meeting ended early is the case this is for: the plan gives its time
     /// back, and this says what to do with it. Once the day has been ended
@@ -81,9 +68,46 @@ struct ActiveSessionBar: View {
     @ViewBuilder private var current: some View {
         if state.activeSession != nil {
             SessionRow(state: state)
+        } else if state.dayRunElsewhere() != nil {
+            ElsewhereRow(state: state)
         } else if state.pilotOffer == nil, state.awayReturn == nil, !state.isDayEnded,
                   let suggestion = state.suggestedNextSession() {
             SuggestionRow(state: state, suggestion: suggestion)
+        }
+    }
+    #endif
+}
+
+/// Anything about the day that needs an answer, as cards: the plan's prompt,
+/// a paused autopilot, a moved plan — and on the Mac, coming back from time
+/// away. Shared by the Mac's foot and the phone's.
+struct DayPromptBanners: View {
+    @Bindable var state: AppState
+
+    var body: some View {
+        #if os(macOS)
+        if let away = state.awayReturn {
+            promptBanner(icon: "figure.walk",
+                         message: "Away \(TimeFormatting.compactRange(from: away.from, to: away.to)). Was that…") {
+                AwayChoices(state: state, away: away)
+            }
+        }
+        #endif
+
+        if let offer = state.pilotOffer {
+            pilotBanner(offer)
+        } else if state.isPilotPaused(), state.holdsDay(), let until = state.pilotPausedUntil {
+            promptBanner(icon: "pause.circle",
+                         message: "Autopilot paused until \(TimeFormatting.compactClock(of: until))") {
+                ChipButton(label: "Resume") { state.resumePilot() }
+            }
+        }
+
+        if let change = state.planChange {
+            promptBanner(icon: "arrow.triangle.swap", message: change.message) {
+                ChipButton(label: "Undo") { state.undoPlanChange() }
+                ChipButton(label: "OK") { state.dismissPlanChange() }
+            }
         }
     }
 
@@ -92,7 +116,7 @@ struct ActiveSessionBar: View {
     private func pilotBanner(_ offer: AppState.PilotOffer) -> some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let text = state.promptText(for: offer, at: context.date)
-            banner(icon: "sparkles", tint: state.promptColor(for: offer), message: text.title) {
+            promptBanner(icon: "sparkles", tint: state.promptColor(for: offer), message: text.title) {
                 ChipButton(label: text.action, prominent: true, tint: state.promptColor(for: offer)) {
                     state.acceptPilotOffer()
                 }
@@ -102,64 +126,45 @@ struct ActiveSessionBar: View {
             }
         }
     }
+}
 
-    /// Back from a while away with nothing running: one tap files it.
-    private func awayBanner(_ away: AppState.AwaySpan) -> some View {
-        banner(icon: "figure.walk",
-               message: "Away \(TimeFormatting.compactRange(from: away.from, to: away.to)). Was that…") {
-            AwayChoices(state: state, away: away)
-        }
+/// An inline card. The message and its buttons share one row whenever there's
+/// room to fit them at full size; otherwise the message takes its own line so
+/// the text never gets squeezed into a one-character column, and the buttons
+/// wrap below it.
+func promptBanner<Buttons: View>(
+    icon: String,
+    tint: Color = Theme.accent,
+    message: String,
+    @ViewBuilder buttons: () -> Buttons
+) -> some View {
+    let messageRow = HStack(spacing: 10) {
+        Image(systemName: icon)
+            .foregroundStyle(tint)
+        Text(message)
+            .font(.system(size: 15, weight: .semibold))
+            .foregroundStyle(Theme.textPrimary)
+            .fixedSize(horizontal: false, vertical: true)
     }
-    #endif
-
-    private var idleNudgeBanner: some View {
-        banner(icon: "bell.badge", message: "You're working without a session") {
-            ChipButton(label: "Start Session", prominent: true) {
-                state.dismissIdleNudge(startingSession: true)
-                state.activePanel = .newSession
-            }
-            ChipButton(label: "Dismiss") { state.dismissIdleNudge() }
+    return ViewThatFits(in: .horizontal) {
+        // Wide: message left, buttons right, one row.
+        HStack(spacing: 12) {
+            messageRow
+            Spacer(minLength: 12)
+            HStack(spacing: 8) { buttons() }
         }
-    }
-
-    /// Inline banner. The message and its buttons share one row whenever the
-    /// window is wide enough to fit them at full size; otherwise the message
-    /// takes its own line so the text never gets squeezed into a
-    /// one-character column, and the buttons wrap below it.
-    private func banner<Buttons: View>(
-        icon: String,
-        tint: Color = Theme.accent,
-        message: String,
-        @ViewBuilder buttons: () -> Buttons
-    ) -> some View {
-        let messageRow = HStack(spacing: 10) {
-            Image(systemName: icon)
-                .foregroundStyle(tint)
-            Text(message)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Theme.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        return ViewThatFits(in: .horizontal) {
-            // Wide: message left, buttons right, one row.
-            HStack(spacing: 12) {
+        // Narrow: message above its buttons.
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 0) {
                 messageRow
-                Spacer(minLength: 12)
-                HStack(spacing: 8) { buttons() }
+                Spacer(minLength: 0)
             }
-            // Narrow: message above its buttons.
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 0) {
-                    messageRow
-                    Spacer(minLength: 0)
-                }
-                FlowLayout(spacing: 8) { buttons() }
-            }
+            FlowLayout(spacing: 8) { buttons() }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .glassPill(in: RoundedRectangle(cornerRadius: 22))
     }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .padding(14)
+    .glassPill(in: RoundedRectangle(cornerRadius: 22))
 }
 
 /// How far a running session has got: the track is the whole planned length,

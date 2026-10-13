@@ -1,4 +1,3 @@
-#if os(macOS)
 import SwiftUI
 
 /// The morning: what kind of day it is, and the plan for it. The app's first
@@ -337,4 +336,3 @@ struct MorningSheet: View {
                  row: row, types: state.sessionTypeStore, style: .done)
     }
 }
-#endif

@@ -200,12 +200,10 @@ struct AppChrome: ViewModifier {
             full(SleepEntrySheet(state: state))
         case .activeSession:
             full(ActiveSessionScreen(state: state))
-        #if os(macOS)
         case .morning:
             full(MorningSheet(state: state))
         case .wrapUp:
             full(WrapUpSheet(state: state))
-        #endif
         case .none:
             EmptyView()
         }
@@ -226,10 +224,8 @@ struct AppChrome: ViewModifier {
         case .habitEntry: 2
         case .sleepEntry: 3
         case .activeSession: 5
-        #if os(macOS)
         case .morning: 7
         case .wrapUp: 8
-        #endif
         }
     }
 
@@ -298,11 +294,9 @@ private struct Lifecycle: ViewModifier {
                 state.statsStore.ensureToday()
                 state.syncService.sync()
                 state.refreshCalendar()
-                #if os(macOS)
                 // Coming back to the app on a morning not yet started opens on
                 // the plan for it.
                 state.presentMorningIfDue()
-                #endif
             }
     }
 }

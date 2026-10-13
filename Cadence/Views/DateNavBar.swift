@@ -59,11 +59,10 @@ struct AddMenuItem: Identifiable {
     }
 
     /// The day's own items: plan it, then end it once it's going — or, once
-    /// it's ended, pick it back up. The Mac's alone: the phone doesn't plan
-    /// the day.
+    /// it's ended, pick it back up. Only where the day is run: always the
+    /// Mac, and the phone once it's been asked to.
     private static func day(_ state: AppState) -> [AddMenuItem] {
-        #if os(macOS)
-        guard state.preferences.sessionsEnabled else { return [] }
+        guard state.preferences.sessionsEnabled, state.preferences.runsDayHere else { return [] }
         // Offered whether or not the planner is on: an ended day quiets the
         // suggestions too, and this is the way to have them back.
         if state.isDayEnded {
@@ -81,9 +80,6 @@ struct AddMenuItem: Identifiable {
             })
         }
         return items
-        #else
-        return []
-        #endif
     }
 }
 

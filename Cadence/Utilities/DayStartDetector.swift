@@ -1,4 +1,3 @@
-#if os(macOS)
 import Foundation
 
 /// Notices the morning: the first *sustained* use of the computer after a
@@ -68,4 +67,3 @@ struct DayStartDetector {
         return DayStart(at: startedAt, restObserved: rested != nil)
     }
 }
-#endif

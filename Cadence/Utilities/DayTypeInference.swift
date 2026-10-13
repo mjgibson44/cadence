@@ -1,4 +1,3 @@
-#if os(macOS)
 import Foundation
 
 /// Guesses what kind of day today is, so the morning sheet can arrive with it
@@ -75,4 +74,3 @@ enum DayTypeInference {
     private static let officePhrases = ["office", "in office", "wfo", "on site", "onsite", "in person"]
     private static let homePhrases = ["wfh", "home", "remote", "working from home", "work from home"]
 }
-#endif

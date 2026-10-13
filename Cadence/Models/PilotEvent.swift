@@ -53,6 +53,10 @@ struct PilotEvent: Codable, Equatable, Identifiable {
         /// (negative when after it).
         case dayEnded(minutesEarly: Int)
         case dayResumed
+        /// Take over: the day moved here from another device.
+        case dayTakenOver
+        /// Another device took the day — `to` is its kind (mac, phone, pad).
+        case dayHandedOver(to: String)
     }
 
     enum StartSource: String, Codable {

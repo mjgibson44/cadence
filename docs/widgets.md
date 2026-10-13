@@ -6,6 +6,12 @@ The Live Activity was dropped: the update plumbing costs more than it returns,
 and iOS won't let a background app start one anyway — a session begun on the
 Mac could never raise one on a locked phone.
 
+> **2026-10-13: the Live Activity is built after all**, for days run from the
+> phone — see the top of [ios-mac-sync.md](ios-mac-sync.md). It needs no
+> update plumbing: every clock is drawn from an instant, the activity goes
+> stale at the session's end so the system redraws it counting overtime, and
+> it only shows sessions the phone itself is running.
+
 Written 2026-09-16.
 
 > **Before the next TestFlight build: two things only the developer portal can

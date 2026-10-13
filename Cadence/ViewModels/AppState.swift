@@ -84,14 +84,10 @@ enum ActivePanel {
     case sleepEntry
     /// The running session blown up to a full page.
     case activeSession
-    // The day is planned on the Mac alone; the phone logs it and looks back
-    // over it.
-    #if os(macOS)
     /// The morning: what kind of day it is, and the plan for it.
     case morning
     /// The day's end: what happened, and a line about it.
     case wrapUp
-    #endif
 }
 
 /// A session being reflected on after completion or reopened from a summary.
@@ -400,17 +396,20 @@ final class AppState {
     /// Anchors put back with Undo, for the rest of the day.
     private var pinnedAnchors: [String: Date] = [:]
 
-    // MARK: - The Mac's day, on the phone
-    /// What the Mac last published about today: its plan and the session it's
-    /// running. The phone draws both — the plan as its own, since the phone
-    /// never plans, and the session as running elsewhere. Always nil on the
-    /// Mac, which is the one publishing.
+    // MARK: - The day on another device
+    /// What another device last published about today: its plan, the session
+    /// it's running, and whether it holds the day. Drawn here — the plan as
+    /// today's, the session as running elsewhere — while it does.
     private(set) var remoteLive: LiveDay?
     static let remoteLiveKey = "cadence.remoteLive"
-    /// How far past its end a session on the Mac still shows as running. The
-    /// Mac runs on into overtime until it's ended, but past this it was
+    /// How far past its end a session elsewhere still shows as running. A
+    /// session runs on into overtime until it's ended, but past this it was
     /// probably left behind, not worked through.
     private static let remoteOvertimeLimit: TimeInterval = 2 * 60 * 60
+    /// This device's claim on today, once it has started the day, a session,
+    /// or taken over. Kept so a relaunch still knows it holds the day.
+    private(set) var dayClaim: DayClaim?
+    static let dayClaimKey = "cadence.dayClaim"
 
     // MARK: - Autopilot state
     /// What the plan says to do next, put to you: counting down to its time,
@@ -449,7 +448,6 @@ final class AppState {
     private var awaySince: Date?
 
     // MARK: - Learning state
-    #if os(macOS)
     /// Learning reads the whole pilot log, so it's worked out at most every
     /// few minutes rather than on every view update.
     @ObservationIgnored private var learningCache: [DayType: (at: Date, learning: Learning)] = [:]
@@ -464,7 +462,6 @@ final class AppState {
               let choices = try? JSONDecoder().decode(LearningChoices.self, from: data) else { return LearningChoices() }
         return choices
     }()
-    #endif
 
     // MARK: - Breaks state
     #if os(macOS)
@@ -491,6 +488,13 @@ final class AppState {
     /// not for every tick of a countdown.
     @ObservationIgnored private var shownInterruptionKey: String?
     private let notificationService = NotificationService.shared
+    #if os(iOS)
+    /// The running session on the Lock Screen and in StandBy.
+    @ObservationIgnored private let sessionActivity = SessionActivityService()
+    #endif
+    /// Whether this device ran days at the last settings change — so turning
+    /// the phone's switch off can hand today back.
+    @ObservationIgnored private var ranDayHere = false
 
     // MARK: - Menu bar
     var menuBarIcon: String = "clock.fill"
@@ -543,22 +547,31 @@ final class AppState {
                                 statsStore: statsStore, sessionTypeStore: sessionTypeStore,
                                 dayContextStore: dayContextStore,
                                 dayTemplateStore: dayTemplateStore)
-        #if os(iOS)
         // Before the first fetch can deliver one, and from disk first: the
         // engine only sends what changed, so a relaunch would otherwise show
-        // nothing until the Mac next published.
-        remoteLive = UserDefaults.standard.data(forKey: Self.remoteLiveKey)
-            .flatMap { try? JSONDecoder().decode(LiveDay.self, from: $0) }
+        // nothing until the other device next published.
+        if !SyncService.isRunningTests {
+            remoteLive = UserDefaults.standard.data(forKey: Self.remoteLiveKey)
+                .flatMap { try? JSONDecoder().decode(LiveDay.self, from: $0) }
+            dayClaim = UserDefaults.standard.data(forKey: Self.dayClaimKey)
+                .flatMap { try? JSONDecoder().decode(DayClaim.self, from: $0) }
+        }
         self.syncService.onLiveDay = { [weak self] data in self?.receiveLiveDay(data) }
-        #endif
         if !SyncService.isRunningTests {
             // Pushes bring changes in seconds; this is for the one that
             // doesn't arrive. The phone only polls while it's open, the Mac
             // all day, so the Mac's is the gentler.
+            // Quicker while this device runs the day — a session or a plan
+            // here — so a Take over elsewhere is heard in seconds even when
+            // its push doesn't come.
+            let runningDay = { [weak self] () -> Bool in
+                guard let self else { return false }
+                return self.holdsDay() && (self.activeSession != nil || self.todayPlan != nil)
+            }
             #if os(iOS)
-            self.syncService.startPolling(every: 60)
+            self.syncService.startPolling(every: 60, quickly: runningDay)
             #else
-            self.syncService.startPolling(every: 5 * 60)
+            self.syncService.startPolling(every: 5 * 60, quickly: runningDay)
             #endif
         }
         setupCallbacks()
@@ -573,6 +586,14 @@ final class AppState {
         // up where this left it rather than at the top of a fresh phase.
         restorePosture()
         restoreActiveSession()
+        // Taken by another device while this one was closed: what it was
+        // running goes the way it would have had it been open.
+        if preferences.runsDayHere, dayClaim != nil, let live = dayRunElsewhere() {
+            letGoOfDay(to: live)
+        }
+        notificationService.onReminderAction = { [weak self] kind, action, info in
+            self?.handleReminderAction(kind, action, info)
+        }
         idleNudger.attach(to: self)
         idleNudger.start()
         adoptOnboardingStateForExistingInstalls()
@@ -582,9 +603,12 @@ final class AppState {
         // own ratio, and this device's setting is what should win between
         // sessions. Re-applied on every later change through the callback.
         sitStandManager.setLimits(preferences.postureLimits)
+        ranDayHere = preferences.runsDayHere
         preferences.onChange = { [weak self] in
             guard let self else { return }
             self.sitStandManager.setLimits(self.preferences.postureLimits)
+            if self.ranDayHere, !self.preferences.runsDayHere { self.releaseDay() }
+            self.ranDayHere = self.preferences.runsDayHere
             // Block lengths and the home day's hours both shape the plan.
             self.refreshPlan()
         }
@@ -626,22 +650,27 @@ final class AppState {
         promptPanel.onActivationChange = { [weak self] in self?.updatePromptPanel() }
         #endif
         refreshPlan()
-        #if os(macOS)
         // Often enough that a countdown lands on its boundary, cheap enough
         // not to matter: a plan lookup and one read of the input clock. Not
         // under tests, which drive `pilotTick` themselves — a real one firing
         // mid-test would start sessions from the real keyboard.
         if !SyncService.isRunningTests {
         let pilot = Timer(timeInterval: 5, repeats: true) { [weak self] _ in
+            #if os(macOS)
             self?.pilotTick(secondsSinceInput: IdleNudger.secondsSinceLastInput())
             // Music can be paused or started from anywhere; the break's
             // button should say which it'll do.
             if self?.isOnNothingBreak == true { self?.breakMusic.refreshPlayerState() }
+            #else
+            // The phone's timers only run while it's in front — which is
+            // someone looking at it. Away from the app, the prompts are the
+            // notifications `PhoneReminders` scheduled.
+            self?.pilotTick(secondsSinceInput: 0)
+            #endif
         }
         RunLoop.main.add(pilot, forMode: .common)
         pilotTimer = pilot
         }
-        #endif
     }
 
     // MARK: - Widgets
@@ -726,6 +755,9 @@ final class AppState {
         defer {
             publishWidgetSnapshot()
             publishLiveDay()
+            // A session change is something done — here, or from a button —
+            // so nothing it answered should still arrive.
+            updateReminders(force: true)
         }
         guard let activeSession, let data = try? JSONEncoder().encode(activeSession) else {
             UserDefaults.standard.removeObject(forKey: Self.activeSessionKey)
@@ -741,6 +773,8 @@ final class AppState {
     /// snoozing — but not on ticks, which the anchor already accounts for.
     private func postureDidChange() {
         savePostureLocally()
+        publishLiveDay()
+        updateReminders(force: true)
     }
 
     private func savePostureLocally() {
@@ -761,6 +795,19 @@ final class AppState {
         UserDefaults.standard.removeObject(forKey: Self.activeSessionKey)
 
         let now = Date()
+        // Taken by another device while this one was closed, as far as this
+        // one has heard: the session it took is that device's to log; one it
+        // didn't take ran here only until it took the day.
+        if preferences.runsDayHere, let live = remoteLive, live.dayKey == DayRows.key(for: now),
+           isNewerClaim(live) {
+            let handedOver = session.startDate == live.adoptedStart || session.startDate == live.active?.startDate
+            if !handedOver {
+                let end = min(session.targetEndDate, max(session.startDate, live.claimedAt ?? now))
+                recordSession(session: Session(retiming: session, newEnd: end),
+                              elapsed: end.timeIntervalSince(session.startDate), via: .switched)
+            }
+            return
+        }
         // Away long enough that resuming would invent overtime: bank the work
         // up to its planned end and start fresh.
         if now > session.targetEndDate.addingTimeInterval(Self.restoreGrace) {
@@ -862,9 +909,7 @@ final class AppState {
         // nothing, and the last step says what they're for.
         guard !isOnboarding else { return }
         requestSystemPermissions()
-        #if os(macOS)
         presentMorningIfDue()
-        #endif
     }
 
     /// Asks for the two grants Cadence needs to do its job: the calendar, so a
@@ -900,9 +945,7 @@ final class AppState {
         preferences.hasCompletedOnboarding = true
         habitStore.pruneEmptyNames()
         requestSystemPermissions()
-        #if os(macOS)
         presentMorningIfDue()
-        #endif
     }
 
     // MARK: - Session Control
@@ -914,6 +957,9 @@ final class AppState {
         let duration = resolvedDuration()
         guard duration > 0 else { return }
         guard let config = sessionTypeStore.config(for: selectedTypeId) else { return }
+        // Started here, the day runs here — the session running elsewhere
+        // taken over first, so it's logged as switched out of like any other.
+        holdDay()
         // What was being recommended at the moment of choosing, before the
         // choice changes it — so the log says whether it was taken.
         let suggestion = suggestedNextSession()
@@ -1369,14 +1415,11 @@ final class AppState {
 
     /// Sit/stand runs for a type that wants it, on a day that has a standing
     /// desk. The day type decides rather than the machine: a laptop is the
-    /// same machine at home and in the office. The phone has no kinds of day,
-    /// so there the type alone decides.
+    /// same machine at home and in the office. A phone that doesn't run the
+    /// day has no kinds of day, so there the type alone decides.
     private func wantsSitStand(_ config: SessionTypeConfig) -> Bool {
-        #if os(macOS)
+        guard preferences.runsDayHere else { return config.sitStandEnabled }
         return config.sitStandEnabled && template(for: todayContext.resolvedDayType).sitStand
-        #else
-        return config.sitStandEnabled
-        #endif
     }
 
     /// Today's calendar read again, fresh from its accounts, and the plan
@@ -1386,7 +1429,6 @@ final class AppState {
         refreshPlan()
     }
 
-    #if os(macOS)
     /// What the plan would be for a choice on the morning sheet, before it's
     /// made — finishing at `endMinute` when one's been set for the day.
     func previewPlan(for choice: MorningChoice, endMinute: Int? = nil, now: Date = Date()) -> DayPlan {
@@ -1394,17 +1436,27 @@ final class AppState {
                                   endMinute: endMinute, now: now))
     }
 
-    #endif
-
     /// Replans the rest of today from scratch. Pure and cheap, so it runs
     /// whenever anything the plan depends on may have moved — a session
     /// starting or ending, the calendar, a setting, and every minute, since
-    /// the plan starts from now. The phone never plans: there `todayPlan` is
-    /// the Mac's, from the live day, for as long as it's today's.
+    /// the plan starts from now. Only the device running the day plans; the
+    /// others show its plan, from the live day, for as long as it's today's.
     func refreshPlan(now: Date = Date()) {
-        #if os(macOS)
-        defer { publishLiveDay(now: now) }
+        defer {
+            publishLiveDay(now: now)
+            updateReminders(now: now)
+        }
         let key = DayRows.key(for: now)
+        // Run elsewhere — or, on a phone that doesn't run the day, whatever
+        // the Mac last said.
+        if let live = dayRunElsewhere(now: now) ?? (preferences.runsDayHere ? nil : remoteLive) {
+            let plan = live.dayKey == key && !live.blocks.isEmpty
+                ? DayPlan(blocks: live.blocks, notes: []) : nil
+            if plan != todayPlan { todayPlan = plan }
+            todayPlanDayKey = nil
+            planChange = nil
+            return
+        }
         let context = dayContextStore.context(for: key)
         guard context.startedAt != nil, context.endedAt == nil,
               preferences.pilotLevel != .off else {
@@ -1430,47 +1482,224 @@ final class AppState {
         }
         if plan != todayPlan { todayPlan = plan }
         todayPlanDayKey = key
-        #else
-        let plan = remoteLive.flatMap { live in
-            live.dayKey == DayRows.key(for: now) && !live.blocks.isEmpty
-                ? DayPlan(blocks: live.blocks, notes: []) : nil
+    }
+
+    // MARK: - Which device runs the day
+
+    /// Another device holds today, on a claim newer than any this one has
+    /// made — its record, to be drawn here. Nil when this device holds it, or
+    /// nobody has claimed it yet.
+    func dayRunElsewhere(now: Date = Date()) -> LiveDay? {
+        guard let live = remoteLive, live.dayKey == DayRows.key(for: now),
+              live.released != true, isNewerClaim(live) else { return nil }
+        return live
+    }
+
+    /// Another device's claim on today, made after any this one has made.
+    private func isNewerClaim(_ live: LiveDay) -> Bool {
+        guard let theirs = live.claimedAt, live.controllerId != DeviceIdentity.id else { return false }
+        if let mine = dayClaim, mine.dayKey == live.dayKey, mine.at >= theirs { return false }
+        return true
+    }
+
+    /// This device is the one running today: it can, and no other device has
+    /// taken it.
+    func holdsDay(now: Date = Date()) -> Bool {
+        preferences.runsDayHere && dayRunElsewhere(now: now) == nil
+    }
+
+    /// The device holding the day, when it isn't this one — "your Mac".
+    func dayHolderName(now: Date = Date()) -> String? {
+        dayRunElsewhere(now: now)?.deviceKind.name
+    }
+
+    /// Whether to offer Take over: this device can run the day, and another
+    /// has something of today's to hand over — a session or a plan.
+    func canTakeOverDay(now: Date = Date()) -> Bool {
+        guard preferences.runsDayHere, let live = dayRunElsewhere(now: now) else { return false }
+        return remoteSession(now: now) != nil || !live.blocks.isEmpty
+    }
+
+    /// "Take over here": the day moves to this device — the session running
+    /// elsewhere, its sit/stand clock where it had got to, and the plan with
+    /// the choices made in it so far. The other device lets go when it hears.
+    func takeOverDay(now: Date = Date()) {
+        guard preferences.runsDayHere else { return }
+        let live = dayRunElsewhere(now: now)
+        let adopted = live.flatMap { adopt($0, now: now) }
+        claimDay(now: now, adopting: adopted)
+        // Taking the other device's plan over isn't the plan moving.
+        planChange = nil
+        if live != nil { pilotLog.record(.dayTakenOver) }
+    }
+
+    /// Anything that runs the day — a session started, the day started or
+    /// resumed — runs it here, taking it from wherever it was.
+    private func holdDay(now: Date = Date()) {
+        guard preferences.runsDayHere else { return }
+        if dayRunElsewhere(now: now) != nil {
+            takeOverDay(now: now)
+        } else {
+            claimDay(now: now)
         }
-        if plan != todayPlan { todayPlan = plan }
-        #endif
     }
 
-    /// Hands the phone's copy of the Mac's day to whoever publishes it — the
-    /// Mac's own sync. Called wherever the plan or the running session may
-    /// have changed; `SyncService.publishLive` drops a day that hasn't.
+    /// Takes over what another device was running today. Returns the start
+    /// of the session it took, if it took one.
+    private func adopt(_ live: LiveDay, now: Date) -> Date? {
+        pinnedAnchors = live.pins ?? [:]
+        // So the replan that follows carries the pins rather than starting
+        // the day's plan afresh.
+        todayPlanDayKey = live.dayKey
+        skippedAnchors = live.skippedAnchors.map { (live.dayKey, Set($0)) }
+        pilotPausedUntil = live.pausedUntil
+        if let posture = live.posture { sitStandManager.apply(posture) }
+        guard activeSession == nil, let session = remoteSession(now: now) else { return nil }
+        activeSession = session
+        isInOvertime = false
+        if let config = sessionTypeStore.config(for: session.typeId), wantsSitStand(config) {
+            sitStandManager.start()
+        }
+        applyBlockerForSession(typeId: session.typeId)
+        if now < session.targetEndDate {
+            timerEngine.start(until: session.targetEndDate)
+        } else {
+            beginOvertime()
+        }
+        updateBreakOverlay()
+        updateBreakMusic()
+        updateMenuBarTitle()
+        return session.startDate
+    }
+
+    /// `adopting` the start of a session just taken over; otherwise one
+    /// taken over earlier today stays on the claim.
+    private func claimDay(now: Date, adopting: Date? = nil) {
+        let key = DayRows.key(for: now)
+        let earlier = dayClaim?.dayKey == key ? dayClaim?.adoptedStart : nil
+        // After the claim it beats, whatever this device's clock says: a
+        // phone running a minute behind the Mac must still win the Take
+        // over it just made.
+        let after = remoteLive.flatMap { $0.dayKey == key ? $0.claimedAt : nil }
+        let at = max(now, after.map { $0.addingTimeInterval(1) } ?? now)
+        dayClaim = DayClaim(dayKey: key, at: at, adoptedStart: adopting ?? earlier)
+        // What the other device said is history once this one holds the day.
+        remoteLive = nil
+        if !SyncService.isRunningTests {
+            UserDefaults.standard.removeObject(forKey: Self.remoteLiveKey)
+            UserDefaults.standard.set(try? JSONEncoder().encode(dayClaim), forKey: Self.dayClaimKey)
+        }
+        persistActiveSession()
+        refreshPlan(now: now)
+    }
+
+    /// Another device took the day. Whatever ran here stops: the session it
+    /// took over goes unlogged — it's that device's to log now — and one it
+    /// didn't take is logged up to the moment it took the day. The prompts
+    /// go with it.
+    private func letGoOfDay(to live: LiveDay, now: Date = Date()) {
+        dayClaim = nil
+        if !SyncService.isRunningTests {
+            UserDefaults.standard.removeObject(forKey: Self.dayClaimKey)
+        }
+        if let data = try? LiveDay.encoder.encode(live) { syncService.adoptLive(data) }
+        pilotOffer = nil
+        planChange = nil
+        awayReturn = nil
+        posturePrompt = nil
+        if let session = activeSession {
+            let handedOver = session.startDate == live.adoptedStart || session.startDate == live.active?.startDate
+            if !handedOver {
+                let end = min(now, max(session.startDate, live.claimedAt ?? now))
+                recordSession(session: session, elapsed: end.timeIntervalSince(session.startDate), via: .switched)
+                syncService.push()
+            }
+            cleanupSession()
+        }
+        if activePanel == .morning { activePanel = nil }
+        pilotLog.record(.dayHandedOver(to: live.deviceKind.rawValue))
+    }
+
+    /// Hands the day back when this device stops running days — the phone's
+    /// switch turned off — so the Mac takes it up again without being asked.
+    func releaseDay(now: Date = Date()) {
+        guard let claim = dayClaim, claim.dayKey == DayRows.key(for: now) else { return }
+        dayClaim = nil
+        if !SyncService.isRunningTests {
+            UserDefaults.standard.removeObject(forKey: Self.dayClaimKey)
+        }
+        // Still a claim, carrying the session taken over with it: a device
+        // that never heard of the takeover lets go of that session here
+        // rather than logging it alongside this one.
+        syncService.publishLive(LiveDay(dayKey: claim.dayKey, blocks: [], active: nil,
+                                        controllerId: DeviceIdentity.id,
+                                        controllerKind: .current,
+                                        claimedAt: max(Date(), claim.at),
+                                        adoptedStart: claim.adoptedStart, released: true))
+        refreshPlan(now: now)
+    }
+
+    /// Publishes this device's day for the others, while it holds it.
+    /// Called wherever the plan or the running session may have changed;
+    /// `SyncService.publishLive` drops a day that hasn't.
     private func publishLiveDay(now: Date = Date()) {
-        #if os(macOS)
-        syncService.publishLive(LiveDay(dayKey: DayRows.key(for: now),
-                                        blocks: todayPlan?.blocks ?? [],
-                                        active: activeSession))
-        #endif
+        let key = DayRows.key(for: now)
+        guard holdsDay(now: now),
+              dayClaim?.dayKey == key || activeSession != nil || todayPlan != nil else { return }
+        syncService.publishLive(LiveDay(
+            dayKey: key,
+            blocks: todayPlan?.blocks ?? [],
+            active: activeSession,
+            controllerId: DeviceIdentity.id,
+            controllerKind: .current,
+            claimedAt: dayClaim?.dayKey == key ? dayClaim?.at : nil,
+            adoptedStart: dayClaim?.dayKey == key ? dayClaim?.adoptedStart : nil,
+            posture: sitStandManager.snapshot,
+            pins: pinnedAnchors.isEmpty ? nil : pinnedAnchors,
+            skippedAnchors: skippedAnchors.flatMap { $0.dayKey == key && !$0.ids.isEmpty ? $0.ids.sorted() : nil },
+            pausedUntil: pilotPausedUntil.flatMap { $0 > now ? $0 : nil }))
     }
 
-    /// The Mac's day, arriving on the phone.
+    /// Another device's day, arriving. If it has taken the day from this one,
+    /// this one lets go.
     func receiveLiveDay(_ data: Data) {
         guard let live = try? JSONDecoder().decode(LiveDay.self, from: data),
+              // This device's own record, back from the server: nothing new.
+              live.controllerId != DeviceIdentity.id,
               live != remoteLive else { return }
+        let now = Date()
+        let held = holdsDay(now: now) && (dayClaim?.dayKey == DayRows.key(for: now) || activeSession != nil)
         remoteLive = live
-        UserDefaults.standard.set(data, forKey: Self.remoteLiveKey)
+        if !SyncService.isRunningTests {
+            UserDefaults.standard.set(data, forKey: Self.remoteLiveKey)
+        }
+        if held {
+            if live.dayKey == DayRows.key(for: now), isNewerClaim(live) {
+                letGoOfDay(to: live, now: now)
+            } else {
+                // An older record, written before its device saw this one's
+                // claim: put this device's back over it.
+                syncService.republishLive()
+            }
+        }
         refreshPlan()
     }
 
-    /// The session running on the Mac, as the phone shows it: today's, not
-    /// long abandoned in overtime, and only while the phone isn't running one
-    /// of its own — which, being here, is the one that matters.
+    /// The session running elsewhere, as this device shows it: today's, not
+    /// long abandoned in overtime, on the device that holds the day, and only
+    /// while this one isn't running one of its own — which, being here, is
+    /// the one that matters.
     func remoteSession(now: Date = Date()) -> Session? {
         guard activeSession == nil, let live = remoteLive,
               live.dayKey == DayRows.key(for: now), let session = live.active,
               session.startDate <= now,
               now.timeIntervalSince(session.targetEndDate) < Self.remoteOvertimeLimit else { return nil }
+        // A record that claims the day only counts while its claim stands.
+        if live.claimedAt != nil, dayRunElsewhere(now: now) == nil { return nil }
         return session
     }
 
-    /// The session running now, here or on the Mac.
+    /// The session running now, here or elsewhere.
     func liveSession(now: Date = Date()) -> Session? {
         activeSession ?? remoteSession(now: now)
     }
@@ -1490,7 +1719,6 @@ final class AppState {
         }
     }
 
-    #if os(macOS)
     /// Puts a moved anchor back where it was, and holds it there for the day.
     func undoPlanChange() {
         guard let change = planChange else { return }
@@ -1753,7 +1981,8 @@ final class AppState {
     /// day. Asked on launch, on coming to the front, and when the Mac notices
     /// you've sat down.
     func presentMorningIfDue(now: Date = Date()) {
-        guard activePanel == nil, pendingReflection == nil, isMorningDue(at: now) else { return }
+        guard activePanel == nil, pendingReflection == nil, isMorningDue(at: now),
+              dayRunElsewhere(now: now) == nil else { return }
         activePanel = .morning
         bringWindowToFront?()
         pilotLog.record(.morningShown)
@@ -1768,6 +1997,7 @@ final class AppState {
     /// `endMinute` — nil for the ideal day's end — the plan is made from now,
     /// and its first block starts if it's due.
     func startDay(as choice: MorningChoice, endMinute: Int? = nil, now: Date = Date()) {
+        holdDay(now: now)
         let guess = dayTypeGuess(now: now)
         dayContextStore.markStarted(choice.dayType, isUnusual: choice == .different,
                                     endMinute: endMinute, at: now, for: DayRows.key(for: now))
@@ -1805,18 +2035,13 @@ final class AppState {
         selectPreset(minutes)
         startSession(via: .plan)
     }
-    #endif
 
     // MARK: - Autopilot
 
-    /// The plan is guiding the day here: the Mac, prompts on, a started day,
-    /// and not paused.
+    /// The plan is guiding the day here: this device holds it, prompts on,
+    /// a started day, and not paused.
     var isPiloting: Bool {
-        #if os(macOS)
-        return preferences.pilotLevel.prompts && todayPlan != nil && !isPilotPaused()
-        #else
-        return false
-        #endif
+        preferences.pilotLevel.prompts && todayPlan != nil && !isPilotPaused() && holdsDay()
     }
 
     /// The bar's "Recommend next" and the plan's prompts say the same thing;
@@ -1827,13 +2052,19 @@ final class AppState {
         pilotPausedUntil.map { now < $0 } ?? false
     }
 
-    #if os(macOS)
-    /// One look at the day, every few seconds on the Mac: is someone away,
-    /// and is it nearly time for something else? If so, say so — and leave
-    /// the doing to you.
+    /// One look at the day, every few seconds: is someone away, and is it
+    /// nearly time for something else? If so, say so — and leave the doing
+    /// to you. The Mac knows when you're away; the phone only ticks while
+    /// it's in front, which is someone looking at it.
     func pilotTick(now: Date = Date(), secondsSinceInput: TimeInterval) {
+        guard holdsDay(now: now) else {
+            if pilotOffer != nil { pilotOffer = nil }
+            return
+        }
+        #if os(macOS)
         noteAway(now: now, secondsSinceInput: secondsSinceInput)
         noteBreakInput(now: now, secondsSinceInput: secondsSinceInput)
+        #endif
         guard preferences.pilotLevel.prompts, let plan = todayPlan,
               !isPilotPaused(at: now) else {
             if pilotOffer != nil { pilotOffer = nil }
@@ -1998,6 +2229,7 @@ final class AppState {
     /// the plan goes, and Cadence is quiet until tomorrow — then the wrap-up.
     /// What didn't happen just didn't happen; nothing is marked as missed.
     func endDay(now: Date = Date()) {
+        holdDay(now: now)
         if let session = activeSession {
             recordSession(session: session, elapsed: session.elapsed, via: .end)
             cleanupSession()
@@ -2017,6 +2249,7 @@ final class AppState {
 
     /// Back on: the plan picks up from now, and prompts come back.
     func resumeDay(now: Date = Date()) {
+        holdDay(now: now)
         dayContextStore.markEnded(nil, for: DayRows.key(for: now))
         pilotQuietUntil = nil
         pilotLog.record(.dayResumed)
@@ -2068,8 +2301,8 @@ final class AppState {
             pilotQuietUntil = max(offer.block.end, Date().addingTimeInterval(60))
         }
         pilotLog.record(.pilotSkipped(typeId: offer.block.typeId ?? "", snoozed: snooze))
+        updateReminders()
     }
-    #endif
 
     // MARK: - Interruptions
 
@@ -2235,10 +2468,8 @@ final class AppState {
     /// Puts the plan's next step to you now rather than at the next tick —
     /// after a session ends early, or the write-up that followed it closes.
     private func promptWhatsNext() {
-        #if os(macOS)
         // Ending it, or closing the write-up, was a click: you're here.
         pilotTick(now: Date(), secondsSinceInput: 0)
-        #endif
     }
 
     /// "End break": over now, and on to whatever's next. No questions — a
@@ -2349,12 +2580,160 @@ final class AppState {
         posturePrompt = nil
     }
 
+    // MARK: - Reminders, while the phone is put away
+
+    /// Hands the system everything the day will want to say before the app
+    /// next runs — the session's end, the next stand-up, the plan's changes —
+    /// and brings the Live Activity up to date. Called wherever any of those
+    /// may have moved. The Mac says each as it comes due, and needs neither.
+    ///
+    /// `force` when it follows something you just did, so a reminder you've
+    /// already answered doesn't arrive a moment later anyway.
+    func updateReminders(now: Date = Date(), force: Bool = false) {
+        #if os(iOS)
+        guard !SyncService.isRunningTests, !isOnboarding else { return }
+        let holds = holdsDay(now: now)
+        // A phone that doesn't run the day still looks after its own session.
+        let ownSession = holds || !preferences.runsDayHere
+        let session = ownSession ? activeSession : nil
+        var input = Reminders.Input(
+            now: now, session: session,
+            posture: session != nil && sitStandManager.isActive ? sitStandManager.snapshot : nil,
+            plan: nil, dayEnd: nil,
+            quietUntil: [pilotQuietUntil, pilotPausedUntil].compactMap { $0 }.max(),
+            typeName: { [sessionTypeStore] in sessionTypeStore.displayConfig(for: $0)?.name })
+        if holds, preferences.pilotLevel.prompts, let plan = todayPlan, !isDayEnded {
+            input.plan = plan
+            input.dayEnd = TimeOfDay.date(fromMinuteOfDay: endMinute(of: todayContext), on: now)
+            input.isDeparture = { [weak self] in self?.isDeparture($0) ?? false }
+        }
+        notificationService.schedule(Reminders.make(input), now: now, force: force)
+        updateLiveActivity(now: now)
+        #endif
+    }
+
+    /// A reminder answered from its notification, maybe with the app launched
+    /// in the background just for it. Does what the same button in the app
+    /// does — so long as this device still holds the day it was about.
+    func handleReminderAction(_ kind: Reminder.Kind, _ action: Reminder.Action, _ info: [AnyHashable: Any]) {
+        let now = Date()
+        defer { updateReminders(now: now, force: true) }
+        if info["snooze"] as? Bool == true {
+            switch kind {
+            case .posture:
+                if sitStandManager.isActive { dismissPosturePrompt() }
+            case .plan:
+                pilotOffer = nil
+                pilotQuietUntil = now.addingTimeInterval(10 * 60)
+                pilotLog.record(.pilotSkipped(typeId: info["typeId"] as? String ?? "", snoozed: true))
+            case .dayEnd:
+                // "Keep going": not asked again today.
+                pilotOffer = nil
+                pilotQuietUntil = Calendar.current.date(byAdding: .day, value: 1,
+                                                       to: Calendar.current.startOfDay(for: now))
+            case .sessionEnd:
+                break
+            }
+            return
+        }
+        if info["extend"] as? Bool == true {
+            if activeSession != nil { addFiveMinutes() }
+            return
+        }
+        switch action {
+        case .stand, .sit:
+            guard sitStandManager.isActive,
+                  sitStandManager.currentPhase.next == (action == .stand ? .stand : .sit) else { return }
+            acceptPostureSwitch()
+        case .start, .switchTo:
+            guard holdsDay(now: now), let typeId = info["typeId"] as? String,
+                  sessionTypeStore.config(for: typeId) != nil, activeSession?.typeId != typeId else { return }
+            let end = (info["blockEnd"] as? Double).map(Date.init(timeIntervalSince1970:))
+                ?? now.addingTimeInterval(TimeInterval(preferences.focusBlockMinutes) * 60)
+            pilotOffer = nil
+            selectedTypeId = typeId
+            selectPreset(max(5, Int((end.timeIntervalSince(now) / 60).rounded())))
+            startSession(via: .autopilot, asksAboutOutgoing: false)
+        case .end:
+            guard let session = activeSession else { return }
+            if kind == .sessionEnd {
+                if isOnNothingBreak { endBreakEarly() } else { endSession() }
+            } else {
+                pilotOffer = nil
+                recordSession(session: session, elapsed: session.elapsed, via: .autopilot)
+                cleanupSession()
+                syncService.push()
+            }
+        case .dayEnd:
+            guard holdsDay(now: now), !isDayEnded else { return }
+            endDay(now: now)
+        case .none:
+            break
+        }
+    }
+
+    #if os(iOS)
+    /// The Live Activity's buttons.
+    func handleActivityCommand(_ command: SessionActivityCommand) {
+        guard activeSession != nil else { return }
+        switch command {
+        case .posture:
+            if sitStandManager.isActive { acceptPostureSwitch() }
+        case .extend:
+            addFiveMinutes()
+        case .end:
+            if isOnNothingBreak { endBreakEarly() } else { endSession() }
+        }
+        updateReminders(force: true)
+    }
+
+    /// The session as the Live Activity draws it — or, between sessions on a
+    /// day run from here, what's next; nothing otherwise.
+    private func updateLiveActivity(now: Date) {
+        sessionActivity.show(liveActivityState(now: now))
+    }
+
+    func liveActivityState(now: Date = Date()) -> SessionActivityAttributes.ContentState? {
+        guard preferences.liveActivityEnabled, preferences.sessionsEnabled else { return nil }
+        let next = upcomingPlan(now: now).first { block in
+            guard let session = activeSession else { return block.start >= now.addingTimeInterval(-60) }
+            return block.typeId != session.typeId && block.start >= session.startDate
+        }
+        let nextConfig = next?.typeId.flatMap { sessionTypeStore.displayConfig(for: $0) }
+        if let session = activeSession, let config = sessionTypeStore.displayConfig(for: session.typeId) {
+            var state = SessionActivityAttributes.ContentState(
+                typeName: config.name, icon: config.icon, color: config.colorName,
+                startDate: session.startDate, endDate: session.targetEndDate,
+                isBreak: config.mode == .break,
+                nextTitle: next?.title, nextAt: next?.start, nextColor: nextConfig?.colorName)
+            if sitStandManager.isActive {
+                let posture = sitStandManager.snapshot
+                let since = now.addingTimeInterval(-posture.phaseElapsed(at: now))
+                state.posture = posture.phase.rawValue
+                state.postureSince = since
+                state.postureDue = since.addingTimeInterval(posture.phaseLimit)
+            }
+            return state
+        }
+        // Between sessions: only while the day's plan runs from here, so a
+        // session started from a notification can still show.
+        guard holdsDay(now: now), todayPlan != nil, !isDayEnded, let next else { return nil }
+        // Counting down from the top of the day rather than from now, so the
+        // state is the same each time it's worked out and nothing is sent.
+        return SessionActivityAttributes.ContentState(
+            typeName: nil, icon: nextConfig?.icon ?? "clock", color: nextConfig?.colorName ?? .orange,
+            startDate: Calendar.current.startOfDay(for: now), endDate: next.start, isBreak: false,
+            nextTitle: next.title, nextAt: next.start, nextColor: nextConfig?.colorName)
+    }
+    #endif
+
     // MARK: - Idle nudge
 
     /// Called by IdleNudger: at the computer during work hours with no
     /// session running. Shown in place of the Day view's idle row.
     func showIdleNudge() {
-        guard idleNudgesEnabled, preferences.sessionsEnabled, activeSession == nil else { return }
+        // A session running on another device is a session.
+        guard idleNudgesEnabled, preferences.sessionsEnabled, liveSession() == nil else { return }
         mode = .day
         isIdleNudgeVisible = true
         bringWindowToFront?()
@@ -2406,13 +2785,9 @@ final class AppState {
             guard let self else { return }
             self.pilotLog.record(.posturePrompted(to: suggestedPhase))
             self.posturePrompt = suggestedPhase
-            #if os(macOS)
-            // The prompt panel puts it in front of whatever you're working
-            // in — no notification on top, and no window leaping forward.
-            #else
-            self.notificationService.sendPostureSwitch(to: suggestedPhase)
-            self.bringWindowToFront?()
-            #endif
+            // The Mac's prompt panel puts it in front of whatever you're
+            // working in; the phone's foot shows it while the app is open,
+            // and the reminder scheduled for this moment says it otherwise.
         }
     }
 
@@ -2453,6 +2828,12 @@ final class AppState {
                                       elapsedSeconds: Int(elapsed), via: source, kept: kept))
         // Drop trivially short sessions so they don't clutter the day's log.
         guard kept else { return nil }
+        // Already logged — by another device that held the day, synced here
+        // before this one heard it had let go.
+        if statsStore.today.sessionLog.contains(where: {
+            !$0.isNote && $0.category == session.typeId
+                && abs($0.startDate.timeIntervalSince(session.startDate)) < 1
+        }) { return nil }
         switch session.mode {
         case .focus:
             // The sit/stand timer is shared across focus-mode sessions, so
