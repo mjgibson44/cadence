@@ -1,4 +1,3 @@
-#if os(macOS)
 import Foundation
 
 /// An ideal day as it comes back from "Describe it instead…": what the model
@@ -87,4 +86,3 @@ struct DayDraft: Equatable {
         return (0..<(24 * 60)).contains(total) ? total : nil
     }
 }
-#endif

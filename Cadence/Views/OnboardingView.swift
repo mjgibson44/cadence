@@ -24,21 +24,16 @@ struct OnboardingView: View {
         pagedIndex ?? (steps.firstIndex(of: initialStep) ?? 0)
     }
 
-    /// The steps this platform has, for the parts of Lantern in use. Only
-    /// the Mac plans the day, so the phone never offers to set it up. A part
-    /// switched off in Settings takes its steps with it.
+    /// The steps for the parts of Lantern in use. The ideal day only where
+    /// the day is planned — the Mac, or a phone asked to on the rhythm step.
+    /// A part switched off in Settings takes its steps with it.
     private var steps: [Step] {
         let features = state.preferences
         return Step.allCases.filter { step in
             switch step {
             case .types, .rhythm: features.sessionsEnabled
             case .habits: features.habitsEnabled
-            case .idealDay:
-                #if os(macOS)
-                features.plansDay
-                #else
-                false
-                #endif
+            case .idealDay: features.plansDay
             case .welcome, .intro, .calendars, .ready: true
             }
         }
@@ -229,11 +224,7 @@ struct OnboardingStepBody: View {
         case .types: typesStep
         case .rhythm: rhythmStep
         case .idealDay:
-            #if os(macOS)
             IdealDayEditor(state: state, showsBlockLengths: false, isFirstRun: true)
-            #else
-            EmptyView()
-            #endif
         case .habits: habitsStep
         case .calendars: calendarsStep
         case .ready: readyStep
@@ -384,6 +375,15 @@ struct OnboardingStepBody: View {
                     range: PreferencesStore.Limits.phaseMinutes
                 )
             }
+            #if os(iOS)
+            SettingToggle(
+                label: "Run my day on this iPhone",
+                detail: "Plan each day, with a nudge before every change and when to stand — "
+                    + "as notifications while Lantern is closed. For days away from your Mac, "
+                    + "or without one.",
+                isOn: $prefs.runsDayHere
+            )
+            #endif
         }
         .animation(.easeInOut(duration: 0.2), value: usesSitStand)
     }

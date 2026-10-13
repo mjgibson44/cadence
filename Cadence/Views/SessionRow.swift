@@ -148,44 +148,69 @@ struct SuggestionRow: View {
     }
 }
 
-/// The session running on the Mac, on the phone: the session row's shape —
-/// its type in a ring for how far it has got, its name, its clock — with
-/// none of the controls, since it's the Mac's to change. Tapping it shows
-/// the day it's part of.
-struct RemoteSessionRow: View {
+/// The day running on another device: the session row's shape — the
+/// session there in a ring for how far it has got, its name, its clock, and
+/// where it's running — or, with nothing running there, that its plan is.
+/// None of the session's controls, since it's the other device's to change;
+/// instead, where this device can run the day, Take over. Tapping the rest
+/// shows the day it's part of.
+struct ElsewhereRow: View {
     let state: AppState
-    let session: Session
-    let now: Date
 
     var body: some View {
-        if let config = state.sessionTypeStore.displayConfig(for: session.typeId) {
-            let isOvertime = now > session.targetEndDate
-            let clock = isOvertime
-                ? TimeFormatting.sessionClock(now.timeIntervalSince(session.targetEndDate), isOvertime: true)
-                : TimeFormatting.sessionClock(session.targetEndDate.timeIntervalSince(now))
-            let progress = session.totalDuration > 0
-                ? min(1, now.timeIntervalSince(session.startDate) / session.totalDuration) : 1
+        // Ticks for its clock, and so it goes once the session there is too
+        // far into overtime to still be believed.
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let now = context.date
+            if let session = state.remoteSession(now: now) {
+                row(now: now, session: session)
+            } else if let live = state.dayRunElsewhere(now: now), !live.blocks.isEmpty {
+                row(now: now, session: nil)
+            }
+        }
+    }
+
+    private var device: DeviceKind { state.remoteLive?.deviceKind ?? .mac }
+
+    @ViewBuilder
+    private func row(now: Date, session: Session?) -> some View {
+        let config = session.flatMap { state.sessionTypeStore.displayConfig(for: $0.typeId) }
+        HStack(spacing: 6) {
             Button {
                 state.showDay(now)
             } label: {
                 HStack(spacing: 10) {
-                    ProgressRing(progress: progress, color: config.color, icon: config.icon)
+                    if let session, let config {
+                        ProgressRing(progress: Self.progress(of: session, at: now),
+                                     color: config.color, icon: config.icon)
+                    } else {
+                        ZStack {
+                            Circle().stroke(Theme.textTertiary.opacity(0.5), lineWidth: 3)
+                            Image(systemName: Self.symbol(for: device))
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Theme.textSecondary)
+                        }
+                        .frame(width: 32, height: 32)
+                    }
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(config.name)
+                        Text(config?.name ?? "Today’s plan")
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(Theme.textPrimary)
                             .lineLimit(1)
                         HStack(spacing: 6) {
-                            Text(clock)
-                                .font(.system(size: 13, weight: .medium))
-                                .monospacedDigit()
-                                .foregroundStyle(isOvertime ? config.color : Theme.textSecondary)
-                            Text("·")
-                                .foregroundStyle(Theme.textTertiary)
-                            Image(systemName: "laptopcomputer")
+                            if let session, let config {
+                                let isOvertime = now > session.targetEndDate
+                                Text(Self.clock(of: session, at: now))
+                                    .font(.system(size: 13, weight: .medium))
+                                    .monospacedDigit()
+                                    .foregroundStyle(isOvertime ? config.color : Theme.textSecondary)
+                                Text("·")
+                                    .foregroundStyle(Theme.textTertiary)
+                            }
+                            Image(systemName: Self.symbol(for: device))
                                 .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(Theme.textSecondary)
-                            Text("On your Mac")
+                            Text(session == nil ? "Running on your \(device.name)" : "On your \(device.name)")
                                 .font(.system(size: 13, weight: .medium))
                                 .foregroundStyle(Theme.textSecondary)
                         }
@@ -193,14 +218,41 @@ struct RemoteSessionRow: View {
                     }
                     Spacer(minLength: 4)
                 }
-                .padding(.leading, 12)
-                .padding(.trailing, 10)
-                .frame(height: SessionRow.height)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .glassPill()
-            .accessibilityLabel("\(config.name) on your Mac, \(clock). Show today.")
+            .accessibilityLabel(session == nil
+                ? "Today’s plan is running on your \(device.name). Show today."
+                : "\(config?.name ?? "Session") on your \(device.name), \(session.map { Self.clock(of: $0, at: now) } ?? ""). Show today.")
+
+            if state.canTakeOverDay(now: now) {
+                ChipButton(label: "Take over", prominent: true, tint: config?.color ?? Theme.accent) {
+                    state.takeOverDay()
+                }
+                .help("Run today from this \(DeviceKind.current.name) — the session, sit/stand and the plan move here")
+            }
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, 10)
+        .frame(height: SessionRow.height)
+        .glassPill()
+    }
+
+    static func progress(of session: Session, at now: Date) -> Double {
+        session.totalDuration > 0 ? min(1, now.timeIntervalSince(session.startDate) / session.totalDuration) : 1
+    }
+
+    static func clock(of session: Session, at now: Date) -> String {
+        now > session.targetEndDate
+            ? TimeFormatting.sessionClock(now.timeIntervalSince(session.targetEndDate), isOvertime: true)
+            : TimeFormatting.sessionClock(session.targetEndDate.timeIntervalSince(now))
+    }
+
+    static func symbol(for device: DeviceKind) -> String {
+        switch device {
+        case .mac: "laptopcomputer"
+        case .phone: "iphone"
+        case .pad: "ipad"
         }
     }
 }

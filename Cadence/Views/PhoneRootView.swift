@@ -78,18 +78,16 @@ private struct PhoneFoot: View {
 
     var body: some View {
         VStack(spacing: 8) {
+            // The plan's prompt and the rest of what needs an answer, while
+            // the app is open; put away, they arrive as notifications.
+            DayPromptBanners(state: state)
+                .frame(maxWidth: 460)
             if state.activeSession != nil {
                 SessionRow(state: state)
                     .frame(maxWidth: 460)
-            } else if state.remoteLive?.active != nil {
-                // Ticks for its clock, and so it goes once the Mac's session
-                // is too far into overtime to still be believed.
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    if let session = state.remoteSession(now: context.date) {
-                        RemoteSessionRow(state: state, session: session, now: context.date)
-                            .frame(maxWidth: 460)
-                    }
-                }
+            } else if state.remoteLive != nil {
+                ElsewhereRow(state: state)
+                    .frame(maxWidth: 460)
             }
             HStack(spacing: 10) {
                 AppTabBar(state: state, fillsRow: true)

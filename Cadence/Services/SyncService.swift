@@ -96,9 +96,9 @@ final class SyncService {
         /// among them: each device runs its own, and only what it logs syncs.
         static let all = [habits, sleep, sessions, sessionTypes, dayContexts, dayTemplates]
 
-        /// The Mac's plan for today and the session it's running — a
-        /// `LiveDay`, published by the Mac and shown by the phone. Not among
-        /// `all`: it isn't a store, and it's replaced rather than merged.
+        /// Today's plan and the session running it — a `LiveDay`, published
+        /// by whichever device holds the day and shown by the others. Not
+        /// among `all`: it isn't a store, and it's replaced rather than merged.
         static let live = "cadence.sync.live"
 
         /// Everything the transport syncs.
@@ -118,8 +118,7 @@ final class SyncService {
     /// can't disguise a read that's still broken.
     private(set) var lastError: String?
 
-    /// Hands over the live day when another device's arrives. Only the phone
-    /// sets it; the Mac is the one publishing.
+    /// Hands over the live day when another device's arrives.
     var onLiveDay: ((Data) -> Void)?
 
     /// Mutable because a CloudKit transport that can't reach the server is
@@ -347,18 +346,47 @@ final class SyncService {
     /// Fetches every `interval` while the process runs. Pushes do the real
     /// work; this catches whatever one misses. On the phone the timer only
     /// fires while the app is in front, which is when it matters.
-    func startPolling(every interval: TimeInterval) {
+    ///
+    /// `quickly`, while it says so, fetches every `quickInterval` instead —
+    /// for a device running the day, which has to hear within moments when
+    /// another takes it over. A push should say so first; on 2026-10-13 one
+    /// from the phone never reached the Mac, which ran on beside it until
+    /// its five-minute poll.
+    func startPolling(every interval: TimeInterval, quickInterval: TimeInterval = 30,
+                      quickly: (() -> Bool)? = nil) {
         pollTimer?.invalidate()
-        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+        var lastFetch = Date()
+        let tick = quickly == nil ? interval : min(interval, quickInterval)
+        let timer = Timer(timeInterval: tick, repeats: true) { [weak self] _ in
+            let now = Date()
+            guard now.timeIntervalSince(lastFetch) >= interval - 1 || quickly?() == true else { return }
+            lastFetch = now
             self?.fetchRemoteChanges()
         }
         RunLoop.main.add(timer, forMode: .common)
         pollTimer = timer
     }
 
-    /// Publishes the Mac's day for the phone. Only a change is sent, a beat
-    /// after it settles — a session ending replans the day, and the two
-    /// should go as one.
+    /// Takes another device's live day as what this one would send — so a
+    /// device that has let go of the day never puts its own copy back over
+    /// the one that took it, not even as a retry after a conflict.
+    func adoptLive(_ data: Data) {
+        pendingLive?.invalidate()
+        pendingLive = nil
+        liveData = data
+    }
+
+    /// Sends this device's live day again as it stands — after an older
+    /// record from another device landed on top of it.
+    func republishLive() {
+        guard !isDisabled, let data = liveData else { return }
+        transport.set(data, forKey: Key.live)
+        transport.synchronize()
+    }
+
+    /// Publishes the day held here for the other devices. Only a change is
+    /// sent, a beat after it settles — a session ending replans the day, and
+    /// the two should go as one.
     func publishLive(_ live: LiveDay) {
         guard !isDisabled, let data = try? LiveDay.encoder.encode(live), data != liveData else { return }
         liveData = data

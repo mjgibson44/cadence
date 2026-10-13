@@ -131,6 +131,37 @@ def warn_if_app_group_missing(identifier, bundle_id):
     print(f"    and assign {APP_GROUP}. The widgets read nothing without it.", file=sys.stderr)
 
 
+# Capabilities the API can switch on itself, by bundle id. Turning one on
+# invalidates the profiles already made for that App ID, which `ensure` then
+# replaces — so this runs first.
+CAPABILITIES = {
+    # The day's reminders on the phone, through a Focus that allows them.
+    MAIN_BUNDLE: ["USERNOTIFICATIONS_TIMESENSITIVE"],
+}
+
+
+def ensure_capabilities(identifier, bundle_id, platform):
+    if platform != "IOS":
+        return
+    wanted = CAPABILITIES.get(identifier, [])
+    if not wanted:
+        return
+    found = asc.call("GET", f"/v1/bundleIds/{bundle_id}/bundleIdCapabilities?limit=200")
+    enabled = {item["attributes"].get("capabilityType")
+               for item in (found or {}).get("data", [])}
+    for capability in wanted:
+        if capability in enabled:
+            continue
+        made = asc.call("POST", "/v1/bundleIdCapabilities", {
+            "data": {"type": "bundleIdCapabilities",
+                     "attributes": {"capabilityType": capability},
+                     "relationships": {
+                         "bundleId": {"data": {"type": "bundleIds", "id": bundle_id}}}}})
+        if not made:
+            sys.exit(f"Could not turn on {capability} for {identifier}.")
+        print(f"  + {identifier}: {capability}", file=sys.stderr)
+
+
 def related_ids(profile_id, relationship):
     found = asc.call("GET", f"/v1/profiles/{profile_id}/relationships/{relationship}")
     data = (found or {}).get("data")
@@ -149,6 +180,7 @@ def usable(profile, certificate_id, bundle_id):
 def ensure(name, identifier, profile_type, certificate_id, platform):
     bundle_id = bundle_identifier(identifier, platform)
     warn_if_app_group_missing(identifier, bundle_id)
+    ensure_capabilities(identifier, bundle_id, platform)
     query = (f"/v1/profiles?filter[profileType]={profile_type}"
              f"&filter[name]={urllib.parse.quote(name)}&limit=200")
     for candidate in list(asc.pages(query)):

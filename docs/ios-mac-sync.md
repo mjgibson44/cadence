@@ -1,5 +1,59 @@
 # iOS + Mac sync — activation and remaining work
 
+> **2026-10-13 (later): one device runs the day, and the phone can be it.**
+>
+> - The phone can now plan and run the day too — morning sheet, ideal day,
+>   autopilot, sit/stand — behind **Settings → Day → Run my day on this
+>   iPhone** (`PreferencesStore.runsDayHere`; always on for the Mac, off by
+>   default on the phone, so an update changes nothing for a phone that was
+>   only looking). Off, the phone behaves exactly as before.
+> - **One device holds the day at a time.** `LiveDay` now carries the holder
+>   (`controllerId` = `DeviceIdentity.id`, a per-install UUID never synced),
+>   `claimedAt`, the sit/stand clock, and the plan's pins/skips/pause. A device
+>   claims the day by starting it, starting a session, resuming it, or **Take
+>   over** (both devices, in the foot's `ElsewhereRow`). The newest claim wins;
+>   only the holder plans, prompts, holds a session and publishes.
+> - **Handing over without double-logging.** Take over adopts the running
+>   session as-is (same start and end) and publishes its start as
+>   `adoptedStart`. The device letting go (`AppState.letGoOfDay`) drops that
+>   session unlogged; anything else it was running is logged up to the claim.
+>   `SyncService.adoptLive` makes sure a retry after a CloudKit conflict
+>   sends the record that took the day, not the stale one; an older claim
+>   landing on top of a newer one is republished over (`republishLive`).
+> - This replaces the 2026-10-02 "each device runs its own session" rule for
+>   devices that run the day; a phone with the switch off still runs its own
+>   sessions independently, as before. Records from older builds have no
+>   claim and are beaten by any claim.
+> - **The phone while it's put away.** iOS suspends the app, so every prompt
+>   is scheduled ahead as a Time Sensitive notification (`Reminders.make`, a
+>   pure walk of the plan through `Autopilot.decide`; `NotificationService.
+>   schedule`) and recomputed on every change. Buttons on them act in the
+>   background. A reminder due within two minutes is left to fire unless the
+>   change was the user's own. Needs the
+>   `com.apple.developer.usernotifications.time-sensitive` entitlement;
+>   `tools/ensure-profiles.py` switches the capability on before making the
+>   App Store profile.
+> - **Live Activity** for the running session (Lock Screen, Dynamic Island,
+>   and full screen in StandBy via `isActivityFullscreen`) —
+>   `SessionActivityAttributes`, `SessionActivityService`,
+>   `CadenceWidgets/SessionLiveActivity.swift`. Its buttons are
+>   `LiveActivityIntent`s that run in the app process. Kept alive between
+>   sessions on a day run from the phone, because a backgrounded app can
+>   update an activity but not start one.
+> - Handover details settled after review: the session taken over is kept
+>   on the persisted `DayClaim` (survives a relaunch); a claim is always
+>   stamped after the one it beats (clock skew can't lose a Take over);
+>   turning the phone's switch off publishes a `released` claim, so a Mac
+>   that missed the takeover still lets go of the session; a restored
+>   session the other device took is not logged; and `recordSession` skips
+>   an entry already logged with the same type and start.
+> - Known limits: no presence detection on the phone (no "away" questions,
+>   no idle reminder, prompts always fire); a phone that lost the day while
+>   suspended can still deliver a reminder it had scheduled until a push
+>   wakes it; the phone only sees calendars added to iOS Calendar; two Macs
+>   now hand the day between them too; a device restored from another's
+>   backup shares its `DeviceIdentity.id` until reinstalled.
+
 > **2026-10-13: push-driven sync, and the Mac's day on the phone.**
 >
 > - `CloudKitTransport` now runs on `CKSyncEngine`, in a custom zone

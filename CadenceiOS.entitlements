@@ -19,6 +19,11 @@
          provisioning profile each one is signed with. -->
     <key>aps-environment</key>
     <string>$(APS_ENVIRONMENT)</string>
+    <!-- The day's reminders — stand up, time for a break, the session's
+         end — are the whole feature while the phone is put away, so they
+         may come through a Focus that lets Time Sensitive ones in. -->
+    <key>com.apple.developer.usernotifications.time-sensitive</key>
+    <true/>
     <!-- CloudKit: for the session log, which outgrows the 1MB KVS cap. -->
     <key>com.apple.developer.icloud-services</key>
     <array>

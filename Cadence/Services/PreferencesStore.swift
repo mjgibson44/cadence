@@ -61,6 +61,15 @@ final class PreferencesStore {
         static let sessionsEnabled = true
         static let habitsEnabled = true
         static let sleepEnabled = true
+        /// The Mac has always run the day; the phone only once asked to, so
+        /// an update changes nothing on a phone that was only looking.
+        #if os(macOS)
+        static let runsDayHere = true
+        #else
+        static let runsDayHere = false
+        #endif
+        /// The running session on the Lock Screen and in StandBy (iPhone).
+        static let liveActivityEnabled = true
     }
 
     /// What each setting will accept. The UI clamps to these too, but a value
@@ -136,9 +145,22 @@ final class PreferencesStore {
 
     // MARK: - Autopilot
 
-    /// How much of the plan runs itself. Only the Mac pilots — it's the one
-    /// that can tell you're at it — so this is a per-machine choice.
+    /// How much of the plan runs itself — a per-machine choice, like the
+    /// rest of these.
     var autopilotLevel: Autopilot.Level {
+        didSet { save() }
+    }
+
+    /// This device can run the day: plan it, prompt through it, and hold the
+    /// session and sit/stand clock — one device at a time, handed over with
+    /// Take over. Always on for the Mac; the phone's switch in Settings → Day.
+    var runsDayHere: Bool {
+        didSet { save() }
+    }
+
+    /// The running session as a Live Activity, on the Lock Screen and in
+    /// StandBy. iPhone only.
+    var liveActivityEnabled: Bool {
         didSet { save() }
     }
 
@@ -191,10 +213,10 @@ final class PreferencesStore {
     /// with sessions off there's nothing to plan, whatever the level says.
     /// The level itself is left as chosen, for when sessions come back.
     var pilotLevel: Autopilot.Level {
-        sessionsEnabled ? autopilotLevel : .off
+        sessionsEnabled && runsDayHere ? autopilotLevel : .off
     }
 
-    /// Whether the Mac plans the day — the switch onboarding shows for it.
+    /// Whether this device plans the day — the switch onboarding shows for it.
     var plansDay: Bool { pilotLevel != .off }
 
     // MARK: - Onboarding
@@ -239,6 +261,8 @@ final class PreferencesStore {
         sessionsEnabled = stored.sessionsEnabled
         habitsEnabled = stored.habitsEnabled
         sleepEnabled = stored.sleepEnabled
+        runsDayHere = stored.runsDayHere
+        liveActivityEnabled = stored.liveActivityEnabled
         hasCompletedOnboarding = stored.hasCompletedOnboarding
     }
 
@@ -266,6 +290,8 @@ final class PreferencesStore {
         sessionsEnabled = fresh.sessionsEnabled
         habitsEnabled = fresh.habitsEnabled
         sleepEnabled = fresh.sleepEnabled
+        runsDayHere = fresh.runsDayHere
+        liveActivityEnabled = fresh.liveActivityEnabled
         hasCompletedOnboarding = fresh.hasCompletedOnboarding
     }
 
@@ -318,6 +344,8 @@ final class PreferencesStore {
         var sessionsEnabled = Default.sessionsEnabled
         var habitsEnabled = Default.habitsEnabled
         var sleepEnabled = Default.sleepEnabled
+        var runsDayHere = Default.runsDayHere
+        var liveActivityEnabled = Default.liveActivityEnabled
         var hasCompletedOnboarding = false
         /// Which default break length this file has been brought up to. The
         /// shipped length went from 10 minutes to 5; a file still holding
@@ -355,6 +383,8 @@ final class PreferencesStore {
             sessionsEnabled = value(.sessionsEnabled, Default.sessionsEnabled)
             habitsEnabled = value(.habitsEnabled, Default.habitsEnabled)
             sleepEnabled = value(.sleepEnabled, Default.sleepEnabled)
+            runsDayHere = value(.runsDayHere, Default.runsDayHere)
+            liveActivityEnabled = value(.liveActivityEnabled, Default.liveActivityEnabled)
             hasCompletedOnboarding = value(.hasCompletedOnboarding, false)
             breakDefaultRevision = value(.breakDefaultRevision, 0)
         }
@@ -384,6 +414,8 @@ final class PreferencesStore {
         stored.sessionsEnabled = sessionsEnabled
         stored.habitsEnabled = habitsEnabled
         stored.sleepEnabled = sleepEnabled
+        stored.runsDayHere = runsDayHere
+        stored.liveActivityEnabled = liveActivityEnabled
         stored.hasCompletedOnboarding = hasCompletedOnboarding
         stored.breakDefaultRevision = 1
         guard let data = try? JSONEncoder().encode(stored) else { return }

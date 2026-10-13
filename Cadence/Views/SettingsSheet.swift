@@ -11,16 +11,10 @@ enum SettingsTab: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    /// The tabs this platform has. The Day tab is the plan's — the ideal day,
-    /// the autopilot, the week — and only the Mac plans; the phone keeps its
-    /// calendar under General instead.
-    static var available: [SettingsTab] {
-        #if os(macOS)
-        allCases
-        #else
-        allCases.filter { $0 != .day }
-        #endif
-    }
+    /// The tabs. The Day tab is the plan's — the ideal day, the autopilot,
+    /// the week — and on the phone it leads with the switch that lets the
+    /// phone run the day at all.
+    static var available: [SettingsTab] { allCases }
 
     var label: String {
         switch self {
@@ -246,7 +240,19 @@ struct SettingsContent: View {
     /// How the day goes: its shape, how much runs itself, the calendar it's
     /// planned around, and how the week went.
     @ViewBuilder private var daySections: some View {
-        #if os(macOS)
+        #if os(iOS)
+        // The phone keeps its calendar under General, where it's also what
+        // "until the next event" reads.
+        phoneDaySection.settingsSection()
+        if state.preferences.runsDayHere {
+            sectionDivider
+            idealDaySection.settingsSection()
+            sectionDivider
+            autopilotSection.settingsSection()
+            sectionDivider
+            weekSection.settingsSection()
+        }
+        #else
         idealDaySection.settingsSection()
         sectionDivider
         autopilotSection.settingsSection()
@@ -256,6 +262,37 @@ struct SettingsContent: View {
         weekSection.settingsSection()
         #endif
     }
+
+    #if os(iOS)
+    /// Whether this phone runs the day, and how it says so while it's put
+    /// away.
+    private var phoneDaySection: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            SettingsSectionTitle(
+                title: "On this iPhone",
+                detail: "Plan the day, prompt through it and keep sit/stand here — for days away "
+                    + "from your Mac, or without one. One device runs the day at a time: Take over "
+                    + "moves it, session and all."
+            )
+            SettingsGroup {
+                SettingToggle(
+                    label: "Run my day on this iPhone",
+                    detail: "Prompts arrive as Time Sensitive notifications while Lantern is closed.",
+                    isOn: Binding(get: { state.preferences.runsDayHere },
+                                  set: { state.preferences.runsDayHere = $0 }))
+                SettingToggle(
+                    label: "Session on the Lock Screen",
+                    detail: "A Live Activity — on the Lock Screen, in the Dynamic Island, and full "
+                        + "screen in StandBy while the iPhone charges on its side.",
+                    isOn: Binding(get: { state.preferences.liveActivityEnabled },
+                                  set: {
+                                      state.preferences.liveActivityEnabled = $0
+                                      state.updateReminders(force: true)
+                                  }))
+            }
+        }
+    }
+    #endif
 
     /// What a session can be, and how it runs.
     @ViewBuilder private var sessionSections: some View {
@@ -994,7 +1031,6 @@ struct SettingsContent: View {
     private static let breaksHelp = "A few minutes of doing nothing between focus blocks."
     #endif
 
-    #if os(macOS)
     /// What you've told Cadence events are, from the morning sheet — listed
     /// so a correction is never invisible, and can be taken back.
     @ViewBuilder
@@ -1082,13 +1118,20 @@ struct SettingsContent: View {
 
     // MARK: - Autopilot
 
+    #if os(macOS)
+    private static let autopilotHelp = "How much of the plan runs itself once you’ve started your day. "
+        + "Nothing switches until you do. Step away mid-session and it ends at your last "
+        + "keystroke; come back after a while and Lantern asks what the time was."
+    #else
+    private static let autopilotHelp = "How much of the plan runs itself once you’ve started your day. "
+        + "Nothing switches until you do — answer from the notification, or open Lantern."
+    #endif
+
     private var autopilotSection: some View {
         VStack(alignment: .leading, spacing: 0) {
             SettingsSectionTitle(
                 title: "Autopilot",
-                help: "How much of the plan runs itself once you’ve started your day. Nothing "
-                    + "switches until you do. Step away mid-session and it ends at your last "
-                    + "keystroke; come back after a while and Lantern asks what the time was."
+                help: Self.autopilotHelp
             )
             SettingsGroup {
                 FlowLayout(spacing: 10) {
@@ -1116,8 +1159,6 @@ struct SettingsContent: View {
         }
     }
 
-    #endif
-
     // MARK: - Calendar
 
     private var calendarSection: some View {
@@ -1134,9 +1175,7 @@ struct SettingsContent: View {
             if hasAccess {
                 VStack(alignment: .leading, spacing: SettingsLayout.groupSpacing) {
                     CalendarRolesList(state: state)
-                    #if os(macOS)
                     taughtEvents
-                    #endif
                 }
             } else {
                 Text("Allow calendar access to plan around your events.")

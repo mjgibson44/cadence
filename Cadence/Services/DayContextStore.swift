@@ -66,7 +66,6 @@ final class DayContextStore {
         set(context)
     }
 
-    #if os(macOS)
     /// Days that were started, as what — for guessing what today is. Unusual
     /// days say nothing about the pattern, so they're left out.
     func startedDays() -> [DayTypeInference.PastDay] {
@@ -76,7 +75,6 @@ final class DayContextStore {
             return DayTypeInference.PastDay(date: date, dayType: type)
         }
     }
-    #endif
 
     private func set(_ context: DayContext) {
         // Back to saying nothing is a delete, kept as a tombstone so another

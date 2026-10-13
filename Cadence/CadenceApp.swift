@@ -124,6 +124,10 @@ extension PushRelay: NSApplicationDelegate {
 extension PushRelay: UIApplicationDelegate {
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        // Before launch finishes: a notification's button that launched the
+        // app in the background is delivered to a delegate set by then, and
+        // the app's state is what answers it.
+        _ = AppState.live
         if isSyncing { application.registerForRemoteNotifications() }
         return true
     }

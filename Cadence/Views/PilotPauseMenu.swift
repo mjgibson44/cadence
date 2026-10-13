@@ -1,4 +1,3 @@
-#if os(macOS)
 import SwiftUI
 
 /// "Pause" for the autopilot: an hour, until the next few hours, or the rest
@@ -31,4 +30,3 @@ struct PilotPauseMenu: View {
         return (1...3).compactMap { Calendar.current.date(byAdding: .hour, value: $0, to: top) }
     }
 }
-#endif

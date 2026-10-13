@@ -1,4 +1,3 @@
-#if os(macOS)
 import SwiftUI
 
 /// Your ideal day as a short list: when it finishes, the few things with a
@@ -552,4 +551,3 @@ struct IdealDayEditor: View {
         .menuChipStyle()
     }
 }
-#endif

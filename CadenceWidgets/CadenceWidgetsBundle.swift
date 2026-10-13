@@ -15,5 +15,6 @@ struct CadenceWidgetsBundle: WidgetBundle {
         WeekCardWidget()       // D1 — the Week page
         TodayColumnWidget()    // A1 — the Day page's hour column
         DayRibbonWidget()      // A4 — the day on one track
+        SessionLiveActivity()  // the running session: Lock Screen, Island, StandBy
     }
 }
