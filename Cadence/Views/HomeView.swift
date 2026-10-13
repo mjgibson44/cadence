@@ -6,27 +6,40 @@ import SwiftUI
 struct ModePage: View {
     let state: AppState
     let mode: AppMode
-    /// The page's title, for the phone's pages that scroll it away with
-    /// their content. The Mac titles its pages in the window's bar instead.
-    var header: AnyView? = nil
 
     var body: some View {
         switch mode {
-        case .home: HomePage(state: state, header: header)
+        case .home: HomePage(state: state)
         case .day: DayView(state: state)
-        case .habit: HabitView(state: state, header: header)
-        case .sleep: SleepSummaryView(state: state, header: header)
-        case .sessions: WindowSummaryView(state: state, kind: .sessions, days: 28)
+        case .habit: HabitView(state: state)
+        case .sleep: SleepSummaryView(state: state)
         case .notes: NotesView(state: state)
         case .summary: SummaryView(state: state)
         }
     }
 }
 
+extension EnvironmentValues {
+    /// The page's title, for the phone, which scrolls it away with the
+    /// page's content. Nil on the Mac, which titles its pages in the
+    /// window's bar instead.
+    @Entry var pageHeader: AnyView? = nil
+}
+
+/// Where a page's title goes: the first thing in its scroll view, so it
+/// scrolls away with the rest.
+struct PageHeader: View {
+    @Environment(\.pageHeader) private var header
+
+    var body: some View {
+        if let header { header }
+    }
+}
+
 /// The Summary page, after the one in Apple's Fitness app: cards in one and
 /// two columns — today so far with its habits, the habits' last twenty-eight
-/// days, the last twenty-eight nights, the last twenty-eight days' sessions,
-/// and the Summary of everything — each with its
+/// days, the last twenty-eight nights, the newest notes, and the Summary of
+/// everything — each with its
 /// figures on its face and a tap away from its own page. Every window rolls,
 /// ending today, like the summaries: a Monday doesn't open on an empty week.
 ///
@@ -35,8 +48,6 @@ struct ModePage: View {
 /// disagree.
 struct HomePage: View {
     let state: AppState
-    /// Scrolls away with the cards.
-    var header: AnyView? = nil
 
     /// Past this a wide Mac window centres the cards rather than stretching
     /// them: a fortnight of habit cells pulled across a whole screen stops
@@ -45,7 +56,7 @@ struct HomePage: View {
 
     var body: some View {
         ScrollView {
-            header
+            PageHeader()
             // Periodic so today's figures creep forward, and the windows
             // roll over at midnight.
             TimelineView(.periodic(from: .now, by: 60)) { context in
@@ -103,13 +114,6 @@ struct HomeCards: View {
                 if features.sleepEnabled {
                     GridRow {
                         SleepCard(state: state, now: now)
-                            .gridCellColumns(2)
-                    }
-                }
-                if features.sessionsEnabled {
-                    GridRow {
-                        WindowCard(page: .sessions, days: 28,
-                                   state: state, statsByDay: statsByDay, now: now)
                             .gridCellColumns(2)
                     }
                 }
@@ -459,42 +463,6 @@ extension SleepCard {
     }
 }
 
-// MARK: The windows
-
-/// The Sessions page's twenty-eight days: the daily average, over a bar a
-/// day stacked in each type's colour.
-private struct WindowCard: View {
-    let page: AppMode
-    let days: Int
-    let state: AppState
-    let statsByDay: [String: DailyStats]
-    let now: Date
-
-    var body: some View {
-        let period = TrailingRows.row(days: days, today: now)
-        let totals = HomeSummary.dayTotals(period: period, statsByDay: statsByDay,
-                                           typeOrder: state.sessionTypeStore.orderedTypes.map(\.id),
-                                           today: now)
-        // Locked, the average is the open fortnight's.
-        let lockedBefore = state.historyLockedBefore(now: now)
-        let locked = period.lockedCount(before: lockedBefore)
-        let open = period.opening(from: lockedBefore) ?? period
-        HomeCard(state: state, page: page, tint: Theme.accent) {
-            Figure(value: TimeFormatting.durationLabel(
-                        minutes: HomeSummary.dailyAverage(Array(totals.suffix(open.days.count)),
-                                                          period: open, today: now)),
-                   caption: "A day")
-            Spacer(minLength: 0)
-            StackedDayBars(totals: totals,
-                           color: { state.sessionTypeStore.displayConfig(for: $0)?.color
-                                    ?? Theme.textSecondary })
-                .lockingLeading(locked, of: totals.count, gap: totals.count > 20 ? 2 : 3,
-                                message: lockedBefore.map(LockedDays.message(before:)) ?? "")
-                .frame(height: 46)
-        }
-    }
-}
-
 // MARK: Notes
 
 /// The newest notes, a few lines of each, and how many there are in all.
@@ -574,7 +542,9 @@ private struct AllTimeCard: View {
         let period = everything.opening(from: lockedBefore) ?? everything
         let all = PeriodSummary.typeStats(period: period, statsByDay: statsByDay,
                                           averageOver: 1, today: now)
-        let types = Array(all.prefix(4))
+        // The biggest four still around: a deleted type has no name or
+        // colour left to show it by.
+        let types = Array(all.filter { state.sessionTypeStore.displayConfig(for: $0.id) != nil }.prefix(4))
         let total = all.reduce(0) { $0 + $1.totalMinutes }
         HomeCard(state: state, page: .summary, tint: Theme.accent,
                  trailing: lockedBefore != nil

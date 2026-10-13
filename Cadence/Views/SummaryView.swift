@@ -77,17 +77,22 @@ struct SummaryView: View {
     @State private var range: SummaryRange = .twentyEightDays
     /// Steps back from the stretch holding today; never forward of it.
     @State private var offset = 0
+    /// The page's width, which the card lays itself out to. Measured off the
+    /// scroll view rather than read from a frame around it, so the page can
+    /// run on up under the phone's bar as the others do.
+    @State private var pageWidth: CGFloat = 0
 
     var body: some View {
-        PeriodPage { size in
-            ScrollView {
+        ScrollView {
+            PageHeader()
+            if pageWidth > 0 {
                 // Periodic so today's figures creep forward without any
                 // interaction — and so the stretch rolls over at midnight.
                 TimelineView(.periodic(from: .now, by: 60)) { context in
                     let full = range.period(offset: offset, today: context.date)
                     let lockedBefore = state.historyLockedBefore(now: context.date)
                     let isLocked = isLocked(full, lockedBefore: lockedBefore)
-                    let width = DaySummaryLayout.contentWidth(pageWidth: size.width)
+                    let width = DaySummaryLayout.contentWidth(pageWidth: pageWidth)
                     VStack(spacing: 0) {
                         controls(full)
                             .frame(width: width, alignment: .leading)
@@ -100,7 +105,7 @@ struct SummaryView: View {
                         PeriodCard(state: state, kind: .summary(range),
                                    period: SummaryRange.elapsed(full, today: context.date),
                                    statsByDay: SummaryView.statsByDay(state),
-                                   pageWidth: size.width, now: context.date,
+                                   pageWidth: pageWidth, now: context.date,
                                    chartPeriod: full, lockedBefore: lockedBefore)
                             .historyLock(isLocked, state: state, alignment: .top)
                     }
@@ -108,6 +113,7 @@ struct SummaryView: View {
                 }
             }
         }
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { pageWidth = $0 }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -200,41 +206,6 @@ struct SummaryView: View {
     private func canGoBack(_ period: PeriodRow) -> Bool {
         guard let first = state.firstRecordedDay else { return false }
         return period.start > Calendar.current.startOfDay(for: first)
-    }
-}
-
-/// The Sessions page: one card over the last so-many days,
-/// ending today. There is nothing to step through and nothing to pick, so
-/// the card says for itself which days it covers.
-struct WindowSummaryView: View {
-    @Bindable var state: AppState
-    let kind: PeriodKind
-    let days: Int
-
-    var body: some View {
-        PeriodPage { size in
-            ScrollView {
-                // Periodic so today's row creeps forward without any
-                // interaction — and so the window rolls over at midnight.
-                TimelineView(.periodic(from: .now, by: 60)) { context in
-                    let lockedBefore = state.historyLockedBefore(now: context.date)
-                    VStack(spacing: 0) {
-                        if let lockedBefore {
-                            UnlockStrip(state: state, lockedBefore: lockedBefore)
-                                .frame(width: DaySummaryLayout.contentWidth(pageWidth: size.width))
-                                .padding(.top, 16)
-                        }
-                        PeriodCard(state: state, kind: kind,
-                                   period: TrailingRows.row(days: days, today: context.date),
-                                   statsByDay: SummaryView.statsByDay(state),
-                                   pageWidth: size.width, now: context.date,
-                                   lockedBefore: lockedBefore)
-                    }
-                    .frame(maxWidth: .infinity)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

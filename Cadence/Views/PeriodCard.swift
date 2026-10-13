@@ -1,17 +1,14 @@
 import SwiftUI
 
-/// Which page a summary card is drawn for: the last thirty days, the last
-/// twenty-eight days' sessions alone, or the Summary page over whichever
-/// stretch is picked on it.
+/// Which page a summary card is drawn for: the last thirty days, or the
+/// Summary page over whichever stretch is picked on it.
 ///
 /// The 30 Days page draws a mark per day — a habit's cells, a timeline per
-/// day. The Sessions page keeps the timelines and the session table and
-/// leaves the habits out. The Summary page's stretch can run to a year, so
-/// it draws nothing per day: each habit reports three figures instead, and
-/// the graph under Overall carries the days.
+/// day. The Summary page's stretch can run to a year, so it draws nothing
+/// per day: each habit reports three figures instead, and the graph under
+/// Overall carries the days.
 enum PeriodKind: Equatable {
     case thirtyDay
-    case sessions
     case summary(SummaryRange)
 
     /// Long enough a wall of day rows to break into weeks.
@@ -22,10 +19,6 @@ enum PeriodKind: Equatable {
         if case .summary = self { return false }
         return true
     }
-
-    /// The sleep and habit figures, and every habit's row. The Sessions page
-    /// is the sessions alone.
-    var showsOverallAndHabits: Bool { self != .sessions }
 
     /// The Summary page names its stretch in its own controls; the others
     /// carry no controls, so the card says for itself which days it covers.
@@ -79,9 +72,6 @@ struct PeriodLayout {
     static let barColumnMin: CGFloat = 90
     /// Between the table's rows.
     static let tableRowGap: CGFloat = 8
-    /// The figure sits in this much room at the right end of its bar.
-    static let barFigureWidth: CGFloat = 52
-
     /// One of the Summary page's two streak columns. The floor is what "Longest"
     /// needs to sit in without touching the heading beside it — narrower and
     /// the two column names run together into one word on a phone.
@@ -119,7 +109,7 @@ struct PeriodLayout {
     /// a year.
     var averageUnitDays: Double {
         switch kind {
-        case .thirtyDay, .sessions, .summary(.twentyEightDays), .summary(.month): 7
+        case .thirtyDay, .summary(.twentyEightDays), .summary(.month): 7
         case .summary(.fourteenDays), .summary(.week): 1
         case .summary(.year): 365.0 / 12
         }
@@ -210,15 +200,16 @@ struct PeriodCard: View {
         let stats = PeriodSummary.stats(period: open, habitStore: state.habitStore,
                                         sleepStore: state.sleepStore, today: now)
         let features = state.preferences
+        // A type since deleted has no name or colour left to show it by.
         let types = features.sessionsEnabled
             ? PeriodSummary.typeStats(period: open, statsByDay: statsByDay,
                                       averageOver: layout.averageUnitDays, today: now)
+                .filter { state.sessionTypeStore.displayConfig(for: $0.id) != nil }
             : []
         // Overall is sleep over habits; with both switched off it has
         // nothing to say.
-        let showsOverall = kind.showsOverallAndHabits
-            && (features.sleepEnabled || (features.habitsEnabled && stats.habitCount > 0))
-        let showsHabits = kind.showsOverallAndHabits && features.habitsEnabled && !stats.habits.isEmpty
+        let showsOverall = features.sleepEnabled || (features.habitsEnabled && stats.habitCount > 0)
+        let showsHabits = features.habitsEnabled && !stats.habits.isEmpty
         VStack(alignment: .leading, spacing: 0) {
             if kind.showsLabel {
                 Text(period.label)
@@ -450,11 +441,9 @@ struct PeriodCard: View {
 
     /// A habit's share of the stretch as a bar, with the figure at its
     /// right-hand end — the same shape the session table's bars take, so the
-    /// card's two tables read the same way. The figure turns dark on the fill
-    /// once a long bar reaches it.
+    /// card's two tables read the same way.
     private func percentBar(_ percent: Int, color: Color, width: CGFloat) -> some View {
         let fill = width * CGFloat(min(100, max(0, percent))) / 100
-        let reachesFigure = fill > width - PeriodLayout.barFigureWidth
         return ZStack(alignment: .leading) {
             RoundedRectangle(cornerRadius: Theme.radius)
                 .fill(Theme.cellEmpty)
@@ -463,15 +452,28 @@ struct PeriodCard: View {
                     .fill(color)
                     .frame(width: fill)
             }
-            Text("\(percent)%")
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(percent == 0 ? Theme.textSecondary
-                                 : (reachesFigure ? Theme.onFill : Theme.textPrimary))
-                .lineLimit(1)
-                .frame(width: width - 20, alignment: .trailing)
-                .padding(.horizontal, 10)
+            barFigure("\(percent)%", isZero: percent == 0, fill: fill, width: width)
         }
         .frame(width: width, height: DaySummaryLayout.cellHeight)
+    }
+
+    /// A bar's figure at its right-hand end: light off the fill and dark on
+    /// it, letter by letter, so a bar ending partway through the figure
+    /// never leaves part of it dark on the dark track.
+    private func barFigure(_ text: String, isZero: Bool, fill: CGFloat,
+                           width: CGFloat) -> some View {
+        let label = Text(text)
+            .font(.system(size: 14, weight: .bold))
+            .lineLimit(1)
+            .frame(width: width - 20, alignment: .trailing)
+            .padding(.horizontal, 10)
+        return ZStack(alignment: .leading) {
+            label.foregroundStyle(isZero ? Theme.textSecondary : Theme.textPrimary)
+            if fill > 0 {
+                label.foregroundStyle(Theme.onFill)
+                    .mask(alignment: .leading) { Rectangle().frame(width: fill) }
+            }
+        }
     }
 
     /// Names one of the Summary page's habit columns, over what it names.
@@ -617,13 +619,11 @@ struct PeriodCard: View {
     /// One figure as a bar: the fill is the figure's share of the biggest in
     /// its column, and the hours are written at the right-hand end, off the
     /// fill, so a small figure can draw as a small bar instead of being
-    /// widened to carry its own label. The figure turns dark on the fill when
-    /// a long bar reaches it.
+    /// widened to carry its own label.
     private func valueBar(minutes: Int, of maxMinutes: Double,
                           color: Color, width: CGFloat) -> some View {
         let fraction = maxMinutes > 0 ? min(1, Double(minutes) / maxMinutes) : 0
         let fill = minutes > 0 ? width * fraction : 0
-        let reachesFigure = fill > width - PeriodLayout.barFigureWidth
         return ZStack(alignment: .leading) {
             RoundedRectangle(cornerRadius: Theme.radius)
                 .fill(Theme.cellEmpty)
@@ -632,13 +632,8 @@ struct PeriodCard: View {
                     .fill(color)
                     .frame(width: fill)
             }
-            Text(PeriodSummary.averageLabel(Double(minutes) / 60))
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(minutes == 0 ? Theme.textSecondary
-                                 : (reachesFigure ? Theme.onFill : Theme.textPrimary))
-                .lineLimit(1)
-                .frame(width: width - 20, alignment: .trailing)
-                .padding(.horizontal, 10)
+            barFigure(PeriodSummary.averageLabel(Double(minutes) / 60), isZero: minutes == 0,
+                      fill: fill, width: width)
         }
         .frame(width: width, height: DaySummaryLayout.cellHeight)
     }

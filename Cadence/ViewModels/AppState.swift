@@ -7,7 +7,7 @@ import SwiftUI
 /// than running calendar weeks and months, so only the Day page and the
 /// Summary step between dates.
 enum AppMode: String, CaseIterable, Identifiable, Hashable {
-    case home, day, habit, sleep, sessions, notes, summary
+    case home, day, habit, sleep, notes, summary
 
     var id: String { rawValue }
 
@@ -17,7 +17,6 @@ enum AppMode: String, CaseIterable, Identifiable, Hashable {
         case .day: "Today"
         case .habit: "Habits"
         case .sleep: "Sleep"
-        case .sessions: "Sessions"
         case .notes: "Notes"
         case .summary: "Summary"
         }

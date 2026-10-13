@@ -40,8 +40,29 @@ struct SettingsSheet: View {
     /// the page on its own.
     var showsHeader = true
     @State private var tab: SettingsTab = SettingsTab.available[0]
+    #if os(iOS)
+    @State private var scroll = ScrollPosition(edge: .top)
+    #endif
 
     var body: some View {
+        #if os(iOS)
+        // On the phone the title and the tabs scroll away with the
+        // sections, as every page's head does, leaving the bar its buttons.
+        ScrollView {
+            PageHeader()
+            tabScroller
+            SettingsContent(state: state, tab: tab)
+        }
+        .scrollPosition($scroll)
+        // A new tab opens at its top, not wherever the last one was left.
+        .onChange(of: tab) { scroll.scrollTo(edge: .top) }
+        .background(Theme.background)
+        #else
+        sheet
+        #endif
+    }
+
+    private var sheet: some View {
         VStack(spacing: 0) {
             // Header stays put while the sections scroll. Every control saves
             // as you change it, so there's no Save/Cancel to confirm.
@@ -63,13 +84,7 @@ struct SettingsSheet: View {
                 .padding(.bottom, 12)
             }
 
-            // One line under the bar, scrolling sideways — edge to edge, so
-            // a tab past the screen's edge slides in rather than being cut
-            // off — where it's too wide for the screen.
-            ScrollView(.horizontal, showsIndicators: false) { tabRow }
-                .contentMargins(.horizontal, SettingsLayout.gutter, for: .scrollContent)
-                .padding(.top, 6)
-                .padding(.bottom, 8)
+            tabScroller
 
             // Unpadded, so the rules between sections run the full width of
             // the page; each section keeps to the measure itself.
@@ -80,6 +95,16 @@ struct SettingsSheet: View {
             .id(tab)
         }
         .background(Theme.background)
+    }
+
+    /// One line under the bar, scrolling sideways — edge to edge, so a tab
+    /// past the screen's edge slides in rather than being cut off — where
+    /// it's too wide for the screen.
+    private var tabScroller: some View {
+        ScrollView(.horizontal, showsIndicators: false) { tabRow }
+            .contentMargins(.horizontal, SettingsLayout.gutter, for: .scrollContent)
+            .padding(.top, 6)
+            .padding(.bottom, 8)
     }
 
     private var tabRow: some View {

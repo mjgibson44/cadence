@@ -18,6 +18,10 @@ struct PhoneRootView: View {
     /// aside rather than riding up on top of it.
     @State private var isKeyboardUp = false
 
+    /// Room between a page's last row, scrolled all the way down, and the
+    /// foot, so it sits clear of the fade rather than in it.
+    static let footClearance: CGFloat = 24
+
     var body: some View {
         let tabs = AppMode.tabs(state.preferences)
         // A tab whose part was switched off is Home again.
@@ -34,8 +38,10 @@ struct PhoneRootView: View {
             }
         }
         // The pages run on under the foot, but their last rows can still
-        // scroll up clear of it.
-        .safeAreaPadding(.bottom, isKeyboardUp ? 0 : footHeight)
+        // scroll up clear of it — and of the fade above it. Each page takes
+        // the room itself: from the 27 releases a navigation stack no longer
+        // hands padding put round it on to its pages.
+        .environment(\.phoneFootInset, isKeyboardUp ? 0 : footHeight + Self.footClearance)
         .overlay(alignment: .bottom) {
             if !isKeyboardUp {
                 // The page fading into its own colour under the foot.
@@ -110,6 +116,21 @@ private struct PhoneAddButton: View {
     }
 }
 
+extension EnvironmentValues {
+    /// The room the phone's foot takes at the bottom of a page, which its
+    /// last rows scroll up clear of.
+    @Entry var phoneFootInset: CGFloat = 0
+}
+
+/// A page's last rows clear of the phone's foot.
+private struct FootClearance: ViewModifier {
+    @Environment(\.phoneFootInset) private var inset
+
+    func body(content: Content) -> some View {
+        content.safeAreaPadding(.bottom, inset)
+    }
+}
+
 /// One tab: its page at the foot of its own navigation stack.
 private struct PhoneTabStack: View {
     @Bindable var state: AppState
@@ -121,75 +142,81 @@ private struct PhoneTabStack: View {
             set: { state.tabPaths[page] = $0 }
         )) {
             PhonePage(state: state, page: page)
+                .modifier(FootClearance())
                 .phoneDestinations(state)
         }
     }
 }
 
-/// A page as the phone shows it, in the system's navigation bar: the tabs'
-/// first pages with their title on the left, at the size the Day's is, and
-/// Search and Settings on the right; the pages pushed over Home with the
-/// system's title and its way back.
+/// A page as the phone shows it: its title at the head of the page, where it
+/// scrolls away with the rest, and the bar keeping only its buttons — Search
+/// and Settings on the right, and the way back on the pages pushed over a
+/// tab. The Day is the one exception: its grid fills the page and stays put,
+/// so its date stays in the bar.
 private struct PhonePage: View {
     let state: AppState
     let page: AppMode
-    /// The navigation bar's height, for the title drawn up into its row.
-    @State private var barHeight: CGFloat = 44
-    /// Where the scrolling title's top is on screen — at rest, just under
-    /// the status bar; above it once the page has scrolled.
-    @State private var titleTop: CGFloat?
 
     var body: some View {
-        Group {
-            switch page {
-            case .day:
-                DayView(state: state, showsStrip: false)
-                    .background(Theme.background.ignoresSafeArea())
-                    .modifier(DayBar(state: state))
-            case .home, .habit:
-                // The title scrolls off with the page; the bar keeps only
-                // its buttons, with nothing drawn behind them.
-                ModePage(state: state, mode: page, header: AnyView(
-                    ScrollingTitle(title: page.label, barHeight: barHeight)
-                        .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).minY }) {
-                            titleTop = $0
-                        }
-                ))
-                    .onGeometryChange(for: CGFloat.self, of: { $0.safeAreaInsets.top }) {
-                        barHeight = ScrollingTitle.barHeight(topInset: $0)
-                    }
-                    .overlay(alignment: .top) {
-                        // The system's bar material behind the clock and
-                        // battery, as its own bars have it, once the page
-                        // has scrolled up under them.
-                        let statusBar = ScrollingTitle.statusBarHeight
-                        Rectangle()
-                            .fill(.bar)
-                            .frame(height: statusBar)
-                            .frame(maxHeight: .infinity, alignment: .top)
-                            .ignoresSafeArea(edges: .top)
-                            .opacity(min(1, max(0, statusBar - (titleTop ?? statusBar)) / 12))
-                            .allowsHitTesting(false)
-                    }
-                    .background(Theme.background.ignoresSafeArea())
-                    .modifier(BareBar(title: page.label))
-                    .toolbar {
-                        if page == .habit {
-                            ToolbarItem(placement: .topBarTrailing) {
-                                Button("Edit") { state.openUtility(.habits) }
-                                    .foregroundStyle(Theme.textPrimary)
-                            }
+        switch page {
+        case .day:
+            DayView(state: state, showsStrip: false)
+                .background(Theme.background.ignoresSafeArea())
+                .modifier(DayBar(state: state))
+        default:
+            ModePage(state: state, mode: page)
+                .background(Theme.background.ignoresSafeArea())
+                .modifier(ScrollAwayTitle(title: page.label, drawsInBar: page.isTab))
+                // Search and Settings first: the bar lays the trailing
+                // items out last-applied first, and Edit goes before them.
+                // Notes has its own search field under its title.
+                .phoneUtilityButtons(state, showsSearch: page != .notes)
+                .toolbar {
+                    if page == .habit {
+                        ToolbarItem(placement: .topBarTrailing) {
+                            Button("Edit") { state.openUtility(.habits) }
+                                .foregroundStyle(Theme.textPrimary)
                         }
                     }
-                    .phoneUtilityButtons(state)
-            default:
-                ModePage(state: state, mode: page)
-                    .background(Theme.background.ignoresSafeArea())
-                    .phoneTitle(page.label)
-                    // Notes has its search bar right under the title.
-                    .phoneUtilityButtons(state, showsSearch: page != .notes)
-            }
+                }
         }
+    }
+}
+
+/// A page's title at the head of its content, scrolling away with it, and
+/// the system's bar with nothing of its own showing but its buttons. A soft
+/// blur fades in behind the clock and battery once the page has scrolled up
+/// under them, so they stay readable over it.
+private struct ScrollAwayTitle: ViewModifier {
+    let title: String
+    /// A tab's first page draws its title up into the bar's row, beside the
+    /// buttons; a page pushed over one has the way back there, so its title
+    /// sits under the bar.
+    let drawsInBar: Bool
+    /// The navigation bar's height, for the title drawn up into its row.
+    @State private var barHeight: CGFloat = 44
+    /// How far the material behind the status bar has faded in: none at
+    /// rest, all of it once the title has scrolled up under the clock. Held
+    /// apart from the page and read only by the material, so a scroll
+    /// changing it draws that strip again rather than the whole page.
+    @State private var statusBarFade = StatusBarFade()
+
+    func body(content: Content) -> some View {
+        let statusBar = ScrollingTitle.statusBarHeight
+        content
+            .environment(\.pageHeader, AnyView(
+                ScrollingTitle(title: title, barHeight: barHeight, drawsInBar: drawsInBar)
+                    .onGeometryChange(for: Double.self, of: {
+                        ScrollingTitle.fade(titleTop: $0.frame(in: .global).minY, statusBar: statusBar)
+                    }) { statusBarFade.amount = $0 }
+            ))
+            .onGeometryChange(for: CGFloat.self, of: { $0.safeAreaInsets.top }) {
+                barHeight = ScrollingTitle.barHeight(topInset: $0)
+            }
+            .overlay(alignment: .top) {
+                StatusBarMaterial(fade: statusBarFade, height: statusBar)
+            }
+            .modifier(BareBar(title: title))
     }
 }
 
@@ -229,14 +256,18 @@ private struct LeadingTitle: ViewModifier {
     }
 }
 
-/// A page's title at the head of its content, in the row the bar's buttons
-/// sit in — drawn up into it, since the page starts under the bar — so it
-/// scrolls off with the page while the buttons stay.
+/// A page's title at the head of its content, so it scrolls off with the
+/// page while the bar's buttons stay: on a tab's first page in the row the
+/// buttons sit in — drawn up into it, since the page starts under the bar —
+/// and on a page pushed over one, just under it.
 private struct ScrollingTitle: View {
     let title: String
     /// The bar's height — which differs between releases, so it's measured
     /// rather than assumed.
     let barHeight: CGFloat
+    /// Up in the bar's row, beside its buttons, or under the bar, below the
+    /// way back.
+    var drawsInBar = true
 
     var body: some View {
         Text(title)
@@ -244,9 +275,15 @@ private struct ScrollingTitle: View {
             .foregroundStyle(Theme.textPrimary)
             .lineLimit(1)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: barHeight)
+            .frame(height: drawsInBar ? barHeight : 44)
             .padding(.horizontal, 20)
-            .padding(.top, -barHeight)
+            .padding(.top, drawsInBar ? -barHeight : 0)
+    }
+
+    /// The status bar's material, faded in over the title's first twelve
+    /// points under the clock — and still either side of them.
+    static func fade(titleTop: CGFloat, statusBar: CGFloat) -> Double {
+        min(1, max(0, (statusBar - titleTop) / 12))
     }
 
     /// How tall the navigation bar over a page is: the page's top inset,
@@ -259,6 +296,47 @@ private struct ScrollingTitle: View {
         UIApplication.shared.connectedScenes
             .compactMap { ($0 as? UIWindowScene)?.statusBarManager?.statusBarFrame.height }
             .max() ?? 0
+    }
+}
+
+/// How far the material behind the status bar has faded in, kept by
+/// reference so only the view that reads it is drawn again when it changes.
+@Observable
+private final class StatusBarFade {
+    var amount: Double = 0
+}
+
+/// A soft blur behind the clock and battery, as Music and the system's other
+/// apps have it: the page frosted under the status bar and clearing again
+/// just below it, with no edge. Faded in as the page scrolls up under them.
+private struct StatusBarMaterial: View {
+    let fade: StatusBarFade
+    let height: CGFloat
+
+    /// How far past the status bar the blur trails off.
+    static let tail: CGFloat = 28
+
+    var body: some View {
+        let total = height + Self.tail
+        ZStack {
+            Rectangle().fill(.regularMaterial)
+            // Tinted towards the page's own colour, so the blur reads as the
+            // page frosted rather than a grey band laid over it.
+            Theme.background.opacity(0.7)
+        }
+        .mask {
+            LinearGradient(stops: [
+                .init(color: .black, location: 0),
+                .init(color: .black, location: height * 0.7 / total),
+                .init(color: .black.opacity(0.7), location: height / total),
+                .init(color: .clear, location: 1),
+            ], startPoint: .top, endPoint: .bottom)
+        }
+        .frame(height: total)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .ignoresSafeArea(edges: .top)
+        .opacity(fade.amount)
+        .allowsHitTesting(false)
     }
 }
 
@@ -334,13 +412,6 @@ extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
 }
 
 extension View {
-    /// A page's title in its bar, on the leading edge as the 26 releases' own
-    /// apps have it, rather than centred between the bar's buttons.
-    func phoneTitle(_ title: String) -> some View {
-        navigationTitle(title)
-            .toolbarTitleDisplayMode(.inlineLarge)
-    }
-
     /// Search and Settings as one small pair in the corner of a page's bar.
     func phoneUtilityButtons(_ state: AppState, showsSearch: Bool = true) -> some View {
         toolbar {
@@ -372,19 +443,23 @@ extension View {
     /// over it. Put on the stack's first page, once.
     func phoneDestinations(_ state: AppState) -> some View {
         navigationDestination(for: PhoneRoute.self) { route in
-            switch route {
-            case .page(let mode):
-                PhonePage(state: state, page: mode)
-            case .utility(.settings):
-                SettingsSheet(state: state, showsHeader: false)
-                    .phoneTitle(UtilityPage.settings.title)
-            case .utility(.habits):
-                HabitEditorPage(state: state)
-                    .background(Theme.background.ignoresSafeArea())
-                    .phoneTitle(UtilityPage.habits.title)
-            case .utility(.search):
-                PhoneSearchPage(state: state)
+            Group {
+                switch route {
+                case .page(let mode):
+                    PhonePage(state: state, page: mode)
+                case .utility(.settings):
+                    SettingsSheet(state: state, showsHeader: false)
+                        .background(Theme.background.ignoresSafeArea())
+                        .modifier(ScrollAwayTitle(title: UtilityPage.settings.title, drawsInBar: false))
+                case .utility(.habits):
+                    HabitEditorPage(state: state)
+                        .background(Theme.background.ignoresSafeArea())
+                        .modifier(ScrollAwayTitle(title: UtilityPage.habits.title, drawsInBar: false))
+                case .utility(.search):
+                    PhoneSearchPage(state: state)
+                }
             }
+            .modifier(FootClearance())
         }
     }
 }
@@ -401,7 +476,7 @@ private struct PhoneSearchPage: View {
     var body: some View {
         SearchResultsPage(state: state, query: query)
             .background(Theme.background.ignoresSafeArea())
-            .phoneTitle(UtilityPage.search.title)
+            .modifier(ScrollAwayTitle(title: UtilityPage.search.title, drawsInBar: false))
             .searchable(text: $query, isPresented: $isSearching, prompt: "Search entries")
             .autocorrectionDisabled()
             .textInputAutocapitalization(.never)
@@ -424,6 +499,7 @@ private struct SearchResultsPage: View {
 
     var body: some View {
         ScrollView {
+            PageHeader()
             SearchResultsList(state: state, query: query)
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
