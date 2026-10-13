@@ -115,51 +115,52 @@ def bundle_identifier(identifier, platform):
     return made["data"]["id"]
 
 
+def enabled_capabilities(bundle_id):
+    """The capability types switched on for an App ID. This relationship
+    rejects `limit` outright, and a failed read must not pass for "none on" —
+    that once sent the script off to enable a capability that already was."""
+    found = asc.call("GET", f"/v1/bundleIds/{bundle_id}/bundleIdCapabilities")
+    if found is None:
+        sys.exit(f"Could not read the capabilities of bundle id {bundle_id}.")
+    return {item["attributes"].get("capabilityType") for item in found.get("data", [])}
+
+
 def warn_if_app_group_missing(identifier, bundle_id):
     """The snapshot and the tick queue both live in the app group. An App ID
     without the capability still produces a profile, and the build then fails
     at signing with a message that never mentions app groups."""
     if identifier not in NEEDS_APP_GROUP:
         return
-    found = asc.call("GET", f"/v1/bundleIds/{bundle_id}/bundleIdCapabilities?limit=200")
-    enabled = {item["attributes"].get("capabilityType")
-               for item in (found or {}).get("data", [])}
-    if "APP_GROUPS" in enabled:
+    if "APP_GROUPS" in enabled_capabilities(bundle_id):
         return
     print(f"  ! {identifier} has no App Groups capability.", file=sys.stderr)
     print(f"    developer.apple.com → Identifiers → {identifier} → App Groups,", file=sys.stderr)
     print(f"    and assign {APP_GROUP}. The widgets read nothing without it.", file=sys.stderr)
 
 
-# Capabilities the API can switch on itself, by bundle id. Turning one on
-# invalidates the profiles already made for that App ID, which `ensure` then
-# replaces — so this runs first.
-CAPABILITIES = {
+# Capabilities the iOS entitlements need on the App ID, with the name the
+# developer portal shows for each. The API reports these but cannot switch
+# them on — POST /v1/bundleIdCapabilities rejects USERNOTIFICATIONS_TIMESENSITIVE
+# as an unknown type — so a missing one is a one-time step in the portal.
+# Turning one on invalidates the profiles already made for that App ID, which
+# `ensure` then replaces.
+REQUIRED_CAPABILITIES = {
     # The day's reminders on the phone, through a Focus that allows them.
-    MAIN_BUNDLE: ["USERNOTIFICATIONS_TIMESENSITIVE"],
+    MAIN_BUNDLE: {"USERNOTIFICATIONS_TIMESENSITIVE": "Time Sensitive Notifications"},
 }
 
 
-def ensure_capabilities(identifier, bundle_id, platform):
+def require_capabilities(identifier, bundle_id, platform):
     if platform != "IOS":
         return
-    wanted = CAPABILITIES.get(identifier, [])
+    wanted = REQUIRED_CAPABILITIES.get(identifier, {})
     if not wanted:
         return
-    found = asc.call("GET", f"/v1/bundleIds/{bundle_id}/bundleIdCapabilities?limit=200")
-    enabled = {item["attributes"].get("capabilityType")
-               for item in (found or {}).get("data", [])}
-    for capability in wanted:
-        if capability in enabled:
-            continue
-        made = asc.call("POST", "/v1/bundleIdCapabilities", {
-            "data": {"type": "bundleIdCapabilities",
-                     "attributes": {"capabilityType": capability},
-                     "relationships": {
-                         "bundleId": {"data": {"type": "bundleIds", "id": bundle_id}}}}})
-        if not made:
-            sys.exit(f"Could not turn on {capability} for {identifier}.")
-        print(f"  + {identifier}: {capability}", file=sys.stderr)
+    missing = [label for capability, label in wanted.items()
+               if capability not in enabled_capabilities(bundle_id)]
+    if missing:
+        sys.exit(f"{identifier} is missing {', '.join(missing)}. Turn it on at "
+                 f"developer.apple.com → Identifiers → {identifier}, then run this again.")
 
 
 def related_ids(profile_id, relationship):
@@ -180,7 +181,7 @@ def usable(profile, certificate_id, bundle_id):
 def ensure(name, identifier, profile_type, certificate_id, platform):
     bundle_id = bundle_identifier(identifier, platform)
     warn_if_app_group_missing(identifier, bundle_id)
-    ensure_capabilities(identifier, bundle_id, platform)
+    require_capabilities(identifier, bundle_id, platform)
     query = (f"/v1/profiles?filter[profileType]={profile_type}"
              f"&filter[name]={urllib.parse.quote(name)}&limit=200")
     for candidate in list(asc.pages(query)):
