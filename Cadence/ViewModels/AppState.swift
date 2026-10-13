@@ -2487,6 +2487,17 @@ final class AppState {
         bringWindowToFront?()
     }
 
+    /// Stops the prompt after every session, whatever its type — the prompt's
+    /// own "Show these summaries after each session", unticked. Each type
+    /// keeps its own switch in Settings, so one can be turned back on alone.
+    func stopReflectionPrompts() {
+        for config in sessionTypeStore.types where config.reflectionEnabled {
+            var updated = config
+            updated.reflectionEnabled = false
+            sessionTypeStore.update(updated)
+        }
+    }
+
     /// Opens an empty form with nothing behind it — anything worth writing
     /// down that no session prompted.
     func beginNewEntry() {

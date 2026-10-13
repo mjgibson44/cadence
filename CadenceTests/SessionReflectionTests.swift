@@ -386,3 +386,18 @@ final class ReflectionPromptOptOutTests: XCTestCase {
         XCTAssertEqual(decoded, type)
     }
 }
+
+/// The prompt's "Show these summaries after each session", unticked.
+@MainActor
+final class StopReflectionPromptsTests: XCTestCase {
+    func testUntickingTurnsTheSummaryOffForEveryType() {
+        let state = AppState(statsStore: StatsStore(persisted: false),
+                             habitStore: HabitStore(persisted: false),
+                             sleepStore: SleepStore(persisted: false),
+                             sessionTypeStore: SessionTypeStore(persisted: false),
+                             syncService: SyncService(transport: FakeTransport()))
+        XCTAssertTrue(state.sessionTypeStore.types.contains { $0.reflectionEnabled })
+        state.stopReflectionPrompts()
+        XCTAssertFalse(state.sessionTypeStore.types.contains { $0.reflectionEnabled })
+    }
+}

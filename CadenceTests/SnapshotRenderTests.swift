@@ -41,6 +41,21 @@ final class SnapshotRenderTests: XCTestCase {
         add(attachment)
     }
 
+    /// The prompt after a session, with its "show these after each session"
+    /// box over Skip and Save. The form above is in a ScrollView and renders
+    /// blank here; the footer is what this is for.
+    func testRenderReflectionPrompt() {
+        let state = AppState(statsStore: StatsStore(persisted: false),
+                             habitStore: HabitStore(persisted: false),
+                             sleepStore: SleepStore(persisted: false),
+                             sessionTypeStore: SessionTypeStore(persisted: false))
+        let end = Date()
+        let pending = PendingReflection(entryId: UUID(), typeId: "focus",
+                                        startDate: end.addingTimeInterval(-50 * 60), endDate: end,
+                                        initialReflection: nil, source: .completedSession)
+        render(SessionReflectionSheet(state: state, pending: pending), name: "reflection-prompt")
+    }
+
     private func seededState() -> AppState {
         let calendar = Calendar.current
         let todayStart = calendar.startOfDay(for: Date())

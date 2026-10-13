@@ -14,6 +14,9 @@ struct SessionReflectionSheet: View {
     @State private var entryTime: Date
     /// The Delete Entry press, waiting on its confirmation.
     @State private var isConfirmingDelete = false
+    /// "Show these summaries after each session". Unticking it only counts
+    /// once the prompt is closed, so ticking it straight back undoes nothing.
+    @State private var keepsShowing = true
 
     init(state: AppState, pending: PendingReflection) {
         self.state = state
@@ -27,6 +30,9 @@ struct SessionReflectionSheet: View {
     private var showsTime: Bool { pending.source == .newEntry }
 
     private var showsDelete: Bool { pending.source == .summaryEdit }
+
+    /// Only the prompt a session put up asks whether to keep putting it up.
+    private var showsKeepShowing: Bool { pending.source == .completedSession }
 
     /// The least the column can be squeezed to: the form at its smallest,
     /// and the delete button under it.
@@ -88,22 +94,58 @@ struct SessionReflectionSheet: View {
             Text("This can’t be undone.")
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            SheetFooter(
-                primaryLabel: "Save",
-                // "Skip" only makes sense against a session that was logged
-                // regardless; walking away from an entry you opened yourself
-                // cancels it.
-                cancelLabel: pending.source == .completedSession ? "Skip" : "Cancel",
-                tint: tint,
-                onCancel: { state.dismissReflection() },
-                // A fresh entry files at whatever time its form says; every
-                // other one keeps the moment it was opened for.
-                onPrimary: {
-                    state.saveReflection(SessionReflection(notes: notes),
-                                         at: showsTime ? entryTime : nil)
+            VStack(spacing: 0) {
+                if showsKeepShowing {
+                    // In line with the buttons under it.
+                    keepShowingRow
+                        .padding(.horizontal, 16)
+                        .padding(.top, 10)
                 }
-            )
+                SheetFooter(
+                    primaryLabel: "Save",
+                    // "Skip" only makes sense against a session that was logged
+                    // regardless; walking away from an entry you opened yourself
+                    // cancels it.
+                    cancelLabel: pending.source == .completedSession ? "Skip" : "Cancel",
+                    tint: tint,
+                    onCancel: {
+                        applyKeepShowing()
+                        state.dismissReflection()
+                    },
+                    // A fresh entry files at whatever time its form says; every
+                    // other one keeps the moment it was opened for.
+                    onPrimary: {
+                        applyKeepShowing()
+                        state.saveReflection(SessionReflection(notes: notes),
+                                             at: showsTime ? entryTime : nil)
+                    }
+                )
+            }
+            .background(Theme.background)
         }
+    }
+
+    /// The box and its words, one target: tapping the words ticks it too.
+    private var keepShowingRow: some View {
+        HStack(spacing: 10) {
+            CheckBox(isOn: $keepsShowing, tint: tint)
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) { keepsShowing.toggle() }
+            } label: {
+                Text("Show these summaries after each session")
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(keepsShowing ? [.isButton, .isSelected] : .isButton)
+    }
+
+    private func applyKeepShowing() {
+        if showsKeepShowing, !keepsShowing { state.stopReflectionPrompts() }
     }
 
     /// The red door out: deletes the logged entry this form is editing,
