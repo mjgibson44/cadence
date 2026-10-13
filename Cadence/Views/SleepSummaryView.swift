@@ -8,8 +8,6 @@ import SwiftUI
 /// top asks for it.
 struct SleepSummaryView: View {
     let state: AppState
-    /// Scrolls away with the nights.
-    var header: AnyView? = nil
 
     static let nightCount = 28
     /// The axis every row shares: 8pm the evening before to noon.
@@ -18,7 +16,7 @@ struct SleepSummaryView: View {
 
     var body: some View {
         ScrollView {
-            header
+            PageHeader()
             // Periodic so the window rolls over at midnight.
             TimelineView(.periodic(from: .now, by: 60)) { context in
                 let nights = HomeSummary.nights(count: Self.nightCount, sleepStore: state.sleepStore,

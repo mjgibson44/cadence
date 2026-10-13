@@ -66,24 +66,24 @@ enum NotesArchive {
 struct NotesView: View {
     let state: AppState
     @State private var query = ""
-    #if os(macOS)
     @FocusState private var isFieldFocused: Bool
-    #endif
 
     static let maxWidth: CGFloat = 640
 
     var body: some View {
         #if os(iOS)
         ScrollView {
+            PageHeader()
+            // Under the title, scrolling away with it, rather than in the
+            // bar — which keeps only its buttons.
+            SearchField(text: $query, prompt: "Search notes", isFocused: $isFieldFocused)
+                .padding(.horizontal, 20)
+                .padding(.top, 4)
+                .frame(maxWidth: Self.maxWidth)
+                .frame(maxWidth: .infinity)
             list
         }
         .scrollDismissesKeyboard(.immediately)
-        // Always showing, under the title, rather than tucked away until the
-        // page is pulled down.
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
-                    prompt: "Search notes")
-        .autocorrectionDisabled()
-        .textInputAutocapitalization(.never)
         .background(Theme.background.ignoresSafeArea())
         #else
         VStack(spacing: 0) {
