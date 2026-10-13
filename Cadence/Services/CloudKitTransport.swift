@@ -139,7 +139,7 @@ final class CloudKitTransport: SyncTransport, CKSyncEngineDelegate, @unchecked S
             do {
                 try await engine.sendChanges()
             } catch {
-                report("upload: \(Self.describe(error))", isError: !Self.isTransient(error))
+                report("upload: \(Self.describe(error))", isError: Self.isFailure(error))
             }
         }
     }
@@ -156,7 +156,7 @@ final class CloudKitTransport: SyncTransport, CKSyncEngineDelegate, @unchecked S
         do {
             try await engine.fetchChanges()
         } catch {
-            report("fetch: \(Self.describe(error))", isError: !Self.isTransient(error))
+            report("fetch: \(Self.describe(error))", isError: Self.isFailure(error))
         }
     }
 
@@ -473,6 +473,17 @@ final class CloudKitTransport: SyncTransport, CKSyncEngineDelegate, @unchecked S
         Task { @MainActor in handler?(message, isError) }
     }
 
+    /// Whether a thrown sync error counts against CloudKit. Not a partial
+    /// failure: `sendChanges` throws one whenever any record in a batch
+    /// failed, and the engine has already handed each of those to
+    /// `handleSent` — a lost race, a zone not made yet — which resolves them
+    /// and reports any that are real. Counting the summary as well tripped
+    /// the key-value fallback on the very first launch.
+    static func isFailure(_ error: Error) -> Bool {
+        if (error as? CKError)?.code == .partialFailure { return false }
+        return !isTransient(error)
+    }
+
     /// Failures the engine waits out and retries by itself. Reported, but not
     /// as errors: a Mac waking from sleep before its Wi-Fi is back used to
     /// count three of these and abandon CloudKit for the rest of the launch.
@@ -506,6 +517,12 @@ final class CloudKitTransport: SyncTransport, CKSyncEngineDelegate, @unchecked S
         case .badContainer: return "container not available"
         case .missingEntitlement: return "missing iCloud entitlement"
         case .zoneNotFound, .userDeletedZone: return "zone missing"
+        case .partialFailure:
+            // The summary says nothing; the first record's own error does.
+            if let first = ck.partialErrorsByItemID?.values.first {
+                return "partly failed: \(describe(first))"
+            }
+            return "partly failed"
         default: return "CKError \(ck.code.rawValue)\(suffix)"
         }
     }
