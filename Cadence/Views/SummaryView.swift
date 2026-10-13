@@ -113,15 +113,18 @@ struct SummaryView: View {
                 }
             }
         }
-        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { pageWidth = $0 }
+        // Measured after the frame, not before: the Mac has no header, so
+        // until the card draws the scroll view holds nothing, wants no
+        // width, and the card waits on a width forever — a blank page.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { pageWidth = $0 }
     }
 
     /// Every day's stats, today's live log among them: it lives on `today`
     /// until it saves, so it's read from there rather than from the history.
     static func statsByDay(_ state: AppState) -> [String: DailyStats] {
         var days = state.statsByDay
-        days[state.statsStore.today.date] = state.statsStore.today
+        days[state.statsStore.today.date] = state.todayStats
         return days
     }
 

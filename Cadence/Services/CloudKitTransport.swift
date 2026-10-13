@@ -1,60 +1,91 @@
 #if canImport(CloudKit)
 import CloudKit
+import CryptoKit
 import Foundation
 
-/// CloudKit-backed sync, for when the payload outgrows key-value storage.
+/// CloudKit-backed sync, driven by `CKSyncEngine`.
 ///
-/// Deliberately the *same shape* as the KVS transport: one record per sync
-/// key, holding an opaque blob. All the merge logic stays in the stores, so
-/// swapping transports can't change what "newer wins" means.
+/// Deliberately the *same shape* as the key-value transport: one record per
+/// sync key, holding an opaque blob. All the merge logic stays in the stores,
+/// so swapping transports can't change what "newer wins" means.
+///
+/// The engine is what makes this push-driven. Its records live in a custom
+/// zone, which — unlike the default zone this used to use — can carry a
+/// database subscription, so a change on one device sends a silent push to
+/// the others and they fetch it within seconds rather than on next launch.
+/// The engine also creates that zone before writing to it (the trap that
+/// drove the first version into the default zone: reading a custom zone that
+/// didn't exist yet failed with `serverRejectedRequest`), fetches only what
+/// changed since last time, and retries offline, throttled and signed-out
+/// failures itself, so those no longer count against the transport.
 ///
 /// The blob rides as a `CKAsset` (a file) rather than a `Data` field, because
 /// CloudKit caps a record's non-asset fields at ~1MB — the very ceiling this
 /// transport exists to escape. Assets have no practical limit.
-final class CloudKitTransport: SyncTransport {
+final class CloudKitTransport: SyncTransport, CKSyncEngineDelegate, @unchecked Sendable {
     static let containerID = "iCloud.com.mjgibson44.cadence"
+    /// The same record type the default-zone transport wrote, so moving zones
+    /// needs no schema change — Production has no just-in-time schema, and a
+    /// new type would need deploying by hand before TestFlight could sync.
     private static let recordType = "SyncBlob"
+    static let zoneID = CKRecordZone.ID(zoneName: "CadenceSync")
 
     var onExternalChange: (([String]) -> Void)?
     var trackedKeys: [String] = []
     /// Surfaced in Settings so a silent CloudKit failure is visible rather
-    /// than looking like "sync just doesn't work". `isError` is kept separate
-    /// because an upload succeeding right after a fetch failed would otherwise
-    /// overwrite the failure and make it look fine.
+    /// than looking like "sync just doesn't work". `isError` is only set for
+    /// failures the engine won't retry by itself — being offline is waiting,
+    /// not failing.
     var onStatus: ((_ message: String, _ isError: Bool) -> Void)?
+    /// What to upload for a key, asked at the moment a record is built rather
+    /// than when the edit happened. A save that lost a race to another device
+    /// is merged and sent again, and it's the merged union that has to go —
+    /// not the copy that was current when the first attempt was queued.
+    /// Called on the main actor. Falls back to the last `set` for the key.
+    var payloadProvider: ((String) -> Data?)?
 
-    /// Guards `cache`, `changeTags`, `pendingKeys` and `isPushing`.
-    ///
-    /// `refresh()` and `synchronize()` hand their work to `Task`, so the fetch
-    /// and upload bodies run on the cooperative pool while the app keeps
-    /// calling `data(forKey:)` and `set(_:forKey:)` from the main thread.
-    /// Swift dictionaries are not safe under concurrent mutation, and this
-    /// crashed on launch (SIGSEGV inside `Dictionary.subscript.setter`).
-    /// Never held across an `await`: each async step snapshots what it needs,
-    /// does its I/O unlocked, then applies the result.
+    private let container: CKContainer
+    private var database: CKDatabase { container.privateCloudDatabase }
+    private let defaults: UserDefaults
+
+    /// Guards every mutable field below. The engine calls in on its own
+    /// queue while the app calls `set` and `data(forKey:)` from the main
+    /// thread. Never held across an `await`.
     private let lock = NSLock()
-
-    private let database: CKDatabase
-    /// The **default** zone, not a custom one. A custom zone has to be created
-    /// before it can be read, and fetching from one that the server doesn't
-    /// consider ready fails as `serverRejectedRequest` wrapping
-    /// `CKInternalErrorDomain 2000` — which is what the second device hit. The
-    /// default zone always exists. The cost is no zone subscription, so pushes
-    /// don't wake the app; sync still runs on launch, on foreground and after
-    /// local edits, which is frequent enough for this app.
-    private let zoneID = CKRecordZone.default().zoneID
-    /// Last known blob per key, so `data(forKey:)` stays synchronous like the
-    /// protocol requires. CloudKit itself is asynchronous.
+    private var engine: CKSyncEngine?
+    /// Set by `deleteAll` and `stop`: nothing more is read, written or saved.
+    private var isStopped = false
+    /// The last blob each key had on the server, as fetched — what
+    /// `data(forKey:)` answers with.
     private var cache: [String: Data] = [:]
-    /// Record change tags, needed to save without clobbering a newer server copy.
-    private var changeTags: [String: CKRecord] = [:]
-    private var pendingKeys: Set<String> = []
-    private var isPushing = false
+    /// What `set` was last handed per key, for when there's no provider.
+    private var outgoing: [String: Data] = [:]
+    /// Each record's server-side metadata, archived. Saving with it says
+    /// "this replaces the version I last saw"; without it a save collides
+    /// with whatever is there. Persisted.
+    private var systemFields: [String: Data] = [:]
+    /// A digest of what the server holds per key, so an edit that changes
+    /// nothing isn't uploaded. Persisted.
+    private var serverDigests: [String: String] = [:]
+    /// What's being uploaded per key, until the engine reports back.
+    private var inFlight: [String: (url: URL, digest: String)] = [:]
+    private var hasReadLegacyZone = false
 
-    init(container: CKContainer = CKContainer(identifier: CloudKitTransport.containerID)) {
-        database = container.privateCloudDatabase
-        // No fetch here: `trackedKeys` isn't populated until attach(), so an
-        // init-time fetch would silently do nothing. SyncService refreshes.
+    private enum DefaultsKey {
+        static let engineState = "cadence.cloudSync.engineState"
+        static let systemFields = "cadence.cloudSync.systemFields"
+        static let serverDigests = "cadence.cloudSync.serverDigests"
+    }
+
+    init(container: CKContainer = CKContainer(identifier: CloudKitTransport.containerID),
+         defaults: UserDefaults = .standard) {
+        self.container = container
+        self.defaults = defaults
+        systemFields = defaults.dictionary(forKey: DefaultsKey.systemFields) as? [String: Data] ?? [:]
+        serverDigests = defaults.dictionary(forKey: DefaultsKey.serverDigests) as? [String: String] ?? [:]
+        // No engine yet: `trackedKeys` and the callbacks aren't set until
+        // attach(), and the engine starts calling the delegate the moment it
+        // exists. SyncService's first refresh starts it.
     }
 
     private func locked<T>(_ body: () -> T) -> T {
@@ -63,36 +94,92 @@ final class CloudKitTransport: SyncTransport {
         return body()
     }
 
+    private func recordID(for key: String) -> CKRecord.ID {
+        CKRecord.ID(recordName: key, zoneID: Self.zoneID)
+    }
+
+    /// The engine, started on first use.
+    private func startedEngine() -> CKSyncEngine? {
+        locked { () -> CKSyncEngine? in
+            if let engine { return engine }
+            guard !isStopped else { return nil }
+            let saved = defaults.data(forKey: DefaultsKey.engineState)
+                .flatMap { try? JSONDecoder().decode(CKSyncEngine.State.Serialization.self, from: $0) }
+            let engine = CKSyncEngine(CKSyncEngine.Configuration(
+                database: database, stateSerialization: saved, delegate: self))
+            // Every launch, and harmless when it already exists: a zone that
+            // another device's Reset deleted has to come back before anything
+            // can be written into it.
+            engine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: Self.zoneID))])
+            self.engine = engine
+            return engine
+        }
+    }
+
     // MARK: - SyncTransport
 
     func data(forKey key: String) -> Data? { locked { cache[key] } }
 
     func set(_ data: Data, forKey key: String) {
-        locked {
-            guard cache[key] != data else { return }
-            cache[key] = data
-            pendingKeys.insert(key)
+        let digest = Self.digest(data)
+        let isNew = locked { () -> Bool in
+            outgoing[key] = data
+            return serverDigests[key] != digest && inFlight[key]?.digest != digest
         }
+        guard isNew, let engine = startedEngine() else { return }
+        engine.state.add(pendingRecordZoneChanges: [.saveRecord(recordID(for: key))])
     }
 
+    /// Sends now rather than whenever the engine next gets round to it: the
+    /// live day in particular is only worth anything if it's prompt.
     func synchronize() {
-        Task { await flush() }
+        guard let engine = startedEngine(), !engine.state.pendingRecordZoneChanges.isEmpty
+                || !engine.state.pendingDatabaseChanges.isEmpty else { return }
+        Task {
+            do {
+                try await engine.sendChanges()
+            } catch {
+                report("upload: \(Self.describe(error))", isError: Self.isFailure(error))
+            }
+        }
     }
 
     func refresh() {
-        Task { await fetchAll() }
+        Task { await fetchNow() }
+    }
+
+    /// Fetches and waits for it — for a push that wakes the app in the
+    /// background, which has to say when it's done.
+    func fetchNow() async {
+        guard let engine = startedEngine() else { return }
+        await readLegacyZoneOnce()
+        do {
+            try await engine.fetchChanges()
+        } catch {
+            report("fetch: \(Self.describe(error))", isError: Self.isFailure(error))
+        }
     }
 
     func deleteAll() {
-        let ids = trackedKeys.map { CKRecord.ID(recordName: $0, zoneID: zoneID) }
-        locked {
+        let engine = locked { () -> CKSyncEngine? in
+            isStopped = true
             cache.removeAll()
-            changeTags.removeAll()
-            pendingKeys.removeAll()
+            outgoing.removeAll()
+            systemFields.removeAll()
+            serverDigests.removeAll()
+            return self.engine
         }
+        for key in [DefaultsKey.engineState, DefaultsKey.systemFields, DefaultsKey.serverDigests] {
+            defaults.removeObject(forKey: key)
+        }
+        let legacyIDs = trackedKeys.map { CKRecord.ID(recordName: $0, zoneID: CKRecordZone.default().zoneID) }
         Task {
+            await engine?.cancelOperations()
             do {
-                _ = try await database.modifyRecords(saving: [], deleting: ids)
+                // Deleting the zone takes every record in it, and tells the
+                // other devices' engines to forget what they knew of it.
+                _ = try await database.modifyRecordZones(saving: [], deleting: [Self.zoneID])
+                _ = try await database.modifyRecords(saving: [], deleting: legacyIDs)
                 report("cleared iCloud")
             } catch {
                 report("clear failed: \(Self.describe(error))", isError: true)
@@ -100,8 +187,315 @@ final class CloudKitTransport: SyncTransport {
         }
     }
 
+    /// Goes quiet for good: used when sync falls back to key-value storage,
+    /// so this transport can't keep uploading behind the replacement's back.
+    func stop() {
+        let engine = locked { () -> CKSyncEngine? in
+            isStopped = true
+            return self.engine
+        }
+        Task { await engine?.cancelOperations() }
+    }
+
+    private var stopped: Bool { locked { isStopped } }
+
+    // MARK: - CKSyncEngineDelegate
+
+    func handleEvent(_ event: CKSyncEngine.Event, syncEngine: CKSyncEngine) async {
+        guard !stopped else { return }
+        switch event {
+        case .stateUpdate(let update):
+            if let data = try? JSONEncoder().encode(update.stateSerialization) {
+                defaults.set(data, forKey: DefaultsKey.engineState)
+            }
+
+        case .accountChange(let change):
+            switch change.changeType {
+            case .signIn:
+                // Whatever this device holds belongs in the account it just
+                // joined. A key with nothing to send is dropped at batch time.
+                locked { serverDigests.removeAll() }
+                saveRecordState()
+                syncEngine.state.add(pendingRecordZoneChanges:
+                    trackedKeys.map { .saveRecord(recordID(for: $0)) })
+            case .signOut, .switchAccounts:
+                // What we knew of the server described someone else's data.
+                // Local data stays: the app works signed out, as it always has.
+                forgetServer()
+            @unknown default:
+                break
+            }
+
+        case .fetchedDatabaseChanges(let changes):
+            // Another device's Reset deleted the zone. Forget it; the next
+            // save recreates it.
+            if changes.deletions.contains(where: { $0.zoneID == Self.zoneID }) {
+                forgetServer()
+                syncEngine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: Self.zoneID))])
+            }
+
+        case .fetchedRecordZoneChanges(let changes):
+            var changed: [String] = []
+            for modification in changes.modifications {
+                let record = modification.record
+                guard record.recordID.zoneID == Self.zoneID,
+                      let data = Self.blob(of: record) else { continue }
+                if absorb(record, data: data) { changed.append(record.recordID.recordName) }
+            }
+            for deletion in changes.deletions where deletion.recordID.zoneID == Self.zoneID {
+                let key = deletion.recordID.recordName
+                locked {
+                    systemFields[key] = nil
+                    serverDigests[key] = nil
+                }
+            }
+            saveRecordState()
+            if !changed.isEmpty {
+                await deliver(changed)
+                report("fetched \(changed.count) record(s)")
+            }
+
+        case .didFetchChanges:
+            report("up to date")
+
+        case .sentRecordZoneChanges(let sent):
+            await handleSent(sent, syncEngine: syncEngine)
+
+        case .sentDatabaseChanges(let sent):
+            if let failure = sent.failedZoneSaves.first, !Self.isTransient(failure.error) {
+                report("zone: \(Self.describe(failure.error))", isError: true)
+            }
+
+        default:
+            break
+        }
+    }
+
+    func nextRecordZoneChangeBatch(_ context: CKSyncEngine.SendChangesContext,
+                                   syncEngine: CKSyncEngine) async -> CKSyncEngine.RecordZoneChangeBatch? {
+        guard !stopped else { return nil }
+        let scope = context.options.scope
+        let changes = syncEngine.state.pendingRecordZoneChanges.filter { scope.contains($0) }
+        guard !changes.isEmpty else { return nil }
+        return await CKSyncEngine.RecordZoneChangeBatch(pendingChanges: changes) { [weak self] id in
+            await self?.record(for: id)
+        }
+    }
+
+    // MARK: - Records
+
+    /// Builds the record to send for a key from what this device holds now.
+    /// Nil — nothing to send — drops the pending change.
+    private func record(for id: CKRecord.ID) async -> CKRecord? {
+        let key = id.recordName
+        let provider = payloadProvider
+        let current = await MainActor.run { provider?(key) }
+        guard let data = current ?? locked({ outgoing[key] }) else { return nil }
+
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("\(key)-\(UUID().uuidString)")
+        guard (try? data.write(to: url)) != nil else { return nil }
+
+        let record = locked { () -> CKRecord in
+            if let previous = inFlight[key] { try? FileManager.default.removeItem(at: previous.url) }
+            inFlight[key] = (url, Self.digest(data))
+            return systemFields[key].flatMap(Self.unarchive) ?? CKRecord(recordType: Self.recordType, recordID: id)
+        }
+        record["blob"] = CKAsset(fileURL: url)
+        return record
+    }
+
+    private func handleSent(_ sent: CKSyncEngine.Event.SentRecordZoneChanges, syncEngine: CKSyncEngine) async {
+        for record in sent.savedRecords {
+            let key = record.recordID.recordName
+            locked {
+                systemFields[key] = Self.archive(record)
+                if let upload = inFlight.removeValue(forKey: key) {
+                    serverDigests[key] = upload.digest
+                    try? FileManager.default.removeItem(at: upload.url)
+                }
+            }
+        }
+
+        var resend: [String] = []
+        var conflicted: [String] = []
+        var failure: CKError?
+        for failed in sent.failedRecordSaves {
+            let key = failed.record.recordID.recordName
+            locked {
+                if let upload = inFlight.removeValue(forKey: key) {
+                    try? FileManager.default.removeItem(at: upload.url)
+                }
+            }
+            switch failed.error.code {
+            case .serverRecordChanged:
+                // Another device saved first. Take its copy, merge it in,
+                // and send the union on top of it.
+                if let server = failed.error.serverRecord, let data = Self.blob(of: server) {
+                    if absorb(server, data: data) { conflicted.append(key) }
+                } else {
+                    locked { systemFields[key] = nil }
+                }
+                resend.append(key)
+            case .zoneNotFound, .userDeletedZone:
+                locked { systemFields.removeAll() }
+                syncEngine.state.add(pendingDatabaseChanges: [.saveZone(CKRecordZone(zoneID: Self.zoneID))])
+                resend.append(key)
+            case .unknownItem:
+                // Deleted on the server since we last saw it: save it afresh.
+                locked { systemFields[key] = nil }
+                resend.append(key)
+            default:
+                if Self.isTransient(failed.error) {
+                    resend.append(key)
+                } else if failure == nil {
+                    failure = failed.error
+                }
+            }
+        }
+        saveRecordState()
+        // Merged before re-queuing, so the record built for the retry is
+        // the union rather than the copy that just lost.
+        if !conflicted.isEmpty { await deliver(conflicted) }
+        if !resend.isEmpty {
+            syncEngine.state.add(pendingRecordZoneChanges: resend.map { .saveRecord(recordID(for: $0)) })
+        }
+
+        if let failure {
+            report("upload failed: \(Self.describe(failure))", isError: true)
+        } else if !sent.savedRecords.isEmpty {
+            report("uploaded \(sent.savedRecords.count) record(s)")
+        }
+    }
+
+    /// Takes a record the server holds as this device's latest knowledge of
+    /// it. True when its blob is news.
+    private func absorb(_ record: CKRecord, data: Data) -> Bool {
+        let key = record.recordID.recordName
+        return locked {
+            systemFields[key] = Self.archive(record)
+            serverDigests[key] = Self.digest(data)
+            guard cache[key] != data else { return false }
+            cache[key] = data
+            return true
+        }
+    }
+
+    private func deliver(_ keys: [String]) async {
+        let handler = onExternalChange
+        await MainActor.run { handler?(keys) }
+    }
+
+    private func forgetServer() {
+        locked {
+            systemFields.removeAll()
+            serverDigests.removeAll()
+            cache.removeAll()
+        }
+        saveRecordState()
+    }
+
+    private func saveRecordState() {
+        let (fields, digests) = locked { (systemFields, serverDigests) }
+        defaults.set(fields, forKey: DefaultsKey.systemFields)
+        defaults.set(digests, forKey: DefaultsKey.serverDigests)
+    }
+
+    // MARK: - Moving off the default zone
+
+    /// Picks up what a device still on an older build writes to the default
+    /// zone, so the two keep meeting while they're on different versions.
+    ///
+    /// Only records written in the last month. Merging is safe because
+    /// deletions travel as tombstones, but tombstones are compacted after 90
+    /// days — and a record abandoned in the default zone would, past that,
+    /// bring back anything deleted after it was last written. Once every
+    /// device has moved over, these age out and this reads nothing.
+    private func readLegacyZoneOnce() async {
+        let keys = locked { () -> [String]? in
+            guard !hasReadLegacyZone else { return nil }
+            hasReadLegacyZone = true
+            return trackedKeys
+        }
+        guard let keys, !keys.isEmpty else { return }
+        let ids = keys.map { CKRecord.ID(recordName: $0, zoneID: CKRecordZone.default().zoneID) }
+        guard let results = try? await database.records(for: ids) else { return }
+        let cutoff = Date().addingTimeInterval(-30 * 24 * 60 * 60)
+        var changed: [String] = []
+        for (id, result) in results {
+            guard case .success(let record) = result,
+                  (record.modificationDate ?? .distantPast) > cutoff,
+                  let data = Self.blob(of: record) else { continue }
+            let key = id.recordName
+            let isNews = locked { () -> Bool in
+                guard cache[key] != data else { return false }
+                cache[key] = data
+                return true
+            }
+            if isNews { changed.append(key) }
+        }
+        if !changed.isEmpty {
+            await deliver(changed)
+            // The union has to reach the new zone too.
+            if let engine = startedEngine() {
+                engine.state.add(pendingRecordZoneChanges: changed.map { .saveRecord(recordID(for: $0)) })
+            }
+        }
+    }
+
+    // MARK: - Helpers
+
+    private static func blob(of record: CKRecord) -> Data? {
+        guard let asset = record["blob"] as? CKAsset, let url = asset.fileURL else { return nil }
+        return try? Data(contentsOf: url)
+    }
+
+    private static func digest(_ data: Data) -> String {
+        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func archive(_ record: CKRecord) -> Data {
+        let coder = NSKeyedArchiver(requiringSecureCoding: true)
+        record.encodeSystemFields(with: coder)
+        coder.finishEncoding()
+        return coder.encodedData
+    }
+
+    private static func unarchive(_ data: Data) -> CKRecord? {
+        guard let coder = try? NSKeyedUnarchiver(forReadingFrom: data) else { return nil }
+        coder.requiresSecureCoding = true
+        defer { coder.finishDecoding() }
+        return CKRecord(coder: coder)
+    }
+
     private func report(_ message: String, isError: Bool = false) {
-        Task { @MainActor in self.onStatus?(message, isError) }
+        let handler = onStatus
+        Task { @MainActor in handler?(message, isError) }
+    }
+
+    /// Whether a thrown sync error counts against CloudKit. Not a partial
+    /// failure: `sendChanges` throws one whenever any record in a batch
+    /// failed, and the engine has already handed each of those to
+    /// `handleSent` — a lost race, a zone not made yet — which resolves them
+    /// and reports any that are real. Counting the summary as well tripped
+    /// the key-value fallback on the very first launch.
+    static func isFailure(_ error: Error) -> Bool {
+        if (error as? CKError)?.code == .partialFailure { return false }
+        return !isTransient(error)
+    }
+
+    /// Failures the engine waits out and retries by itself. Reported, but not
+    /// as errors: a Mac waking from sleep before its Wi-Fi is back used to
+    /// count three of these and abandon CloudKit for the rest of the launch.
+    static func isTransient(_ error: Error) -> Bool {
+        guard let ck = error as? CKError else { return false }
+        switch ck.code {
+        case .networkUnavailable, .networkFailure, .serviceUnavailable, .requestRateLimited,
+             .zoneBusy, .notAuthenticated, .accountTemporarilyUnavailable, .operationCancelled:
+            return true
+        default:
+            return false
+        }
     }
 
     /// CKError codes say more than their localized text, which is usually
@@ -123,152 +517,14 @@ final class CloudKitTransport: SyncTransport {
         case .badContainer: return "container not available"
         case .missingEntitlement: return "missing iCloud entitlement"
         case .zoneNotFound, .userDeletedZone: return "zone missing"
+        case .partialFailure:
+            // The summary says nothing; the first record's own error does.
+            if let first = ck.partialErrorsByItemID?.values.first {
+                return "partly failed: \(describe(first))"
+            }
+            return "partly failed"
         default: return "CKError \(ck.code.rawValue)\(suffix)"
         }
-    }
-
-    // MARK: - CloudKit
-
-    /// Pulls every blob **by record id**.
-    ///
-    /// Not a `CKQuery`: an auto-created schema has no queryable index, so
-    /// querying it is rejected outright (CKError 15, serverRejectedRequest).
-    /// The record names are our own fixed sync keys, so fetching them directly
-    /// sidesteps the schema entirely. Records that don't exist yet come back
-    /// as per-id failures rather than throwing.
-    func fetchAll() async {
-        guard !trackedKeys.isEmpty else { return }
-        let ids = trackedKeys.map { CKRecord.ID(recordName: $0, zoneID: zoneID) }
-        do {
-            let results = try await database.records(for: ids)
-            var fetched: [String: (Data, CKRecord)] = [:]
-            var missing = 0
-            var failure: Error?
-            for (id, result) in results {
-                let record: CKRecord
-                switch result {
-                case .success(let found):
-                    record = found
-                case .failure(let error):
-                    // A record nobody has written yet is expected; anything
-                    // else is a real problem worth surfacing.
-                    if (error as? CKError)?.code == .unknownItem {
-                        missing += 1
-                    } else if failure == nil {
-                        failure = error
-                    }
-                    continue
-                }
-                guard let asset = record["blob"] as? CKAsset,
-                      let url = asset.fileURL,
-                      let data = try? Data(contentsOf: url) else { continue }
-                fetched[id.recordName] = (data, record)
-            }
-            // One critical section for the whole batch, after the file reads:
-            // `changed` has to be decided against the same cache it updates,
-            // or a concurrent `set` could slip between the compare and the
-            // write and lose an edit.
-            let changed = locked { () -> [String] in
-                var changed: [String] = []
-                for (key, entry) in fetched {
-                    changeTags[key] = entry.1
-                    if cache[key] != entry.0 {
-                        cache[key] = entry.0
-                        changed.append(key)
-                    }
-                }
-                return changed
-            }
-            if let failure {
-                report("fetch failed: \(Self.describe(failure))", isError: true)
-            } else if !changed.isEmpty {
-                await MainActor.run { self.onExternalChange?(changed) }
-                report("fetched \(changed.count) record(s)")
-            } else if missing == ids.count {
-                report("no data in iCloud yet")
-            }
-        } catch {
-            report("fetch: \(Self.describe(error))", isError: true)
-            // Deliberately does *not* upload. A device that can't read is
-            // working from a stale copy, and publishing it overwrites the
-            // other device's newer data — which is exactly how 54 deleted
-            // habits came back. Edits stay queued until a read succeeds.
-        }
-    }
-
-    /// Writes pending blobs, newest-wins on conflict — the stores have already
-    /// merged, so our copy is the union.
-    private func flush() async {
-        // Claim the pending set atomically: two overlapping synchronize() calls
-        // would otherwise both read it, both upload, and race on `changeTags`.
-        let claimed: [String: (Data, CKRecord?)]? = locked {
-            guard !isPushing, !pendingKeys.isEmpty else { return nil }
-            isPushing = true
-            var claimed: [String: (Data, CKRecord?)] = [:]
-            for key in pendingKeys {
-                guard let data = cache[key] else { continue }
-                claimed[key] = (data, changeTags[key])
-            }
-            pendingKeys.removeAll()
-            return claimed
-        }
-        guard let claimed else { return }
-        defer { locked { isPushing = false } }
-
-        var records: [CKRecord] = []
-        var scratch: [URL] = []
-        let keys = Set(claimed.keys)
-
-        for (key, entry) in claimed {
-            let url = FileManager.default.temporaryDirectory
-                .appendingPathComponent("\(key)-\(UUID().uuidString)")
-            guard (try? entry.0.write(to: url)) != nil else { continue }
-            scratch.append(url)
-
-            let record = entry.1
-                ?? CKRecord(recordType: Self.recordType,
-                            recordID: CKRecord.ID(recordName: key, zoneID: zoneID))
-            record["blob"] = CKAsset(fileURL: url)
-            records.append(record)
-        }
-        guard !records.isEmpty else {
-            locked { pendingKeys.formUnion(keys) }
-            return
-        }
-
-        do {
-            let (saved, _) = try await database.modifyRecords(
-                saving: records, deleting: [], savePolicy: .changedKeys
-            )
-            // `saved` holds one result per *attempted* record, failures
-            // included, so its count is not a success count — reporting it as
-            // one hid every upload failure behind "uploaded 4 record(s)".
-            var succeeded = 0
-            var failure: Error?
-            locked {
-                for (id, result) in saved {
-                    switch result {
-                    case .success(let record):
-                        changeTags[id.recordName] = record
-                        succeeded += 1
-                    case .failure(let error):
-                        if failure == nil { failure = error }
-                    }
-                }
-                if failure != nil { pendingKeys.formUnion(keys) }
-            }
-            if let failure {
-                report("upload failed (\(succeeded)/\(saved.count)): \(Self.describe(failure))",
-                       isError: true)
-            } else {
-                report("uploaded \(succeeded) record(s)")
-            }
-        } catch {
-            // Put them back so the next synchronize() retries.
-            locked { pendingKeys.formUnion(keys) }
-            report("upload failed: \(Self.describe(error))", isError: true)
-        }
-        for url in scratch { try? FileManager.default.removeItem(at: url) }
     }
 }
 #endif

@@ -50,17 +50,32 @@ struct GlassIconButton: View {
     }
 }
 
-/// Search and Settings as one small glass pair — in the corner of every page.
+/// Settings, in small glass in the corner of every page — in a circle of
+/// its own, or grouped after the Day page's calendar. Search lives on the
+/// Notes page, the one place it's worth having.
 struct UtilityButtons: View {
     let state: AppState
+    var showsCalendar = false
 
     var body: some View {
-        HStack(spacing: 0) {
-            GlassIconButton(symbol: "magnifyingglass", label: "Search") { state.openUtility(.search) }
-            GlassIconButton(symbol: "gearshape", label: "Settings") { state.openUtility(.settings) }
+        if showsCalendar {
+            HStack(spacing: 0) {
+                DayCalendarButton(state: state)
+                settings
+            }
+            .padding(.horizontal, 4)
+            .glassPill()
+        } else {
+            // The calendar's circle, so a lone button is the same size
+            // whichever page it's on.
+            settings
+                .frame(width: GlassIconButton.height)
+                .glassPill(in: Circle())
         }
-        .padding(.horizontal, 4)
-        .glassPill()
+    }
+
+    private var settings: some View {
+        GlassIconButton(symbol: "gearshape", label: "Settings") { state.openUtility(.settings) }
     }
 }
 

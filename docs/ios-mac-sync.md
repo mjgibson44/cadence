@@ -1,5 +1,42 @@
 # iOS + Mac sync — activation and remaining work
 
+> **2026-10-13: push-driven sync, and the Mac's day on the phone.**
+>
+> - `CloudKitTransport` now runs on `CKSyncEngine`, in a custom zone
+>   (`CadenceSync`) rather than the default one. The zone carries a database
+>   subscription, so a change on one device sends a silent push and the
+>   others fetch within seconds — background push, item 3 below, is done.
+>   The engine creates the zone before writing (pitfall 2 no longer applies),
+>   fetches only what changed, and retries offline/throttled/signed-out
+>   failures itself. Records are still `SyncBlob` with a `blob` asset, so
+>   **no schema change** — nothing new to deploy to Production.
+> - Needs the push entitlement (`aps-environment`, `$(APS_ENVIRONMENT)`:
+>   development, production under Distribution) and, on iOS, the
+>   `remote-notification` background mode (`CadenceiOS-Info.plist`). The
+>   existing profiles already carried push. `PushRelay` in `CadenceApp.swift`
+>   registers and fetches on a push; a 60s (phone) / 5 min (Mac) poll is the
+>   backstop.
+> - Engine state, each record's system fields and a digest of what the server
+>   holds persist under `cadence.cloudSync.*` in UserDefaults. A save that
+>   loses a race (`serverRecordChanged`) merges the server's copy and resends
+>   the union, built at send time from the stores (`payloadProvider`).
+> - The key-value fallback now only counts failures the engine won't retry.
+>   Being offline used to count, so a Mac waking from sleep fell to KVS for
+>   days (Macs are rarely relaunched) while the phone read CloudKit — both
+>   reported success, neither saw the other.
+> - Moving off the default zone: each launch reads the old default-zone
+>   records once and merges any written in the last 30 days, so a device
+>   still on an older build keeps meeting the new ones. Past 30 days they're
+>   ignored — tombstones compact at 90, and an abandoned blob would resurrect
+>   deletions. Safe to delete `readLegacyZoneOnce` once every device updates.
+> - **The live day** (`cadence.sync.live`, `LiveDay`): the Mac publishes
+>   today's plan and its running session whenever either changes; the phone
+>   shows the plan on the Day page (and plans its suggestions from it) and
+>   the Mac's session as "on your Mac" in the foot and the day list. Read
+>   only and replaced, never merged or adopted — the 2026-10-02 decision
+>   below stands. A session over two hours past its end, or yesterday's
+>   record, shows nothing.
+
 > **2026-10-02: the running session no longer syncs.** Each device runs its
 > own session and sit/stand clock; the `liveSession` and `posture` keys are
 > gone from what's tracked, and anything an older build still writes there is

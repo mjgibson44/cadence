@@ -18,6 +18,12 @@
     <!-- Key-value storage: unique via the team prefix, no container needed. -->
     <key>com.apple.developer.ubiquity-kvstore-identifier</key>
     <string>$(TeamIdentifierPrefix)$(CFBundleIdentifier)</string>
+    <!-- Silent pushes from CloudKit when another device changes something;
+         CKSyncEngine requires it. development or production per build
+         configuration (APS_ENVIRONMENT in project.yml), matching the
+         provisioning profile each one is signed with. -->
+    <key>com.apple.developer.aps-environment</key>
+    <string>$(APS_ENVIRONMENT)</string>
     <!-- CloudKit: for the session log, which outgrows the 1MB KVS cap. -->
     <key>com.apple.developer.icloud-services</key>
     <array>

@@ -41,10 +41,7 @@ struct DayStrip: View {
                     .glassPill()
                 }
                 Spacer(minLength: 0)
-                DayCalendarButton(state: state)
-                    .frame(width: GlassIconButton.height)
-                    .glassPill(in: Circle())
-                UtilityButtons(state: state)
+                UtilityButtons(state: state, showsCalendar: true)
             }
             .padding(.horizontal, 16)
             .frame(height: DateNavBar.height + 8)

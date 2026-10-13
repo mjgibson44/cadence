@@ -137,9 +137,7 @@ struct DayColumns: View {
         let dayKey = DayRows.key(for: day)
         // Today's log lives on `today` and is only folded into `allDays` when
         // it saves, so read it from there rather than from the history.
-        let stats = state.statsStore.today.date == dayKey
-            ? state.statsStore.today
-            : state.statsStore.allDays.first { $0.date == dayKey }
+        let stats = state.stats(forDayKey: dayKey)
         let isToday = day == Calendar.current.startOfDay(for: now)
 
         // Capped, then centred in whatever the timeline column left: the
@@ -147,7 +145,7 @@ struct DayColumns: View {
         // and the scroller still runs down the page's right edge.
         let list = DayEntryList(state: state, day: day, dayKey: dayKey, stats: stats,
                                 planned: isToday ? state.upcomingPlan(now: now) : [],
-                                active: isToday ? state.activeSession : nil,
+                                active: isToday ? state.liveSession(now: now) : nil,
                                 now: isToday ? now : nil)
             .frame(maxWidth: DayLayout.maxListWidth, alignment: .leading)
             .frame(maxWidth: .infinity)
@@ -531,16 +529,24 @@ struct DayEntryList: View {
     }
 
     /// The session running now: a block to its target length, filling down
-    /// as it goes. Opening it opens the session.
+    /// as it goes. Opening it opens the session — when it's this device's.
+    /// On the phone it can be the Mac's, which says so and opens nothing:
+    /// it's the Mac's to change.
     @ViewBuilder
     private func activeBlock(_ session: Session, row: DayTimelineRow) -> some View {
         if let config = state.sessionTypeStore.displayConfig(for: session.typeId) {
-            block(icon: config.icon, name: config.name, color: config.color, row: row,
-                  from: session.startDate, to: row.end,
-                  style: .active(progress: (now ?? Date()).timeIntervalSince(session.startDate)
-                                     / max(1, row.end.timeIntervalSince(session.startDate))))
-                .opensEntry("Open the running session") { state.activePanel = .activeSession }
-                .accessibilityLabel("Running now: \(config.name)")
+            let isHere = state.activeSession != nil
+            let tile = block(icon: config.icon, name: isHere ? config.name : "\(config.name) · on Mac",
+                              color: config.color, row: row, from: session.startDate, to: row.end,
+                              style: .active(progress: (now ?? Date()).timeIntervalSince(session.startDate)
+                                                 / max(1, row.end.timeIntervalSince(session.startDate))))
+            if isHere {
+                tile
+                    .opensEntry("Open the running session") { state.activePanel = .activeSession }
+                    .accessibilityLabel("Running now: \(config.name)")
+            } else {
+                tile.accessibilityLabel("Running on your Mac: \(config.name)")
+            }
         }
     }
 

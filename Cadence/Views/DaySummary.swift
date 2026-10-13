@@ -132,7 +132,7 @@ enum DaySummary {
                                   isToday: isToday, now: now)
 
         var projected = [String?](repeating: nil, count: DayTimeline.blocksPerDay)
-        if isToday, let session = state.activeSession {
+        if isToday, let session = state.liveSession(now: now) {
             projected = DayTimeline.projectedBlocks(
                 for: day, session: (session.typeId, session.targetEndDate),
                 actual: actual, now: now
@@ -172,7 +172,7 @@ enum DaySummary {
         DayTimeline.blockTypes(
             for: day,
             log: stats?.sessionLog ?? [],
-            activeSession: (isToday ? state.activeSession : nil).map { ($0.typeId, $0.startDate) },
+            activeSession: (isToday ? state.liveSession(now: now) : nil).map { ($0.typeId, $0.startDate) },
             sleepIntervals: state.preferences.sleepEnabled
                 ? state.sleepStore.intervals(forDayKey: dayKey) : [],
             now: now
