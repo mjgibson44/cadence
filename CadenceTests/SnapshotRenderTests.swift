@@ -217,11 +217,6 @@ final class SnapshotRenderTests: XCTestCase {
                }
                .padding(.vertical, 16).frame(maxHeight: .infinity, alignment: .top),
                name: "8j-unlock-habits", canvas: CGSize(width: 720, height: 620))
-        render(PeriodCard(state: state, kind: .sessions, period: fourWeeks,
-                          statsByDay: SummaryView.statsByDay(state), pageWidth: 720, now: Date(),
-                          lockedBefore: lockedBefore)
-                .frame(maxHeight: .infinity, alignment: .top),
-               name: "8k-unlock-sessions", canvas: CGSize(width: 720, height: 1400))
 
         render(UnlockCard(state: state).padding(20), name: "8d-unlock-card",
                canvas: CGSize(width: 420, height: 440))
@@ -478,11 +473,6 @@ final class SnapshotRenderTests: XCTestCase {
         render(RootView(state: state), name: "1g-day-phone",
                canvas: CGSize(width: 393, height: 852))
 
-        state.mode = .sessions
-        render(RootView(state: state), name: "2-sessions")
-        render(RootView(state: state), name: "2a-sessions-phone",
-               canvas: CGSize(width: 393, height: 852))
-
         state.mode = .summary
         render(RootView(state: state), name: "2k-summary")
         state.mode = .habit
@@ -539,23 +529,7 @@ final class SnapshotRenderTests: XCTestCase {
                           viewportHeight: 900, scrolls: false),
                name: "1j-day-columns-past", canvas: CGSize(width: 700, height: 900))
 
-        // The Sessions card: twenty-eight day rows and the session table,
-        // and no habits.
-        let sessions = TrailingRows.row(days: 28)
         let statsByDay = state.statsByDay
-        // Tall canvases: a stacked (single-column) card is much taller than a
-        // paired one, and a canvas it overflows compresses the text rather
-        // than spilling — the titles render a size small.
-        render(PeriodCard(state: state, kind: .sessions, period: sessions, statsByDay: statsByDay,
-                          pageWidth: size.width),
-               name: "2d-sessions-card", canvas: CGSize(width: 480, height: 1300))
-        render(PeriodCard(state: state, kind: .sessions, period: sessions, statsByDay: statsByDay,
-                          pageWidth: 393),
-               name: "2e-sessions-card-phone", canvas: CGSize(width: 393, height: 1300))
-        render(PeriodCard(state: state, kind: .sessions, period: sessions, statsByDay: statsByDay,
-                          pageWidth: 1000),
-               name: "2f-sessions-card-wide", canvas: CGSize(width: 1000, height: 1200))
-
         // The 30d card, which no page opens any more but the kind still
         // draws: the cells close up, and the day rows break into weeks.
         let thirtyDay = TrailingRows.row(days: 30)

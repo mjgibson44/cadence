@@ -191,7 +191,7 @@ final class EntrySearchTests: XCTestCase {
             sleepStore: SleepStore(persisted: false),
             sessionTypeStore: SessionTypeStore(persisted: false)
         )
-        state.mode = .sessions
+        state.mode = .summary
         state.openUtility(.search)
         let target = Calendar.current.date(byAdding: .day, value: -10, to: Date())!
 

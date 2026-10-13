@@ -12,8 +12,6 @@ import SwiftUI
 /// it, or on the Day page.
 struct HabitView: View {
     @Bindable var state: AppState
-    /// Scrolls away with the page.
-    var header: AnyView? = nil
 
     static let maxWidth: CGFloat = 760
     static let dayCount = 28
@@ -23,14 +21,14 @@ struct HabitView: View {
         Group {
             if habits.isEmpty {
                 VStack(spacing: 0) {
-                    header
+                    PageHeader()
                     Spacer(minLength: 0)
                     emptyState
                     Spacer(minLength: 0)
                 }
             } else {
                 ScrollView(.vertical) {
-                    header
+                    PageHeader()
                     // Periodic so the stretch rolls over at midnight.
                     TimelineView(.periodic(from: .now, by: 60)) { context in
                         content(habits: habits, now: context.date)
@@ -302,6 +300,7 @@ struct HabitEditorPage: View {
 
     var body: some View {
         ScrollView {
+            PageHeader()
             SettingsContent(state: state, tab: .habits)
         }
         .background(Theme.background)
