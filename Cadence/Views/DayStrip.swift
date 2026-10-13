@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// The Today page's header, as every other page's bar has it: the way back on
-/// the left with the day being shown beside it as the page's title — "Sat,
-/// Oct 3" — and on the right the calendar, beside Search and Settings. Away
-/// from today, Today follows the title to return in one click.
+/// The Today page's header, as every other page's bar has it: the day being
+/// shown as the page's title — "Sat, Oct 3" — and on the right the calendar,
+/// beside Search and Settings. Away from today, Today follows the title to
+/// return in one click. The page is a tab, so there's no way back to draw.
 ///
 /// It only runs back, never forward: the pages show what happened, and today
 /// is the end of it.
@@ -15,12 +15,6 @@ struct DayStrip: View {
         TimelineView(.periodic(from: .now, by: 60)) { context in
             let today = Calendar.current.startOfDay(for: context.date)
             HStack(spacing: 8) {
-                GlassIconButton(symbol: "chevron.left", label: "Back to Home") { goBack() }
-                    .frame(width: GlassIconButton.height)
-                    .glassPill(in: Circle())
-                    #if os(macOS)
-                    .keyboardShortcut("[", modifiers: .command)
-                    #endif
                 // Shrinks rather than running under the buttons when a
                 // long date meets a narrow phone.
                 Text(Self.title(state.selectedDay))
@@ -62,20 +56,11 @@ struct DayStrip: View {
     static func title(_ day: Date) -> String {
         day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
     }
-
-    /// Back to Home, which opened the page.
-    private func goBack() {
-        #if os(iOS)
-        if !state.path.isEmpty { state.path.removeLast() }
-        #else
-        state.mode = .home
-        #endif
-    }
 }
 
 /// The calendar that jumps to any past date, as one of the header's glass
-/// buttons.
-private struct DayCalendarButton: View {
+/// buttons — or, on the phone, one of its navigation bar's.
+struct DayCalendarButton: View {
     let state: AppState
     @State private var isOpen = false
 

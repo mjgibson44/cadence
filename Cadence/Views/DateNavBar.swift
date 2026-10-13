@@ -23,8 +23,8 @@ enum DateNavBar {
 /// it appears in the day list.
 /// One thing the + menu offers.
 struct AddMenuItem: Identifiable {
-    /// What the tile says: the kind of thing — "Sleep", "Note" — or for
-    /// the day's own items, what happens to it.
+    /// What the row says: what it adds — "Last Night's Sleep", "New
+    /// Note" — or for the day's own items, what happens to it.
     let title: String
     let icon: String
     let color: Color
@@ -38,21 +38,21 @@ struct AddMenuItem: Identifiable {
         let features = state.preferences
         var items = day(state)
         if features.sleepEnabled {
-            items.append(AddMenuItem(title: "Sleep", icon: "moon", color: Theme.nightBright) {
+            items.append(AddMenuItem(title: "Last Night's Sleep", icon: "moon", color: Theme.nightBright) {
                 state.openSleepEntry()
             })
         }
         if features.habitsEnabled {
-            items.append(AddMenuItem(title: "Habit", icon: "face.smiling", color: Theme.typePurple) {
+            items.append(AddMenuItem(title: "Today's Habits", icon: "face.smiling", color: Theme.typePurple) {
                 state.activePanel = .habitEntry
             })
         }
         if features.sessionsEnabled {
-            items.append(AddMenuItem(title: "Session", icon: "cursorarrow", color: Theme.accent) {
+            items.append(AddMenuItem(title: "New Session", icon: "cursorarrow", color: Theme.accent) {
                 state.beginSessionFromMenu()
             })
         }
-        items.append(AddMenuItem(title: "Note", icon: "IconStickyNote", color: Theme.mood) {
+        items.append(AddMenuItem(title: "New Note", icon: "IconStickyNote", color: Theme.mood) {
             state.beginNewEntry()
         })
         return items
@@ -195,11 +195,13 @@ struct AddMenuButton: View {
 /// tap anywhere off the card puts the menu away.
 struct AddMenuPopup: View {
     @Bindable var state: AppState
+    /// The height of the row the + sits in, which the card rises clear of.
+    var bottomInset: CGFloat = 0
 
-    /// Clear of the bottom bar the + sits in, so the card rises from above it.
-    static let barClearance: CGFloat = 60
+    /// Air between the card and the row under it.
+    static let barClearance: CGFloat = 8
     /// In from the edge as far as the + is, so the two line up.
-    static let trailing: CGFloat = 28
+    static let trailing: CGFloat = 16
 
     var body: some View {
         ZStack(alignment: .bottomTrailing) {
@@ -216,7 +218,7 @@ struct AddMenuPopup: View {
                     item.action()
                 }
                 .padding(.trailing, Self.trailing)
-                .padding(.bottom, Self.barClearance)
+                .padding(.bottom, bottomInset + Self.barClearance)
                 .transition(.scale(scale: 0.4, anchor: .bottomTrailing).combined(with: .opacity))
             }
         }
@@ -230,7 +232,7 @@ struct AddMenuCard: View {
     let state: AppState
     let onChoose: (AddMenuItem) -> Void
 
-    static let width: CGFloat = 230
+    static let width: CGFloat = 260
     private static let shape = RoundedRectangle(cornerRadius: 30)
 
     var body: some View {

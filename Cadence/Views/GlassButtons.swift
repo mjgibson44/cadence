@@ -63,3 +63,27 @@ struct UtilityButtons: View {
         .glassPill()
     }
 }
+
+/// A word in its own glass capsule, beside the icon buttons — the Habits
+/// page's Edit.
+struct GlassTextButton: View {
+    let label: String
+    var help: String? = nil
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(label)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(isHovered ? Theme.textPrimary : Theme.textPrimary.opacity(0.85))
+                .padding(.horizontal, 16)
+                .frame(height: GlassIconButton.height)
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .glassPill()
+        .onHover { isHovered = $0 }
+        .help(help ?? label)
+    }
+}

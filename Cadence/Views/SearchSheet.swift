@@ -81,26 +81,37 @@ struct SearchSheet: View {
         }
     }
 
-    /// The bar the page is for: the same box the entry forms' search fields
-    /// use, with a clear button once there's something to clear.
+    /// The bar the page is for.
     private var searchField: some View {
+        SearchField(text: $query, prompt: "Search entries", isFocused: $isFieldFocused)
+    }
+}
+
+/// A search bar: the same box the entry forms' search fields use, with a
+/// clear button once there's something to clear.
+struct SearchField: View {
+    @Binding var text: String
+    let prompt: String
+    var isFocused: FocusState<Bool>.Binding
+
+    var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.textSecondary)
-            TextField("Search entries", text: $query)
+            TextField(prompt, text: $text)
                 .textFieldStyle(.plain)
                 .font(.system(size: 16))
                 .foregroundStyle(Theme.textPrimary)
-                .focused($isFieldFocused)
+                .focused(isFocused)
                 .submitLabel(.search)
                 .autocorrectionDisabled()
                 #if os(iOS)
                 .textInputAutocapitalization(.never)
                 #endif
-            if !query.isEmpty {
+            if !text.isEmpty {
                 Button {
-                    query = ""
+                    text = ""
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 14))

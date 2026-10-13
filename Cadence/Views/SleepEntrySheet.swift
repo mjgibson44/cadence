@@ -176,11 +176,17 @@ struct SleepEntryContent: View {
         let slots = SleepEntry.slots(in: window)
         let cellWidth = SleepLayout.cellWidth(available: availableWidth, slots: slots)
         return VStack(alignment: .leading, spacing: 12) {
-            Text(label)
-                .font(.system(size: 17))
-                .foregroundStyle(Theme.textSecondary)
-            // The exact time first, then the cells to drag it across.
-            timeField(keyPath: keyPath, window: window, fallback: fallback)
+            // The question and its exact time on one line, then the cells to
+            // drag it across.
+            HStack(spacing: 12) {
+                Text(label)
+                    .font(.system(size: 17))
+                    .foregroundStyle(Theme.textSecondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                Spacer(minLength: 8)
+                timeField(keyPath: keyPath, window: window, fallback: fallback)
+            }
             hourNumbers(window: window, slots: slots, cellWidth: cellWidth)
             SelectableSleepCells(
                 kind: kind, slots: slots, selectedSlot: selectedSlot, cellWidth: cellWidth,
@@ -242,22 +248,17 @@ struct SleepEntryContent: View {
                 draft[keyPath: keyPath] = SleepEntry.minutes(clock: raw, in: window)
             }
         )
-        return HStack(spacing: 8) {
-            TypeIcon(symbol: "clock", size: 14)
-                .foregroundStyle(stored == nil ? Theme.textSecondary : Theme.textPrimary)
-            DatePicker("", selection: selection, displayedComponents: .hourAndMinute)
-                .labelsHidden()
-                #if os(macOS)
-                .datePickerStyle(.field)
-                #else
-                .datePickerStyle(.compact)
-                #endif
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .frame(width: 160, alignment: .leading)
-        .background(Capsule().fill(Theme.control))
-        .contentShape(Capsule())
+        // The picker on its own; dimmed while it only offers a time rather
+        // than holding one.
+        return DatePicker("", selection: selection, displayedComponents: .hourAndMinute)
+            .labelsHidden()
+            #if os(macOS)
+            .datePickerStyle(.field)
+            .fixedSize()
+            #else
+            .datePickerStyle(.compact)
+            #endif
+            .opacity(stored == nil ? 0.6 : 1)
     }
 }
 

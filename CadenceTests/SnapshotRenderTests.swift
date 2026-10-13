@@ -187,7 +187,7 @@ final class SnapshotRenderTests: XCTestCase {
                name: "8a-unlock-day-mac", canvas: dayCanvas)
         let phone = CGSize(width: 393, height: 760)
         render(DayColumns(state: state, day: lastMonth, pageWidth: phone.width,
-                          viewportHeight: phone.height, scrolls: false, tabsOnTop: true)
+                          viewportHeight: phone.height, scrolls: false)
                 .historyLock(true, state: state),
                name: "8b-unlock-day-phone", canvas: phone)
 
@@ -387,11 +387,9 @@ final class SnapshotRenderTests: XCTestCase {
                    canvas: CGSize(width: 393, height: 1200))
         }
 
-        // Sessions off: the planner greys out, since it plans sessions.
+        // Sessions and sleep off: the summary says only what's left.
         state.preferences.sessionsEnabled = false
         state.preferences.sleepEnabled = false
-        render(OnboardingStepBody(state: state, step: .features).padding(24),
-               name: "0d-onboarding-features-sessions-off", canvas: CGSize(width: 480, height: 900))
         render(OnboardingStepBody(state: state, step: .ready).padding(24),
                name: "0d-onboarding-ready-sessions-off", canvas: CGSize(width: 480, height: 900))
         render(HomeCards(state: state, now: Date()).padding(16).background(Theme.background),

@@ -1,12 +1,13 @@
 import SwiftUI
 
 #if os(macOS)
-/// The Mac's window, laid out as the phone is: Summary first, and the pages
-/// its cards open — Today among them — with the way back in their bar;
-/// Search and Settings in the bar's corner on every page; and floating at the
-/// page's foot whatever needs answering, the running session, and + on its
-/// own. ⌘F and ⌘, open Search and Settings from anywhere. The phone has its
-/// own shell — `PhoneRootView`.
+/// The Mac's window, laid out as the phone is: Home, the Day, the habits and
+/// the nights a tab apiece in the bar at the window's foot; the other pages
+/// Home's cards open with the way back in their bar; Search and Settings in
+/// the bar's corner on every page; and floating at the page's foot whatever
+/// needs answering, the running session, and + on its own. ⌘F and ⌘, open
+/// Search and Settings from anywhere. The phone has its own shell —
+/// `PhoneRootView`.
 struct RootView: View {
     @Bindable var state: AppState
 
@@ -20,6 +21,7 @@ struct RootView: View {
                     switch utility {
                     case .search: SearchSheet(state: state, showsHeader: false)
                     case .settings: SettingsSheet(state: state, showsHeader: false)
+                    case .habits: HabitEditorPage(state: state)
                     }
                 }
                 .background(Theme.background)
@@ -29,8 +31,12 @@ struct RootView: View {
                     case .day:
                         // The Day's strip carries its own bar.
                         EmptyView()
-                    case .home:
-                        WindowTopBar(state: state, title: state.mode.label)
+                    case .habit:
+                        WindowTopBar(state: state, title: state.mode.label,
+                                     onEdit: { state.openUtility(.habits) })
+                    case let page where page.isTab:
+                        // The tab bar at the foot is the way between these.
+                        WindowTopBar(state: state, title: page.label)
                     default:
                         WindowTopBar(state: state, title: state.mode.label) {
                             state.mode = .home
@@ -75,6 +81,8 @@ private struct WindowTopBar: View {
     let state: AppState
     let title: String
     var showsUtilities = true
+    /// The Habits page's Edit, which opens the habits' editor.
+    var onEdit: (() -> Void)? = nil
     var onBack: (() -> Void)? = nil
     @State private var isHovered = false
 
@@ -101,6 +109,9 @@ private struct WindowTopBar: View {
                     .accessibilityLabel("Back")
                 }
                 Spacer()
+                if let onEdit {
+                    GlassTextButton(label: "Edit", help: "Add, rename or remove habits", action: onEdit)
+                }
                 if showsUtilities {
                     UtilityButtons(state: state)
                 }
