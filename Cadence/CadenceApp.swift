@@ -6,6 +6,11 @@ import AppKit
 @main
 struct CadenceApp: App {
     @State private var appState: AppState = .live
+    #if os(macOS)
+    @NSApplicationDelegateAdaptor(PushRelay.self) private var pushRelay
+    #else
+    @UIApplicationDelegateAdaptor(PushRelay.self) private var pushRelay
+    #endif
 
     var body: some Scene {
         #if os(macOS)
@@ -90,6 +95,46 @@ private struct WindowOpener: ViewModifier {
                 }
                 NSApp.activate(ignoringOtherApps: true)
             }
+        }
+    }
+}
+#endif
+
+/// Signs the app up for the silent pushes CloudKit sends when another device
+/// changes something, and fetches when one lands. `CKSyncEngine` listens for
+/// its own pushes too; this is so one that wakes the phone in the background
+/// is fetched before the system puts it back to sleep, and says so when done.
+final class PushRelay: NSObject {
+    private var isSyncing: Bool { !SyncService.isRunningTests && AppState.live.syncService.isCloudEnabled }
+}
+
+#if os(macOS)
+extension PushRelay: NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        guard isSyncing else { return }
+        NSApplication.shared.registerForRemoteNotifications()
+    }
+
+    func application(_ application: NSApplication, didReceiveRemoteNotification userInfo: [String: Any]) {
+        guard isSyncing else { return }
+        AppState.live.syncService.fetchRemoteChanges()
+    }
+}
+#else
+extension PushRelay: UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        if isSyncing { application.registerForRemoteNotifications() }
+        return true
+    }
+
+    func application(_ application: UIApplication,
+                     didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+                     fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+        guard isSyncing else { return completionHandler(.noData) }
+        Task { @MainActor in
+            await AppState.live.syncService.fetchRemoteChangesNow()
+            completionHandler(.newData)
         }
     }
 }

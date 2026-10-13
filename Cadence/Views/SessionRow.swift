@@ -148,6 +148,63 @@ struct SuggestionRow: View {
     }
 }
 
+/// The session running on the Mac, on the phone: the session row's shape —
+/// its type in a ring for how far it has got, its name, its clock — with
+/// none of the controls, since it's the Mac's to change. Tapping it shows
+/// the day it's part of.
+struct RemoteSessionRow: View {
+    let state: AppState
+    let session: Session
+    let now: Date
+
+    var body: some View {
+        if let config = state.sessionTypeStore.displayConfig(for: session.typeId) {
+            let isOvertime = now > session.targetEndDate
+            let clock = isOvertime
+                ? TimeFormatting.sessionClock(now.timeIntervalSince(session.targetEndDate), isOvertime: true)
+                : TimeFormatting.sessionClock(session.targetEndDate.timeIntervalSince(now))
+            let progress = session.totalDuration > 0
+                ? min(1, now.timeIntervalSince(session.startDate) / session.totalDuration) : 1
+            Button {
+                state.showDay(now)
+            } label: {
+                HStack(spacing: 10) {
+                    ProgressRing(progress: progress, color: config.color, icon: config.icon)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(config.name)
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.textPrimary)
+                            .lineLimit(1)
+                        HStack(spacing: 6) {
+                            Text(clock)
+                                .font(.system(size: 13, weight: .medium))
+                                .monospacedDigit()
+                                .foregroundStyle(isOvertime ? config.color : Theme.textSecondary)
+                            Text("·")
+                                .foregroundStyle(Theme.textTertiary)
+                            Image(systemName: "laptopcomputer")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(Theme.textSecondary)
+                            Text("On your Mac")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(Theme.textSecondary)
+                        }
+                        .lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                }
+                .padding(.leading, 12)
+                .padding(.trailing, 10)
+                .frame(height: SessionRow.height)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .glassPill()
+            .accessibilityLabel("\(config.name) on your Mac, \(clock). Show today.")
+        }
+    }
+}
+
 /// How far the session has got, round its type's icon.
 private struct ProgressRing: View {
     let progress: Double

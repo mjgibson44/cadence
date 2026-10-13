@@ -20,6 +20,13 @@ settings:
   base:
     SWIFT_VERSION: "5.9"
     MACOSX_DEPLOYMENT_TARGET: "14.0"
+    # Read by the apps' entitlements: push goes through Apple's sandbox for
+    # development-signed builds and the real service for App Store ones, and
+    # the value has to match the profile's or signing fails.
+    APS_ENVIRONMENT: development
+  configs:
+    Distribution:
+      APS_ENVIRONMENT: production
 
 targets:
   Cadence:
@@ -222,6 +229,9 @@ targets:
         INFOPLIST_KEY_NSCalendarsUsageDescription: "Lantern plans your sessions around your calendar events."
         INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription: "Lantern plans your sessions around your calendar events."
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: "YES"
+        # Background modes have no INFOPLIST_KEY_ setting, so they come from a
+        # partial plist that Xcode merges with the generated one.
+        INFOPLIST_FILE: CadenceiOS-Info.plist
         # iPad multitasking requires all four orientations; iPhone keeps
         # upside-down off.
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"

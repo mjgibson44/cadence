@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- Merged with the keys project.yml generates. Only what has no
+         INFOPLIST_KEY_ build setting lives here. -->
+    <!-- So a CloudKit push can wake the app to fetch another device's
+         changes. Silent: no permission prompt, nothing shown. -->
+    <key>UIBackgroundModes</key>
+    <array>
+        <string>remote-notification</string>
+    </array>
+</dict>
+</plist>

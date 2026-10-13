@@ -81,6 +81,15 @@ private struct PhoneFoot: View {
             if state.activeSession != nil {
                 SessionRow(state: state)
                     .frame(maxWidth: 460)
+            } else if state.remoteLive?.active != nil {
+                // Ticks for its clock, and so it goes once the Mac's session
+                // is too far into overtime to still be believed.
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    if let session = state.remoteSession(now: context.date) {
+                        RemoteSessionRow(state: state, session: session, now: context.date)
+                            .frame(maxWidth: 460)
+                    }
+                }
             }
             HStack(spacing: 10) {
                 AppTabBar(state: state, fillsRow: true)
