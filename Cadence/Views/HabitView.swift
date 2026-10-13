@@ -40,7 +40,11 @@ struct HabitView: View {
     @ViewBuilder
     private func content(habits: [Habit], now: Date) -> some View {
         let period = TrailingRows.row(days: Self.dayCount, today: now)
-        let stats = PeriodSummary.stats(period: period, habitStore: state.habitStore,
+        // Locked, the figures are the open fortnight's, and the grid and the
+        // graph give the days before it to a panel saying why.
+        let lockedBefore = state.historyLockedBefore(now: now)
+        let stats = PeriodSummary.stats(period: period.opening(from: lockedBefore) ?? period,
+                                        habitStore: state.habitStore,
                                         sleepStore: state.sleepStore, today: now)
         VStack(alignment: .leading, spacing: 0) {
             Text(period.label)
@@ -49,16 +53,24 @@ struct HabitView: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 14)
 
+            if let lockedBefore {
+                UnlockStrip(state: state, lockedBefore: lockedBefore)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 20)
+            }
+
             HabitOverview(stats: stats)
                 .padding(.horizontal, 16)
 
             rule
 
-            HabitTrailGrid(state: state, habits: habits, days: period.days)
+            HabitTrailGrid(state: state, habits: habits, days: period.days,
+                           lockedBefore: lockedBefore)
 
             rule
 
-            HabitKeptChart(state: state, habits: habits, period: period, now: now)
+            HabitKeptChart(state: state, habits: habits, period: period, now: now,
+                           lockedBefore: lockedBefore)
                 .padding(.horizontal, 16)
 
             rule
@@ -176,6 +188,8 @@ struct HabitTrailGrid: View {
     let habits: [Habit]
     /// Oldest first, ending today.
     let days: [DayRow]
+    /// The free fortnight's first day, while the days before it are locked.
+    var lockedBefore: Date? = nil
 
     /// Every row's height.
     static let cell: CGFloat = 24
@@ -196,6 +210,9 @@ struct HabitTrailGrid: View {
                     }
                 }
             }
+            .lockingLeading(days.filter { day in lockedBefore.map { day.date < $0 } ?? false }.count,
+                            of: days.count, gap: Self.gap,
+                            message: lockedBefore.map(LockedDays.message(before:)) ?? "")
             .frame(maxWidth: .infinity)
             streakColumn(streaks)
         }

@@ -19,14 +19,27 @@ struct SleepSummaryView: View {
             TimelineView(.periodic(from: .now, by: 60)) { context in
                 let nights = HomeSummary.nights(count: Self.nightCount, sleepStore: state.sleepStore,
                                                 today: context.date)
+                // Locked, the averages are the open fortnight's nights, and
+                // the nights before it give way to a line saying why.
+                let lockedBefore = state.historyLockedBefore(now: context.date)
+                let isLocked = { (night: HomeSummary.Night) in lockedBefore.map { night.date < $0 } ?? false }
                 VStack(alignment: .leading, spacing: 0) {
-                    averages(nights)
+                    if let lockedBefore {
+                        UnlockStrip(state: state, lockedBefore: lockedBefore)
+                            .padding(.bottom, 24)
+                    }
+                    averages(nights.filter { !isLocked($0) })
                         .padding(.bottom, 24)
                     axisLabels
                         .padding(.bottom, 8)
                     VStack(spacing: 0) {
-                        ForEach(nights.reversed()) { night in
+                        ForEach(nights.reversed().filter { !isLocked($0) }) { night in
                             row(night, today: context.date)
+                        }
+                        if let lockedBefore {
+                            LockedRowsNote(count: nights.filter(isLocked).count, noun: "night",
+                                           lockedBefore: lockedBefore)
+                                .padding(.top, 10)
                         }
                     }
                 }

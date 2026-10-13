@@ -151,6 +151,95 @@ final class SnapshotRenderTests: XCTestCase {
                name: "6d-settings-sessions-off", canvas: CGSize(width: 720, height: 1800))
     }
 
+    /// The unlock, as a customer with more than a fortnight behind them meets
+    /// it: a day from two months ago, and a month's Summary card, each
+    /// replaced by the card; then Settings for a new customer, an early
+    /// user, and a test build previewing.
+    func testRenderUnlock() {
+        func lockedState(build: EarlyAccess.Build, preview: Bool = false) -> AppState {
+            let state = seededState()
+            let unlock = UnlockStore(defaults: UserDefaults(suiteName: "unlock-snapshots-\(UUID())")!,
+                                     usesCloud: false, build: build,
+                                     firstDownload: Date().addingTimeInterval(-90 * 86400))
+            unlock.previewsAsNewCustomer = preview
+            let locked = AppState(statsStore: state.statsStore, habitStore: state.habitStore,
+                                  sleepStore: state.sleepStore, sessionTypeStore: state.sessionTypeStore,
+                                  preferences: state.preferences, unlockStore: unlock)
+            // A customer since the download, 90 days ago, with history from
+            // 75 days back — well past the free fortnight.
+            let old = Calendar.current.date(byAdding: .day, value: -75, to: Calendar.current.startOfDay(for: Date()))!
+            locked.habitStore.setCompleted(true, habitId: locked.habitStore.habits[0].id,
+                                           on: DayRows.key(for: old))
+            return locked
+        }
+
+        let state = lockedState(build: .appStore)
+        let lastMonth = Calendar.current.date(byAdding: .day, value: -40, to: Date())!
+        state.selectDay(Calendar.current.date(byAdding: .day, value: -3, to: Date())!)
+        // A day still in the window, to compare against.
+        XCTAssertFalse(state.isHistoryLocked(from: state.selectedDay))
+        XCTAssertTrue(state.isHistoryLocked(from: lastMonth))
+
+        let dayCanvas = CGSize(width: 900, height: 720)
+        render(DayColumns(state: state, day: lastMonth, pageWidth: dayCanvas.width,
+                          viewportHeight: dayCanvas.height, scrolls: false)
+                .historyLock(state.isHistoryLocked(from: lastMonth), state: state),
+               name: "8a-unlock-day-mac", canvas: dayCanvas)
+        let phone = CGSize(width: 393, height: 760)
+        render(DayColumns(state: state, day: lastMonth, pageWidth: phone.width,
+                          viewportHeight: phone.height, scrolls: false, tabsOnTop: true)
+                .historyLock(true, state: state),
+               name: "8b-unlock-day-phone", canvas: phone)
+
+        let month = SummaryRange.month.period(offset: -2)
+        XCTAssertTrue(state.isHistoryLocked(from: month.start, through: month.end))
+        render(PeriodCard(state: state, kind: .summary(.month), period: month,
+                          statsByDay: SummaryView.statsByDay(state), pageWidth: 720, now: Date(),
+                          chartPeriod: month)
+                .historyLock(true, state: state, alignment: .top)
+                .frame(maxHeight: .infinity, alignment: .top),
+               name: "8c-unlock-summary-month", canvas: CGSize(width: 720, height: 820))
+
+        // The pages that hold back what's before the fortnight rather than
+        // lock whole: Home's cards, the Habits grid and graph, and the
+        // Sessions card, each with its strip.
+        let lockedBefore = try! XCTUnwrap(state.historyLockedBefore())
+        render(HomeCards(state: state, now: Date()).padding(16).frame(maxHeight: .infinity, alignment: .top),
+               name: "8i-unlock-home", canvas: CGSize(width: 640, height: 1500))
+        let fourWeeks = TrailingRows.row(days: HabitView.dayCount)
+        render(VStack(spacing: 20) {
+                   UnlockStrip(state: state, lockedBefore: lockedBefore).padding(.horizontal, 16)
+                   HabitTrailGrid(state: state, habits: state.habitStore.enabledHabits, days: fourWeeks.days,
+                                  lockedBefore: lockedBefore)
+                   HabitKeptChart(state: state, habits: state.habitStore.enabledHabits, period: fourWeeks,
+                                  now: Date(), lockedBefore: lockedBefore)
+                       .padding(.horizontal, 16)
+               }
+               .padding(.vertical, 16).frame(maxHeight: .infinity, alignment: .top),
+               name: "8j-unlock-habits", canvas: CGSize(width: 720, height: 620))
+        render(PeriodCard(state: state, kind: .sessions, period: fourWeeks,
+                          statsByDay: SummaryView.statsByDay(state), pageWidth: 720, now: Date(),
+                          lockedBefore: lockedBefore)
+                .frame(maxHeight: .infinity, alignment: .top),
+               name: "8k-unlock-sessions", canvas: CGSize(width: 720, height: 1400))
+
+        render(UnlockCard(state: state).padding(20), name: "8d-unlock-card",
+               canvas: CGSize(width: 420, height: 440))
+
+        let settingsCanvas = CGSize(width: 720, height: 360)
+        render(UnlockSettingsSection(state: state).padding(24).frame(maxHeight: .infinity, alignment: .top),
+               name: "8e-unlock-settings-customer", canvas: settingsCanvas)
+        render(UnlockSettingsSection(state: lockedState(build: .testFlight)).padding(24)
+                .frame(maxHeight: .infinity, alignment: .top),
+               name: "8f-unlock-settings-early", canvas: settingsCanvas)
+        let preview = lockedState(build: .local, preview: true)
+        XCTAssertTrue(preview.isHistoryLocked(from: lastMonth))
+        render(UnlockSettingsSection(state: preview).padding(24).frame(maxHeight: .infinity, alignment: .top),
+               name: "8g-unlock-settings-preview", canvas: settingsCanvas)
+        render(UnlockCard(state: preview).padding(20), name: "8h-unlock-card-preview",
+               canvas: CGSize(width: 420, height: 460))
+    }
+
     /// The break's light at points through a breath, growing out of the
     /// dark: nothing at the bottom, an ember, halfway, and full.
     func testRenderBreathingLight() {

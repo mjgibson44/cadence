@@ -126,26 +126,36 @@ struct SearchResultsList: View {
 
     var body: some View {
         let terms = EntrySearch.terms(in: query)
+        let lockedBefore = state.historyLockedBefore()
         let results = EntrySearch.results(query: query, days: days,
                                           sleepEntries: state.preferences.sleepEnabled
-                                              ? state.sleepStore.entries : [:]) { entry in
-            DaySummary.kind(of: entry, types: state.sessionTypeStore)
-        }
+                                              ? state.sleepStore.entries : [:],
+                                          kind: { entry in
+                                              DaySummary.kind(of: entry, types: state.sessionTypeStore)
+                                          },
+                                          lockedBefore: lockedBefore)
         VStack(alignment: .leading, spacing: DayLayout.listRowGap) {
             if terms.isEmpty {
                 note("Search everything you’ve written: your entries, your nights, session types.")
-            } else if results.hits.isEmpty {
+            } else if results.hits.isEmpty && results.locked == 0 {
                 note("No matches for “\(query.trimmingCharacters(in: .whitespacesAndNewlines))”.")
             } else {
-                Text(Self.countLabel(results))
-                    .font(.system(size: 14))
-                    .foregroundStyle(Theme.textSecondary)
-                    .padding(.bottom, 4)
+                if !results.hits.isEmpty {
+                    Text(Self.countLabel(results))
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.textSecondary)
+                        .padding(.bottom, 4)
+                }
                 ForEach(results.hits) { hit in
                     row(hit, terms: terms)
                 }
                 if results.hidden > 0 {
                     note("\(results.hidden) more not shown — add a word to narrow it down.")
+                        .padding(.top, 8)
+                }
+                if let lockedBefore, results.locked > 0 {
+                    LockedRowsNote(count: results.locked, noun: "match", lockedBefore: lockedBefore,
+                                   plural: "matches")
                         .padding(.top, 8)
                 }
             }

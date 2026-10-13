@@ -118,6 +118,8 @@ struct DayView: View {
                     DayColumns(state: state, day: state.selectedDay,
                                pageWidth: size.width, viewportHeight: size.height,
                                now: context.date, tabsOnTop: tabsOnTop)
+                        .historyLock(state.isHistoryLocked(from: state.selectedDay, now: context.date),
+                                     state: state)
                 }
             }
         }
