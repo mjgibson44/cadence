@@ -1,3 +1,4 @@
+import Security
 import StoreKit
 import StoreKitTest
 import XCTest
@@ -155,6 +156,10 @@ final class UnlockTests: XCTestCase {
 
     @MainActor
     func testBuyingUnlocksAndARefundLocksAgain() async throws {
+        // StoreKitTest's daemon refuses a host with no team signature: every
+        // session call fails and the purchase comes back `notEntitled`. CI
+        // tests unsigned, so this runs in signed local runs only.
+        try XCTSkipUnless(Self.hostIsTeamSigned(), "StoreKitTest needs a team-signed test host")
         let url = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "Lantern", withExtension: "storekit"))
         let session = try SKTestSession(contentsOf: url)
         session.resetToDefaultState()
@@ -193,6 +198,20 @@ final class UnlockTests: XCTestCase {
         try session.refundTransaction(identifier: transaction.identifier)
         await settle(store, purchased: false)
         XCTAssertFalse(store.isPurchased)
+    }
+
+    /// Whether the app hosting the tests carries a team's signature, rather
+    /// than the linker's ad-hoc one a `CODE_SIGNING_ALLOWED=NO` build gets.
+    private static func hostIsTeamSigned() -> Bool {
+        var code: SecCode?
+        var staticCode: SecStaticCode?
+        var info: CFDictionary?
+        guard SecCodeCopySelf([], &code) == errSecSuccess, let code,
+              SecCodeCopyStaticCode(code, [], &staticCode) == errSecSuccess, let staticCode,
+              SecCodeCopySigningInformation(staticCode, SecCSFlags(rawValue: kSecCSSigningInformation),
+                                            &info) == errSecSuccess,
+              let info = info as? [String: Any] else { return false }
+        return info[kSecCodeInfoTeamIdentifier as String] != nil
     }
 
     /// StoreKitTest records a purchase or refund a beat before
