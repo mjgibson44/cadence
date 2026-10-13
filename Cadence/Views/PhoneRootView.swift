@@ -176,10 +176,9 @@ private struct PhonePage: View {
             ModePage(state: state, mode: page)
                 .background(Theme.background.ignoresSafeArea())
                 .modifier(ScrollAwayTitle(title: page.label, drawsInBar: page.isTab))
-                // Search and Settings first: the bar lays the trailing
-                // items out last-applied first, and Edit goes before them.
-                // Notes has its own search field under its title.
-                .phoneUtilityButtons(state, showsSearch: page != .notes)
+                // Settings first: the bar lays the trailing items out
+                // last-applied first, and Edit goes before it.
+                .phoneUtilityButtons(state)
                 .toolbar {
                     if page == .habit {
                         ToolbarItem(placement: .topBarTrailing) {
@@ -421,21 +420,11 @@ extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
 }
 
 extension View {
-    /// Search and Settings as one small pair in the corner of a page's bar.
-    func phoneUtilityButtons(_ state: AppState, showsSearch: Bool = true) -> some View {
+    /// Settings in the corner of a page's bar. Search lives on the Notes
+    /// page, under its title — the one place it's worth having.
+    func phoneUtilityButtons(_ state: AppState) -> some View {
         toolbar {
-            // One group, so the 26 releases draw the two as a single small
-            // bar rather than two separate circles.
             ToolbarItemGroup(placement: .topBarTrailing) {
-                if showsSearch {
-                    Button {
-                        state.openUtility(.search)
-                    } label: {
-                        Image(systemName: "magnifyingglass")
-                            .foregroundStyle(Theme.textPrimary)
-                    }
-                    .accessibilityLabel("Search")
-                }
                 Button {
                     state.openUtility(.settings)
                 } label: {

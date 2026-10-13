@@ -50,13 +50,13 @@ struct GlassIconButton: View {
     }
 }
 
-/// Search and Settings as one small glass pair — in the corner of every page.
+/// Settings, in small glass in the corner of every page. Search lives on the
+/// Notes page, the one place it's worth having.
 struct UtilityButtons: View {
     let state: AppState
 
     var body: some View {
         HStack(spacing: 0) {
-            GlassIconButton(symbol: "magnifyingglass", label: "Search") { state.openUtility(.search) }
             GlassIconButton(symbol: "gearshape", label: "Settings") { state.openUtility(.settings) }
         }
         .padding(.horizontal, 4)
