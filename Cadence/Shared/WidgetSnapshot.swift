@@ -56,6 +56,26 @@ struct WidgetSnapshot: Codable, Equatable {
     var dayTotals: [[TypeMinutes]]
     /// Everything on record, for the Summary card.
     var allTime: AllTimeBrief
+    /// The free fortnight's first day, while Lantern isn't unlocked and the
+    /// days before it are held back. Those days are left out of everything
+    /// above — not just undrawn — and the widgets put a panel where they'd
+    /// be. Nil when nothing is locked, and in snapshots from before there
+    /// was anything to lock.
+    var lockedBeforeKey: String? = nil
+
+    /// How many of the last `count` days, ending today, are locked.
+    func lockedCount(lastDays count: Int) -> Int {
+        guard let lockedBeforeKey, let lockedBefore = DayKey.date(for: lockedBeforeKey),
+              let today = DayKey.date(for: todayKey),
+              let open = Calendar.current.dateComponents([.day], from: lockedBefore, to: today).day
+        else { return 0 }
+        return max(0, min(count, count - (open + 1)))
+    }
+
+    /// What a widget's panel says, standing in for the locked days.
+    var lockedMessage: String? {
+        lockedBeforeKey.flatMap(DayKey.date(for:)).map(LockedDays.message(before:))
+    }
 
     // MARK: - Reading it
 

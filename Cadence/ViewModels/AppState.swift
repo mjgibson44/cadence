@@ -160,6 +160,28 @@ final class AppState {
                                      habitStore: habitStore)
     }
 
+    /// Everything back to the first day shows: bought, or early.
+    var hasFullHistory: Bool {
+        unlockStore.hasFullHistory(firstRecordedDay: firstRecordedDay)
+    }
+
+    /// The first day shown in full, while anything before it is locked —
+    /// see `HistoryWindow`. Nil when nothing is.
+    func historyLockedBefore(now: Date = Date()) -> Date? {
+        let first = firstRecordedDay
+        return HistoryWindow.lockedBefore(firstRecordedDay: first,
+                                          hasFullHistory: unlockStore.hasFullHistory(firstRecordedDay: first),
+                                          today: now)
+    }
+
+    /// Whether a page running `start` through `end` — one day, if no end is
+    /// given — falls wholly before the window, and so waits behind the
+    /// unlock card rather than showing any of itself.
+    func isHistoryLocked(from start: Date, through end: Date? = nil, now: Date = Date()) -> Bool {
+        guard let lockedBefore = historyLockedBefore(now: now) else { return false }
+        return Calendar.current.startOfDay(for: end ?? start) < lockedBefore
+    }
+
     /// Jumps to one day on the Day page from wherever the app was — a search
     /// hit tapped, say. Closes whatever panel was open, since the day is
     /// what was asked for.
@@ -278,6 +300,8 @@ final class AppState {
     let pilotLog: PilotLog
     /// The ideal day, one per day type.
     let dayTemplateStore: DayTemplateStore
+    /// The one purchase, and who doesn't need it.
+    let unlockStore: UnlockStore
 
     // MARK: - The day's plan
     /// Today's plan, once the day has been started. Never edited: recomputed
@@ -409,9 +433,11 @@ final class AppState {
         // write its fixtures into the real files.
         dayContextStore: DayContextStore = DayContextStore(persisted: !SyncService.isRunningTests),
         pilotLog: PilotLog = PilotLog(fileURL: SyncService.isRunningTests ? nil : PilotLog.defaultURL),
-        dayTemplateStore: DayTemplateStore = DayTemplateStore(persisted: !SyncService.isRunningTests)
+        dayTemplateStore: DayTemplateStore = DayTemplateStore(persisted: !SyncService.isRunningTests),
+        unlockStore: UnlockStore = UnlockStore()
     ) {
         self.preferences = preferences
+        self.unlockStore = unlockStore
         self.dayContextStore = dayContextStore
         self.pilotLog = pilotLog
         self.dayTemplateStore = dayTemplateStore
@@ -439,6 +465,8 @@ final class AppState {
         idleNudger.attach(to: self)
         idleNudger.start()
         adoptOnboardingStateForExistingInstalls()
+        // Bought, refunded or previewing changes what the widgets may show.
+        unlockStore.onChange = { [weak self] in self?.publishWidgetSnapshot() }
         // After restorePosture: a clock adopted from another device brings its
         // own ratio, and this device's setting is what should win between
         // sessions. Re-applied on every later change through the callback.
@@ -564,7 +592,8 @@ final class AppState {
         let snapshot = WidgetBridge.snapshot(
             statsStore: statsStore, habitStore: habitStore, sleepStore: sleepStore,
             sessionTypeStore: sessionTypeStore,
-            active: activeSession, suggestion: suggestedNextSession()
+            active: activeSession, suggestion: suggestedNextSession(),
+            lockedBefore: historyLockedBefore()
         )
         if immediately {
             WidgetBridge.publishNow(snapshot)
@@ -711,6 +740,7 @@ final class AppState {
         // case that needs it.
         publishWidgetSnapshot(immediately: true)
         AppState.refreshSiriPhrases()
+        unlockStore.start()
 
         // On a first run these wait for the end of onboarding: two system
         // permission sheets over a window the user hasn't seen yet explain

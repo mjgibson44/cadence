@@ -61,7 +61,7 @@ final class WidgetRenderTests: XCTestCase {
 
     /// The same data the mockups were drawn against: mid-way through a
     /// 50-minute Focus session on Wednesday 16 September, 2:11pm.
-    private func seeded() -> (WidgetSnapshot, Date) {
+    private func seeded(locked: Bool = false) -> (WidgetSnapshot, Date) {
         let calendar = Calendar.current
         let todayStart = calendar.startOfDay(for: Date())
         let now = todayStart.addingTimeInterval(14 * 3600 + 11 * 60)
@@ -158,8 +158,39 @@ final class WidgetRenderTests: XCTestCase {
             suggestion: SessionSuggestion(
                 config: types.config(for: "move")!, minutes: 15,
                 reason: "It’s been 47 min since your last break"),
+            lockedBefore: locked ? HistoryWindow.start(today: now) : nil,
             now: now)
         return (snapshot, now)
+    }
+
+    // MARK: - Locked
+
+    /// The medium Home-card widgets for someone past their free fortnight
+    /// who hasn't unlocked: the locked days aren't in the snapshot at all,
+    /// and a panel says so where they'd be drawn.
+    func testRenderLockedWidgets() {
+        let (snapshot, now) = seeded(locked: true)
+        XCTAssertEqual(snapshot.lockedCount(lastDays: WidgetSnapshot.windowLength), 14)
+        XCTAssertEqual(snapshot.lockedCount(lastDays: WidgetSnapshot.windowLength / 2), 0)
+        // Nothing from before the fortnight was written out.
+        XCTAssertTrue(snapshot.nights.prefix(14).allSatisfy { $0 == nil })
+        XCTAssertTrue(snapshot.dayTotals.prefix(14).allSatisfy(\.isEmpty))
+        XCTAssertTrue(snapshot.habits.allSatisfy { !$0.trail.prefix(14).contains(true) })
+        // The Summary widget adds up the open fortnight alone.
+        XCTAssertEqual(snapshot.allTime.dayCount, 14)
+
+        let entry = CadenceEntry(date: now, snapshot: snapshot)
+        render(HabitTrailView(entry: entry, familyOverride: .systemMedium), "locked-habits-medium",
+               size: Family.medium)
+        render(SleepCardView(entry: entry, familyOverride: .systemMedium), "locked-sleep-medium",
+               size: Family.medium)
+        render(SessionsCardView(entry: entry, familyOverride: .systemMedium), "locked-sessions-medium",
+               size: Family.medium)
+        render(SummaryCardView(entry: entry, familyOverride: .systemMedium), "locked-summary-medium",
+               size: Family.medium)
+        // The small ones show the fortnight alone, and so nothing's locked.
+        render(HabitTrailView(entry: entry, familyOverride: .systemSmall), "locked-habits-small",
+               size: Family.small)
     }
 
     // MARK: - Every family

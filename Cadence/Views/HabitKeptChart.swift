@@ -11,6 +11,7 @@ struct HabitKeptChart: View {
     let habits: [Habit]
     let period: PeriodRow
     let now: Date
+    var lockedBefore: Date? = nil
 
     var body: some View {
         let today = Calendar.current.startOfDay(for: now)
@@ -23,6 +24,7 @@ struct HabitKeptChart: View {
         StackedBarChart(
             title: "Habits kept a day",
             buckets: buckets, unit: .day,
+            lockedBefore: lockedBefore,
             ceiling: Double(ceiling),
             yTicks: ChartData.wholeTicks(ceiling).map(Double.init),
             axisLabel: { "\(Int($0))" },
@@ -64,6 +66,10 @@ struct StackedBarChart: View {
     let buckets: [ChartBucket]
     /// What one bar covers.
     let unit: Calendar.Component
+    /// Bars starting before this are the locked days: not drawn — a panel
+    /// saying why takes their place — and passed over by a tap or the
+    /// pointer, so their figures aren't said either.
+    var lockedBefore: Date? = nil
     /// The top of the scale, or nil to fit the tallest bar.
     var ceiling: Double? = nil
     /// Where the scale's lines go, or nil to let the chart choose.
@@ -77,7 +83,9 @@ struct StackedBarChart: View {
 
     var body: some View {
         let calendar = Calendar.current
-        let top = max(ceiling ?? (buckets.map(\.total).max() ?? 0), 1)
+        // Scaled to the open bars alone, so the locked days' tallest can't
+        // be read off the axis.
+        let top = max(ceiling ?? (buckets.filter { !isLocked($0.date) }.map(\.total).max() ?? 0), 1)
         let domainEnd = buckets.last.flatMap { calendar.date(byAdding: unit, value: 1, to: $0.date) }
         let selected = selectedDate.flatMap(bucket(containing:))
 
@@ -102,7 +110,18 @@ struct StackedBarChart: View {
                 let slot = geo.size.width / CGFloat(max(1, buckets.count))
                 let barWidth = max(1.5, min(18, slot * 0.7))
                 Chart {
-                    ForEach(buckets) { bucket in
+                    if let lockedBefore, let first = buckets.first?.date, first < lockedBefore {
+                        RectangleMark(xStart: .value("Date", first), xEnd: .value("Date", lockedBefore),
+                                      yStart: .value("Value", 0), yEnd: .value("Value", top))
+                            .foregroundStyle(Theme.cellEmpty.opacity(0.6))
+                            .cornerRadius(6)
+                            .annotation(position: .overlay, alignment: .center) {
+                                Label(LockedDays.message(before: lockedBefore), systemImage: "lock.fill")
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(Theme.textSecondary)
+                            }
+                    }
+                    ForEach(buckets.filter { !isLocked($0.date) }) { bucket in
                         ForEach(bucket.segments) { segment in
                             BarMark(x: .value("Date", bucket.date, unit: unit),
                                     y: .value("Value", segment.value),
@@ -172,10 +191,16 @@ struct StackedBarChart: View {
         }
     }
 
+    private func isLocked(_ date: Date) -> Bool {
+        lockedBefore.map { date < $0 } ?? false
+    }
+
     /// The bar a moment falls in: the last one starting at or before it, as
-    /// long as the moment is inside that bar's day, week or month.
+    /// long as the moment is inside that bar's day, week or month — and the
+    /// bar isn't one of the locked days.
     private func bucket(containing date: Date) -> ChartBucket? {
         guard let bucket = buckets.last(where: { $0.date <= date }),
+              !isLocked(bucket.date),
               let end = Calendar.current.date(byAdding: unit, value: 1, to: bucket.date),
               date < end else { return nil }
         return bucket

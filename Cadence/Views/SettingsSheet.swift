@@ -261,6 +261,8 @@ struct SettingsContent: View {
         startupSection.settingsSection()
         sectionDivider
         #endif
+        UnlockSettingsSection(state: state).settingsSection()
+        sectionDivider
         syncSection.settingsSection()
         sectionDivider
         resetSection.settingsSection()
