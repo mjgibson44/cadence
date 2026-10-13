@@ -119,12 +119,18 @@ struct NotesList: View {
     var body: some View {
         let terms = EntrySearch.terms(in: query)
         let kind = { (entry: SessionEntry) in DaySummary.kind(of: entry, types: state.sessionTypeStore) }
+        // Before the unlock, the days past the free window keep their notes
+        // to themselves, as Search does: counted, not shown.
+        let lockedBefore = state.historyLockedBefore()
+        let everyDay = NotesArchive.filtered(NotesArchive.days(state: state), query: query, kind: kind)
+        let days = everyDay.filter { day in lockedBefore.map { day.date >= $0 } ?? true }
+        let lockedNotes = everyDay.filter { day in lockedBefore.map { day.date < $0 } ?? false }
+            .reduce(0) { $0 + $1.notes.count }
         let all = NotesArchive.days(state: state)
-        let days = NotesArchive.filtered(all, query: query, kind: kind)
         LazyVStack(alignment: .leading, spacing: 28) {
             if all.isEmpty {
                 message("Nothing written yet. A note added with +, or written about a session or a night, lands here.")
-            } else if days.isEmpty {
+            } else if days.isEmpty && lockedNotes == 0 {
                 message("No notes match “\(query.trimmingCharacters(in: .whitespacesAndNewlines))”.")
             } else {
                 if !terms.isEmpty {
@@ -160,6 +166,9 @@ struct NotesList: View {
                             }
                         }
                     }
+                }
+                if let lockedBefore, lockedNotes > 0 {
+                    LockedRowsNote(count: lockedNotes, noun: "note", lockedBefore: lockedBefore)
                 }
             }
         }

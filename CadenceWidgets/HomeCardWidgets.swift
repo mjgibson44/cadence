@@ -98,16 +98,41 @@ struct HabitTrailView: View {
             // The figure is over every habit picked — or every habit, if
             // none were — not just the rows there's room to draw.
             let chosen = entry.habits(limit: .max)
+            // Locked days aren't in the snapshot; the figure is out of the
+            // open ones.
+            let locked = snapshot.lockedCount(lastDays: dayCount)
             let kept = chosen.reduce(0) { $0 + $1.trail.suffix(dayCount).filter { $0 }.count }
-            let possible = chosen.count * dayCount
+            let possible = chosen.count * (dayCount - locked)
+            let shown = Array(chosen.prefix(habitLimit))
+            let column = streakWidth(for: shown)
             CardWidgetFace {
                 CardWidgetFigure(value: "\(Self.percent(kept, of: possible))%",
                                  caption: "kept · \(kept) of \(possible)")
-                let shown = Array(chosen.prefix(habitLimit))
-                let column = streakWidth(for: shown)
-                VStack(spacing: gap) {
-                    ForEach(shown) { habit in
-                        row(habit, streakColumn: column)
+                // The icons in a column of their own, so one panel can
+                // stand in for every habit's locked days at once; the
+                // streaks in another, closing each row.
+                HStack(spacing: 6) {
+                    VStack(spacing: gap) {
+                        ForEach(shown) { habit in
+                            TypeIcon(symbol: habit.icon, size: 11)
+                                .foregroundStyle(habit.color)
+                                .frame(width: 13)
+                                .frame(maxHeight: 12)
+                        }
+                    }
+                    VStack(spacing: gap) {
+                        ForEach(shown) { habit in
+                            cells(habit)
+                        }
+                    }
+                    .lockingLeading(locked, of: dayCount, gap: cellGap,
+                                    message: snapshot.lockedMessage ?? "")
+                    VStack(spacing: gap) {
+                        ForEach(shown) { habit in
+                            StreakChip(streak: habit.streak, color: habit.color, width: column,
+                                       fontSize: 9, height: 12)
+                                .frame(maxHeight: 12)
+                        }
                     }
                 }
                 .frame(maxHeight: .infinity, alignment: .top)
@@ -117,20 +142,15 @@ struct HabitTrailView: View {
         }
     }
 
-    private func row(_ habit: HabitBrief, streakColumn: CGFloat) -> some View {
-        HStack(spacing: 6) {
-            TypeIcon(symbol: habit.icon, size: 11)
-                .foregroundStyle(habit.color)
-                .frame(width: 13)
-            HStack(spacing: isWide ? gap : 2.5) {
-                ForEach(Array(habit.trail.suffix(dayCount).enumerated()), id: \.offset) { _, kept in
-                    RoundedRectangle(cornerRadius: 1.5)
-                        .fill(kept ? habit.color : Theme.widgetCellEmpty)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
+    private var cellGap: CGFloat { isWide ? gap : 2.5 }
+
+    private func cells(_ habit: HabitBrief) -> some View {
+        HStack(spacing: cellGap) {
+            ForEach(Array(habit.trail.suffix(dayCount).enumerated()), id: \.offset) { _, kept in
+                RoundedRectangle(cornerRadius: 1.5)
+                    .fill(kept ? habit.color : Theme.widgetCellEmpty)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            StreakChip(streak: habit.streak, color: habit.color, width: streakColumn,
-                       fontSize: 9, height: 12)
         }
         .frame(maxHeight: 12)
     }
@@ -173,6 +193,8 @@ struct SleepCardView: View {
                 CardWidgetFigure(value: (nights.last ?? nil).map(TimeFormatting.durationLabel) ?? "—",
                                  caption: "last night")
                 NightBars(nights: nights, gap: isWide ? 2.5 : 2, empty: Theme.widgetCellEmpty)
+                    .lockingLeading(snapshot.lockedCount(lastDays: count), of: count, gap: isWide ? 2.5 : 2,
+                                    message: snapshot.lockedMessage ?? "")
                     .frame(maxHeight: .infinity)
             }
         } else {
@@ -210,14 +232,18 @@ struct SessionsCardView: View {
             let count = windowDays(wide: isWide)
             let totals = Array(snapshot.dayTotals.suffix(count))
             // Every day of a rolling window has been lived, so the average is
-            // over all of them, as the card's is.
-            let average = totals.reduce(0) { $0 + $1.reduce(0) { $0 + $1.minutes } } / max(1, count)
+            // over all of them, as the card's is — all the open ones, while
+            // some are locked.
+            let locked = snapshot.lockedCount(lastDays: count)
+            let average = totals.reduce(0) { $0 + $1.reduce(0) { $0 + $1.minutes } } / max(1, count - locked)
             CardWidgetFace {
                 CardWidgetFigure(value: TimeFormatting.durationLabel(minutes: average),
                                  caption: "a day")
                 StackedDayBars(totals: totals,
                                color: { snapshot.type($0)?.color ?? Theme.textSecondary },
                                empty: Theme.widgetCellEmpty)
+                    .lockingLeading(locked, of: count, gap: count > 20 ? 2 : 3,
+                                    message: snapshot.lockedMessage ?? "")
                     .frame(maxHeight: .infinity)
             }
         } else {
@@ -253,12 +279,15 @@ struct SummaryCardView: View {
     var body: some View {
         if let snapshot = entry.snapshot {
             let all = snapshot.allTime
+            // Locked, the snapshot's totals are the open fortnight's.
+            let isLocked = snapshot.lockedBeforeKey != nil
             let types = all.types.prefix(5)
                 .compactMap { item in snapshot.type(item.typeId).map { (type: $0, minutes: item.minutes) } }
             let largest = max(1, types.first?.minutes ?? 1)
             CardWidgetFace {
                 CardWidgetFigure(value: "\(Self.hours(all.totalMinutes))h",
-                                 caption: "since \(since(all.startKey))")
+                                 caption: isLocked ? "last \(LockedDays.freeDays) days"
+                                                   : "since \(since(all.startKey))")
                 VStack(spacing: 7) {
                     ForEach(types, id: \.type.id) { item in
                         row(item.type, minutes: item.minutes, of: largest)
@@ -266,6 +295,11 @@ struct SummaryCardView: View {
                 }
                 .padding(.top, 4)
                 .frame(maxHeight: .infinity, alignment: .top)
+                if isLocked, isWide {
+                    Label("Unlock in Lantern to see all time", systemImage: "lock.fill")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Theme.textSecondary)
+                }
             }
         } else {
             WidgetEmptyState()

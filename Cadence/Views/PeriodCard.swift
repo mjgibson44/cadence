@@ -194,17 +194,24 @@ struct PeriodCard: View {
     /// being lived, where the figures stop at today: the stretch it draws.
     /// Nil for the period itself.
     var chartPeriod: PeriodRow? = nil
+    /// The free fortnight's first day, while the days before it are locked:
+    /// the figures come from the open days alone, and the locked days aren't
+    /// drawn. See `HistoryWindow`.
+    var lockedBefore: Date? = nil
 
     private var layout: PeriodLayout {
         PeriodLayout(kind: kind, pageWidth: pageWidth)
     }
 
     var body: some View {
-        let stats = PeriodSummary.stats(period: period, habitStore: state.habitStore,
+        // A stretch with no open days at all is behind the unlock card and
+        // never drawn; the whole stretch is only a fallback.
+        let open = period.opening(from: lockedBefore) ?? period
+        let stats = PeriodSummary.stats(period: open, habitStore: state.habitStore,
                                         sleepStore: state.sleepStore, today: now)
         let features = state.preferences
         let types = features.sessionsEnabled
-            ? PeriodSummary.typeStats(period: period, statsByDay: statsByDay,
+            ? PeriodSummary.typeStats(period: open, statsByDay: statsByDay,
                                       averageOver: layout.averageUnitDays, today: now)
             : []
         // Overall is sleep over habits; with both switched off it has
@@ -228,7 +235,8 @@ struct PeriodCard: View {
             if case .summary(let range) = kind, !SummaryChart.Metric.available(features).isEmpty {
                 if showsOverall { sectionRule }
                 SummaryChart(state: state, range: range, period: chartPeriod ?? period,
-                             statsByDay: statsByDay, width: layout.contentWidth, now: now)
+                             statsByDay: statsByDay, width: layout.contentWidth, now: now,
+                             lockedBefore: lockedBefore)
                     .frame(width: layout.contentWidth)
             }
 
@@ -641,8 +649,15 @@ struct PeriodCard: View {
     /// timelines. The longer windows put extra air in front of each Monday, so
     /// the stack reads as weeks.
     private var dayRows: some View {
-        VStack(alignment: .leading, spacing: PeriodLayout.dayRowGap) {
-            ForEach(Array(period.days.enumerated()), id: \.element.id) { index, day in
+        let isLocked = { (day: DayRow) in lockedBefore.map { day.date < $0 } ?? false }
+        let locked = period.days.filter(isLocked).count
+        return VStack(alignment: .leading, spacing: PeriodLayout.dayRowGap) {
+            if let lockedBefore, locked > 0 {
+                LockedRowsNote(count: locked, noun: "day", lockedBefore: lockedBefore)
+                    .padding(.bottom, 6)
+            }
+            ForEach(Array(period.days.enumerated()).filter { !isLocked($0.element) },
+                    id: \.element.id) { index, day in
                 dayRow(day)
                     .padding(.top, kind.breaksIntoWeeks && index > 0 && day.startsWeek
                              ? PeriodLayout.weekBreakGap : 0)

@@ -84,6 +84,15 @@ struct HomeCards: View {
                     TodayCard(state: state, snapshot: snapshot, now: now)
                         .gridCellColumns(2)
                 }
+                // Once there's more than a fortnight behind them, the cards
+                // below hold back what's before it; this says why, and how to
+                // see it.
+                if let lockedBefore = state.historyLockedBefore(now: now) {
+                    GridRow {
+                        UnlockStrip(state: state, lockedBefore: lockedBefore)
+                            .gridCellColumns(2)
+                    }
+                }
                 // Four weeks of days a row needs the page's whole width.
                 if features.habitsEnabled {
                     GridRow {
@@ -228,22 +237,32 @@ private struct HabitsCard: View {
 
     var body: some View {
         let habits = snapshot.habits
+        let locked = TrailingRows.row(days: Self.days, today: now)
+            .lockedCount(before: state.historyLockedBefore(now: now))
+        let kept = keptTicks(openDays: Self.days - locked)
         HomeCard(state: state, page: .habit, tint: Theme.typePurple, trailing: "\(Self.days) days") {
             if habits.isEmpty {
                 Text("Add a habit from Habits ▸ Edit to see its last four weeks here.")
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.textSecondary)
             } else {
-                let possible = habits.count * Self.days
+                // Locked, out of the open fortnight's days alone.
+                let possible = habits.count * (Self.days - locked)
                 let column = streakWidth(for: habits)
                 Figure(value: "\(Self.percent(kept, of: possible))%",
                        caption: "kept · \(kept) of \(possible)")
-                VStack(spacing: Self.cellGap) {
-                    ForEach(habits) { habit in
-                        HStack(spacing: 6) {
+                // The icons in a column of their own, so one panel can stand
+                // in for every habit's locked days at once.
+                HStack(spacing: 6) {
+                    VStack(spacing: Self.cellGap) {
+                        ForEach(habits) { habit in
                             TypeIcon(symbol: habit.icon, size: 12)
                                 .foregroundStyle(habit.color)
-                                .frame(width: 14)
+                                .frame(width: 14, height: 13)
+                        }
+                    }
+                    VStack(spacing: Self.cellGap) {
+                        ForEach(habits) { habit in
                             HStack(spacing: Self.cellGap) {
                                 ForEach(Array(habit.trail.suffix(Self.days).enumerated()), id: \.offset) { _, kept in
                                     RoundedRectangle(cornerRadius: 1.5)
@@ -252,6 +271,15 @@ private struct HabitsCard: View {
                                         .frame(height: 13)
                                 }
                             }
+                        }
+                    }
+                    .lockingLeading(locked, of: Self.days, gap: Self.cellGap,
+                                    message: state.historyLockedBefore(now: now)
+                                        .map(LockedDays.message(before:)) ?? "")
+                    // Each habit's streak closing its row, in a column of
+                    // its own so the locked panel only covers days.
+                    VStack(spacing: Self.cellGap) {
+                        ForEach(habits) { habit in
                             StreakChip(streak: habit.streak, color: habit.color, width: column,
                                        fontSize: 10, height: 13)
                         }
@@ -271,9 +299,10 @@ private struct HabitsCard: View {
         whole == 0 ? 0 : Int((Double(part) / Double(whole) * 100).rounded())
     }
 
-    /// Ticks across the four weeks, today's included.
-    private var kept: Int {
-        snapshot.habits.reduce(0) { $0 + $1.trail.suffix(Self.days).filter { $0 }.count }
+    /// Ticks across the open days of the four weeks — all of them, unless
+    /// some are locked — today's included.
+    private func keptTicks(openDays: Int) -> Int {
+        snapshot.habits.reduce(0) { $0 + $1.trail.suffix(Self.days).suffix(openDays).filter { $0 }.count }
     }
 }
 
@@ -411,8 +440,22 @@ private struct SleepCard: View {
                    caption: "Last night")
             Spacer(minLength: 0)
             NightBars(nights: nights.map(\.minutes), gap: HabitsCard.cellGap)
+                .lockingLeading(lockedCount(nights), of: nights.count, gap: HabitsCard.cellGap,
+                                message: lockedMessage)
                 .frame(height: 96)
         }
+    }
+}
+
+extension SleepCard {
+    /// The nights before the free fortnight, which a panel stands in for.
+    fileprivate func lockedCount(_ nights: [HomeSummary.Night]) -> Int {
+        guard let lockedBefore = state.historyLockedBefore(now: now) else { return 0 }
+        return nights.filter { $0.date < lockedBefore }.count
+    }
+
+    fileprivate var lockedMessage: String {
+        state.historyLockedBefore(now: now).map(LockedDays.message(before:)) ?? ""
     }
 }
 
@@ -432,14 +475,21 @@ private struct WindowCard: View {
         let totals = HomeSummary.dayTotals(period: period, statsByDay: statsByDay,
                                            typeOrder: state.sessionTypeStore.orderedTypes.map(\.id),
                                            today: now)
+        // Locked, the average is the open fortnight's.
+        let lockedBefore = state.historyLockedBefore(now: now)
+        let locked = period.lockedCount(before: lockedBefore)
+        let open = period.opening(from: lockedBefore) ?? period
         HomeCard(state: state, page: page, tint: Theme.accent) {
             Figure(value: TimeFormatting.durationLabel(
-                        minutes: HomeSummary.dailyAverage(totals, period: period, today: now)),
+                        minutes: HomeSummary.dailyAverage(Array(totals.suffix(open.days.count)),
+                                                          period: open, today: now)),
                    caption: "A day")
             Spacer(minLength: 0)
             StackedDayBars(totals: totals,
                            color: { state.sessionTypeStore.displayConfig(for: $0)?.color
                                     ?? Theme.textSecondary })
+                .lockingLeading(locked, of: totals.count, gap: totals.count > 20 ? 2 : 3,
+                                message: lockedBefore.map(LockedDays.message(before:)) ?? "")
                 .frame(height: 46)
         }
     }
@@ -456,7 +506,9 @@ private struct NotesCard: View {
     static let shown = 3
 
     var body: some View {
-        let days = NotesArchive.days(state: state)
+        // Only the open days' notes, before the unlock.
+        let lockedBefore = state.historyLockedBefore(now: now)
+        let days = NotesArchive.days(state: state).filter { day in lockedBefore.map { day.date >= $0 } ?? true }
         let count = days.reduce(0) { $0 + $1.notes.count }
         // Newest first: the days are, and within a day the last written is
         // the newest.
@@ -515,46 +567,61 @@ private struct AllTimeCard: View {
     let now: Date
 
     var body: some View {
-        let period = AllTimeRows.row(from: state.firstRecordedDay, today: now)
+        // Locked, the card adds up the open fortnight rather than
+        // everything on record, and says what unlocking would add.
+        let lockedBefore = state.historyLockedBefore(now: now)
+        let everything = AllTimeRows.row(from: state.firstRecordedDay, today: now)
+        let period = everything.opening(from: lockedBefore) ?? everything
         let all = PeriodSummary.typeStats(period: period, statsByDay: statsByDay,
                                           averageOver: 1, today: now)
         let types = Array(all.prefix(4))
         let total = all.reduce(0) { $0 + $1.totalMinutes }
         HomeCard(state: state, page: .summary, tint: Theme.accent,
-                 trailing: "Since " + PeriodRows.rangeLabel(from: period.start, to: period.start, today: now)) {
-            Figure(value: "\(Self.hours(total))h", caption: "Logged over \(period.days.count) days")
-            VStack(spacing: 8) {
-                ForEach(types) { stat in
-                    if let config = state.sessionTypeStore.displayConfig(for: stat.id) {
-                        HStack(spacing: 8) {
-                            TypeIcon(symbol: config.icon, size: 14)
-                                .foregroundStyle(config.color)
-                                .frame(width: 16)
-                            Text(config.name)
-                                .font(.system(size: 14))
-                                .foregroundStyle(Theme.textSecondary)
-                                .lineLimit(1)
-                                .frame(width: 76, alignment: .leading)
-                            GeometryReader { geo in
-                                ZStack(alignment: .leading) {
-                                    RoundedRectangle(cornerRadius: 3).fill(Theme.cellEmpty)
-                                    RoundedRectangle(cornerRadius: 3)
-                                        .fill(config.color)
-                                        .frame(width: geo.size.width * Double(stat.totalMinutes)
-                                               / Double(max(1, types.first?.totalMinutes ?? 1)))
+                 trailing: lockedBefore != nil
+                    ? "Last \(HistoryWindow.days) days"
+                    : "Since " + PeriodRows.rangeLabel(from: period.start, to: period.start, today: now)) {
+            Group {
+                Figure(value: "\(Self.hours(total))h", caption: "Logged over \(period.days.count) days")
+                VStack(spacing: 8) {
+                    ForEach(types) { stat in
+                        if let config = state.sessionTypeStore.displayConfig(for: stat.id) {
+                            HStack(spacing: 8) {
+                                TypeIcon(symbol: config.icon, size: 14)
+                                    .foregroundStyle(config.color)
+                                    .frame(width: 16)
+                                Text(config.name)
+                                    .font(.system(size: 14))
+                                    .foregroundStyle(Theme.textSecondary)
+                                    .lineLimit(1)
+                                    .frame(width: 76, alignment: .leading)
+                                GeometryReader { geo in
+                                    ZStack(alignment: .leading) {
+                                        RoundedRectangle(cornerRadius: 3).fill(Theme.cellEmpty)
+                                        RoundedRectangle(cornerRadius: 3)
+                                            .fill(config.color)
+                                            .frame(width: geo.size.width * Double(stat.totalMinutes)
+                                                   / Double(max(1, types.first?.totalMinutes ?? 1)))
+                                    }
                                 }
+                                .frame(height: 10)
+                                Text("\(Self.hours(stat.totalMinutes))h")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(Theme.textPrimary)
+                                    .frame(width: 52, alignment: .trailing)
                             }
-                            .frame(height: 10)
-                            Text("\(Self.hours(stat.totalMinutes))h")
-                                .font(.system(size: 14, weight: .semibold))
-                                .monospacedDigit()
-                                .foregroundStyle(Theme.textPrimary)
-                                .frame(width: 52, alignment: .trailing)
                         }
                     }
                 }
+                .padding(.top, 2)
+                if lockedBefore != nil {
+                    Label("Unlock to see everything since \(UnlockCard.dayLabel(everything.start, today: now))",
+                          systemImage: "lock.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.textSecondary)
+                        .padding(.top, 4)
+                }
             }
-            .padding(.top, 2)
         }
     }
 

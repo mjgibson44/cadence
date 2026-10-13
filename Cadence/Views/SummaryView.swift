@@ -85,16 +85,24 @@ struct SummaryView: View {
                 // interaction — and so the stretch rolls over at midnight.
                 TimelineView(.periodic(from: .now, by: 60)) { context in
                     let full = range.period(offset: offset, today: context.date)
+                    let lockedBefore = state.historyLockedBefore(now: context.date)
+                    let isLocked = isLocked(full, lockedBefore: lockedBefore)
+                    let width = DaySummaryLayout.contentWidth(pageWidth: size.width)
                     VStack(spacing: 0) {
                         controls(full)
-                            .frame(width: DaySummaryLayout.contentWidth(pageWidth: size.width),
-                                   alignment: .leading)
+                            .frame(width: width, alignment: .leading)
                             .padding(.top, 16)
+                        if let lockedBefore, !isLocked, full.start < lockedBefore {
+                            UnlockStrip(state: state, lockedBefore: lockedBefore)
+                                .frame(width: width)
+                                .padding(.top, 16)
+                        }
                         PeriodCard(state: state, kind: .summary(range),
                                    period: SummaryRange.elapsed(full, today: context.date),
                                    statsByDay: SummaryView.statsByDay(state),
                                    pageWidth: size.width, now: context.date,
-                                   chartPeriod: full)
+                                   chartPeriod: full, lockedBefore: lockedBefore)
+                            .historyLock(isLocked, state: state, alignment: .top)
                     }
                     .frame(maxWidth: .infinity)
                 }
@@ -176,6 +184,17 @@ struct SummaryView: View {
         .accessibilityLabel(label)
     }
 
+    /// Wholly behind the unlock card: a stretch with none of its days in the
+    /// free week, or a year that reaches back past it — a year's graph is a
+    /// bar a week or a month, and one open week of it would say nothing.
+    /// Anything else shows its open days and blurs the rest. See
+    /// `HistoryWindow`.
+    private func isLocked(_ period: PeriodRow, lockedBefore: Date?) -> Bool {
+        guard let lockedBefore else { return false }
+        if range == .year { return period.start < lockedBefore }
+        return period.end < lockedBefore
+    }
+
     /// Back as far as the stretch holding the first day anything was
     /// recorded, and no further.
     private func canGoBack(_ period: PeriodRow) -> Bool {
@@ -198,10 +217,20 @@ struct WindowSummaryView: View {
                 // Periodic so today's row creeps forward without any
                 // interaction — and so the window rolls over at midnight.
                 TimelineView(.periodic(from: .now, by: 60)) { context in
-                    PeriodCard(state: state, kind: kind,
-                               period: TrailingRows.row(days: days, today: context.date),
-                               statsByDay: SummaryView.statsByDay(state),
-                               pageWidth: size.width, now: context.date)
+                    let lockedBefore = state.historyLockedBefore(now: context.date)
+                    VStack(spacing: 0) {
+                        if let lockedBefore {
+                            UnlockStrip(state: state, lockedBefore: lockedBefore)
+                                .frame(width: DaySummaryLayout.contentWidth(pageWidth: size.width))
+                                .padding(.top, 16)
+                        }
+                        PeriodCard(state: state, kind: kind,
+                                   period: TrailingRows.row(days: days, today: context.date),
+                                   statsByDay: SummaryView.statsByDay(state),
+                                   pageWidth: size.width, now: context.date,
+                                   lockedBefore: lockedBefore)
+                    }
+                    .frame(maxWidth: .infinity)
                 }
             }
         }
@@ -225,6 +254,8 @@ struct SummaryChart: View {
     /// The room the graph has, which decides a year's weeks or months.
     let width: CGFloat
     let now: Date
+    /// Bars before this are locked: a panel stands in for them.
+    var lockedBefore: Date? = nil
     @State private var picked: Metric = .sessions
 
     private var metrics: [Metric] { Metric.available(state.preferences) }
@@ -265,12 +296,14 @@ struct SummaryChart: View {
             case .sessions:
                 StackedBarChart(
                     title: title("Hours logged a day"), buckets: buckets, unit: unit,
+                    lockedBefore: lockedBefore,
                     axisLabel: { "\(PeriodSummary.averageLabel($0))h" },
                     caption: { caption($0, unit: unit, value: hours($0.total)) }
                 )
             case .habits:
                 StackedBarChart(
                     title: title("Habits kept a day"), buckets: buckets, unit: unit,
+                    lockedBefore: lockedBefore,
                     ceiling: Double(max(1, habits.count)),
                     yTicks: ChartData.wholeTicks(max(1, habits.count)).map(Double.init),
                     axisLabel: { "\(Int($0))" },
@@ -280,6 +313,7 @@ struct SummaryChart: View {
             case .sleep:
                 StackedBarChart(
                     title: title("Hours slept a night"), buckets: buckets, unit: unit,
+                    lockedBefore: lockedBefore,
                     axisLabel: { "\(PeriodSummary.averageLabel($0))h" },
                     caption: { caption($0, unit: unit, value: hours($0.total)) }
                 )

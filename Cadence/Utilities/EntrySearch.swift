@@ -31,6 +31,9 @@ struct SearchHit: Identifiable, Equatable {
 struct SearchResults: Equatable {
     var hits: [SearchHit]
     var hidden: Int
+    /// Matches from before the free fortnight, while Lantern isn't
+    /// unlocked: counted, so the list can say they're there, but not shown.
+    var locked: Int = 0
 
     var total: Int { hits.count + hidden }
 
@@ -152,11 +155,13 @@ enum EntrySearch {
     /// be searched for by name.
     static func results(query: String, days: [DailyStats], sleepEntries: [String: SleepEntry],
                         kind: (SessionEntry) -> EntryKind,
+                        lockedBefore: Date? = nil,
                         limit: Int = defaultLimit) -> SearchResults {
         let words = terms(in: query)
         guard !words.isEmpty else { return .empty }
 
         var found: [SearchHit] = []
+        var locked = 0
         for stats in days {
             guard let day = DayRows.date(for: stats.date) else { continue }
             for entry in stats.sessionLog {
@@ -179,7 +184,13 @@ enum EntrySearch {
         found.sort { left, right in
             left.sortDate != right.sortDate ? left.sortDate > right.sortDate : left.id < right.id
         }
+        // What's locked is taken out after matching, so it's counted as
+        // found — the list says it's there — without being shown.
+        if let lockedBefore {
+            locked = found.filter { $0.day < lockedBefore }.count
+            found.removeAll { $0.day < lockedBefore }
+        }
         return SearchResults(hits: Array(found.prefix(limit)),
-                             hidden: max(0, found.count - limit))
+                             hidden: max(0, found.count - limit), locked: locked)
     }
 }

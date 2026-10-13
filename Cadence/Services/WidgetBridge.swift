@@ -24,8 +24,12 @@ enum WidgetBridge {
         sessionTypeStore: SessionTypeStore,
         active: Session?,
         suggestion: SessionSuggestion?,
+        lockedBefore: Date? = nil,
         now: Date = Date()
     ) -> WidgetSnapshot {
+        // The days before the free fortnight, while Lantern isn't unlocked:
+        // left out of what's written, so no widget can show them.
+        let isLocked = { (date: Date) in lockedBefore.map { date < $0 } ?? false }
         let calendar = Calendar.current
         let todayStart = calendar.startOfDay(for: now)
         // Oldest first, ending today: the order every `kept` array and every
@@ -34,9 +38,10 @@ enum WidgetBridge {
             calendar.date(byAdding: .day, value: -$0, to: todayStart)
         }
         let dayKeys = dayDates.map(DayKey.key(for:))
-        let trailKeys: [String] = (0..<HabitBrief.trailLength).reversed().compactMap {
-            calendar.date(byAdding: .day, value: -$0, to: todayStart).map(DayKey.key(for:))
+        let trailDates: [Date] = (0..<HabitBrief.trailLength).reversed().compactMap {
+            calendar.date(byAdding: .day, value: -$0, to: todayStart)
         }
+        let trailKeys = trailDates.map(DayKey.key(for:))
         var statsByDay = Dictionary(
             statsStore.allDays.map { ($0.date, $0) }, uniquingKeysWith: { _, last in last }
         )
@@ -77,7 +82,9 @@ enum WidgetBridge {
                     id: habit.id, name: habit.name, icon: habit.icon,
                     colorName: habit.colorName,
                     kept: dayKeys.map { habitStore.isCompleted(habit.id, on: $0) },
-                    trail: trailKeys.map { habitStore.isCompleted(habit.id, on: $0) },
+                    trail: zip(trailDates, trailKeys).map { date, key in
+                        !isLocked(date) && habitStore.isCompleted(habit.id, on: key)
+                    },
                     // asOf, not endingOn: today's grace day is the difference
                     // between "still open" and "broken", and a widget that got
                     // that wrong would be wrong all morning, every morning.
@@ -89,24 +96,30 @@ enum WidgetBridge {
             // The same arithmetic Home's cards do, so a card and the widget
             // copied from it can't disagree.
             nights: HomeSummary.nights(count: WidgetSnapshot.windowLength,
-                                       sleepStore: sleepStore, today: now).map(\.minutes),
-            dayTotals: HomeSummary.dayTotals(
+                                       sleepStore: sleepStore, today: now)
+                .map { isLocked($0.date) ? nil : $0.minutes },
+            dayTotals: zip(trailDates, HomeSummary.dayTotals(
                 period: TrailingRows.row(days: WidgetSnapshot.windowLength, today: now),
                 statsByDay: statsByDay, typeOrder: typeOrder, today: now
-            ),
+            )).map { date, totals in isLocked(date) ? [] : totals },
+            // Locked, the open fortnight's totals stand in for everything's.
             allTime: allTime(statsStore: statsStore, habitStore: habitStore,
-                             sleepStore: sleepStore, statsByDay: statsByDay, now: now)
+                             sleepStore: sleepStore, statsByDay: statsByDay,
+                             from: lockedBefore, now: now),
+            lockedBeforeKey: lockedBefore.map(DayKey.key(for:))
         )
     }
 
-    /// Everything on record, as the Summary card adds it up.
+    /// Everything on record, as the Summary card adds it up — or from
+    /// `from` on, while the days before it are locked.
     private static func allTime(statsStore: StatsStore, habitStore: HabitStore,
                                 sleepStore: SleepStore, statsByDay: [String: DailyStats],
-                                now: Date) -> AllTimeBrief {
-        let period = AllTimeRows.row(
+                                from lockedBefore: Date?, now: Date) -> AllTimeBrief {
+        let everything = AllTimeRows.row(
             from: HomeSummary.firstRecordedDay(statsStore: statsStore, sleepStore: sleepStore,
                                                habitStore: habitStore),
             today: now)
+        let period = everything.opening(from: lockedBefore) ?? everything
         let stats = PeriodSummary.typeStats(period: period, statsByDay: statsByDay,
                                             averageOver: 1, today: now)
         return AllTimeBrief(

@@ -169,8 +169,13 @@ targets:
           # @main belongs to the extension; a second one in a test bundle is
           # an error, and there is nothing to look at in it anyway.
           - CadenceWidgetsBundle.swift
+      # The unlock's product, for StoreKitTest to sell without App Store
+      # Connect. Shipped in the test bundle only.
+      - path: StoreKit/Lantern.storekit
+        buildPhase: resources
     dependencies:
       - target: Cadence
+      - sdk: StoreKitTest.framework
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.cadence.tests
