@@ -121,7 +121,7 @@ struct SummaryView: View {
     /// until it saves, so it's read from there rather than from the history.
     static func statsByDay(_ state: AppState) -> [String: DailyStats] {
         var days = state.statsByDay
-        days[state.statsStore.today.date] = state.statsStore.today
+        days[state.statsStore.today.date] = state.todayStats
         return days
     }
 

@@ -243,8 +243,19 @@ final class AppState {
 
     /// dayKey → that day's stats, for the pages that read a stretch of days at
     /// once.
+    /// Every saved day, as the app shows it — see `SessionTypeStore.shown`.
     var statsByDay: [String: DailyStats] {
-        Dictionary(uniqueKeysWithValues: statsStore.allDays.map { ($0.date, $0) })
+        Dictionary(uniqueKeysWithValues: statsStore.allDays.map { ($0.date, sessionTypeStore.shown($0)) })
+    }
+
+    /// Today's log as the app shows it. It lives on `today` until it saves,
+    /// so it's read from there rather than from the history.
+    var todayStats: DailyStats { sessionTypeStore.shown(statsStore.today) }
+
+    /// One day as the app shows it, today's live log included.
+    func stats(forDayKey key: String) -> DailyStats? {
+        if statsStore.today.date == key { return todayStats }
+        return statsStore.allDays.first { $0.date == key }.map(sessionTypeStore.shown)
     }
 
     // MARK: - Session setup state (New Session panel)
@@ -1677,7 +1688,7 @@ final class AppState {
     /// The last seven days, counted.
     func weekDigest(now: Date = Date()) -> WeekDigest {
         let today = statsStore.today
-        let days = statsStore.allDays.filter { $0.date != today.date } + [today]
+        let days = (statsStore.allDays.filter { $0.date != today.date } + [today]).map(sessionTypeStore.shown)
         return WeekDigest.make(days: days, contexts: dayContextStore.contexts, events: pilotLog.events(),
                                focusTypeId: sessionType(for: .focusHold)?.id ?? "focus",
                                breakTypeId: nothingBreakTypeId,

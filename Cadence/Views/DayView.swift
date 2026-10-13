@@ -137,9 +137,7 @@ struct DayColumns: View {
         let dayKey = DayRows.key(for: day)
         // Today's log lives on `today` and is only folded into `allDays` when
         // it saves, so read it from there rather than from the history.
-        let stats = state.statsStore.today.date == dayKey
-            ? state.statsStore.today
-            : state.statsStore.allDays.first { $0.date == dayKey }
+        let stats = state.stats(forDayKey: dayKey)
         let isToday = day == Calendar.current.startOfDay(for: now)
 
         // Capped, then centred in whatever the timeline column left: the

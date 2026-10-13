@@ -230,6 +230,7 @@
 		BC5D78AF6B23B3CF93CAE013 /* BreathingLoop.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2355CE605D2EAEB3472991A /* BreathingLoop.swift */; };
 		BC7ADE22FC61A2812C0E4B9E /* SessionTypeConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = DC368D745473CBFEA0B3C7FF /* SessionTypeConfig.swift */; };
 		BCBCEAEFB94412499784101B /* TimeFormatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41E7084B37CCD42CC9594178 /* TimeFormatting.swift */; };
+		BE5075F1FC670F3639EC324E /* DeletedTypeStatsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C9D9D28F57AC83802665655 /* DeletedTypeStatsTests.swift */; };
 		BE73AA0C7CA39C0B4A0E73E1 /* WidgetCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69BB0B1D7211255A1D226A98 /* WidgetCommands.swift */; };
 		BEB4BC8A9A344B932519D6EC /* DayHabitsAndSleep.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7150C7C136DC7B309E73D511 /* DayHabitsAndSleep.swift */; };
 		BF1BF9E672171F3891617819 /* Breath.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98E1DE728463923D521A523A /* Breath.swift */; };
@@ -416,6 +417,7 @@
 		46C16F4C269C685129C523B3 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
 		481C67F7A614A46EDA138DDA /* NewSessionSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewSessionSheet.swift; sourceTree = "<group>"; };
 		4A2276E997094F3E1FA1C9BD /* PilotPauseMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PilotPauseMenu.swift; sourceTree = "<group>"; };
+		4C9D9D28F57AC83802665655 /* DeletedTypeStatsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeletedTypeStatsTests.swift; sourceTree = "<group>"; };
 		4CC8D21DD2BDDC9A946871D3 /* SessionTypeStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionTypeStore.swift; sourceTree = "<group>"; };
 		4DA13BBA45862210A2D59DAE /* Providers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Providers.swift; sourceTree = "<group>"; };
 		4DA4E1BD3BD3F3B94CC11F54 /* LiveDayTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveDayTests.swift; sourceTree = "<group>"; };
@@ -609,6 +611,7 @@
 				7F4FEE746EC50805236F4880 /* DailyStatsTests.swift */,
 				6885DCB6CE484B6BF2927C61 /* DayPlannerTests.swift */,
 				EF4DEF3A60C55C6CCABA1E9C /* DayTimelineLayoutTests.swift */,
+				4C9D9D28F57AC83802665655 /* DeletedTypeStatsTests.swift */,
 				17AEE20A7C6FB1AA09268D53 /* EntrySearchTests.swift */,
 				7905248C11129C53445C5318 /* EventClassifierTests.swift */,
 				C2B81BA107E84545E52CA9B9 /* HabitAndSleepTests.swift */,
@@ -1303,6 +1306,7 @@
 				8691CF249A714C73B178ED28 /* DayPlannerTests.swift in Sources */,
 				5A308CD0CADB7509DF20D5AC /* DayTimelineLayoutTests.swift in Sources */,
 				474E11887CDC776A239CC9C3 /* DayWidgets.swift in Sources */,
+				BE5075F1FC670F3639EC324E /* DeletedTypeStatsTests.swift in Sources */,
 				E2ECB0A243E24D5DBC21C602 /* EntrySearchTests.swift in Sources */,
 				D45C52A97BCC92516E4B7DCE /* EventClassifierTests.swift in Sources */,
 				814FEE99F0E70F4CDF2E5107 /* HabitAndSleepTests.swift in Sources */,

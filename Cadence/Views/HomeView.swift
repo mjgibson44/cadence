@@ -137,7 +137,7 @@ struct HomeCards: View {
     /// rather than from the history's copy.
     private var statsByDay: [String: DailyStats] {
         var days = state.statsByDay
-        days[state.statsStore.today.date] = state.statsStore.today
+        days[state.statsStore.today.date] = state.todayStats
         return days
     }
 }
@@ -385,7 +385,7 @@ private struct TodayGrid: View {
             let gap = HabitsCard.cellGap
             let cells = 12
             let colors = DaySummary.gridColors(state: state, day: Calendar.current.startOfDay(for: now),
-                                               stats: state.statsStore.today, isToday: true,
+                                               stats: state.todayStats, isToday: true,
                                                cellsPerHour: cells, now: now,
                                                sleepColor: Theme.nightBright)
             let rowHeight = max(2, (geo.size.height - gap * 23) / 24)

@@ -42,11 +42,13 @@ enum WidgetBridge {
             calendar.date(byAdding: .day, value: -$0, to: todayStart)
         }
         let trailKeys = trailDates.map(DayKey.key(for:))
+        // As the app shows them: no sessions of a type since deleted.
         var statsByDay = Dictionary(
-            statsStore.allDays.map { ($0.date, $0) }, uniquingKeysWith: { _, last in last }
+            statsStore.allDays.map { ($0.date, sessionTypeStore.shown($0)) },
+            uniquingKeysWith: { _, last in last }
         )
         // Today's log lives on `today` until it saves, as Home reads it.
-        statsByDay[statsStore.today.date] = statsStore.today
+        statsByDay[statsStore.today.date] = sessionTypeStore.shown(statsStore.today)
         let typeOrder = sessionTypeStore.orderedTypes.map(\.id)
 
         let days = zip(dayDates, dayKeys).map { date, key in

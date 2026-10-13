@@ -63,6 +63,17 @@ final class SessionTypeStore {
         config(for: SessionTypeConfig.canonicalTypeId(id))
     }
 
+    /// A day as the app counts and draws it: without the sessions of a type
+    /// since deleted, which have no name or colour left to show them by and
+    /// shouldn't swell a total as a grey nothing. Notes stay — they belong to
+    /// the day, not to a type. Hidden, not erased: the log keeps them, so a
+    /// type restored brings its history back.
+    func shown(_ stats: DailyStats) -> DailyStats {
+        var stats = stats
+        stats.sessionLog.removeAll { !$0.isNote && displayConfig(for: $0.category) == nil }
+        return stats
+    }
+
     var focusTypes: [SessionTypeConfig] {
         types.filter { $0.mode == .focus }.sorted { $0.sortOrder < $1.sortOrder }
     }
