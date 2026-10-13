@@ -72,6 +72,8 @@ final class CloudKeyValueTransport: SyncTransport {
 /// Keeps what's been recorded in step across devices: the session log, habits,
 /// sleep, session types, and the day's plan and ideal day. Not the session
 /// that's running — each device runs its own, and what it logs is what syncs.
+/// The Mac does publish what it's running and planning, as the live day, but
+/// only for the phone to show; nothing adopts it.
 ///
 /// The flow is deliberately simple because the stores do the hard part: every
 /// record is timestamped, so "merge whatever the other device has, then
@@ -93,6 +95,14 @@ final class SyncService {
         /// Every key. The running session and its sit/stand clock aren't
         /// among them: each device runs its own, and only what it logs syncs.
         static let all = [habits, sleep, sessions, sessionTypes, dayContexts, dayTemplates]
+
+        /// The Mac's plan for today and the session it's running — a
+        /// `LiveDay`, published by the Mac and shown by the phone. Not among
+        /// `all`: it isn't a store, and it's replaced rather than merged.
+        static let live = "cadence.sync.live"
+
+        /// Everything the transport syncs.
+        static let tracked = all + [live]
     }
 
     /// KVS caps at 1MB across all keys; warn well before that.
@@ -107,6 +117,10 @@ final class SyncService {
     /// Sticky: cleared only by a successful fetch, so a later upload success
     /// can't disguise a read that's still broken.
     private(set) var lastError: String?
+
+    /// Hands over the live day when another device's arrives. Only the phone
+    /// sets it; the Mac is the one publishing.
+    var onLiveDay: ((Data) -> Void)?
 
     /// Mutable because a CloudKit transport that can't reach the server is
     /// swapped for key-value storage mid-launch — see `noteCloudKitFailure`.
@@ -126,23 +140,53 @@ final class SyncService {
     /// Set by a reset: this process must not read or write again, or an
     /// in-flight fetch will restore what was just erased.
     private var isDisabled = false
+    /// The live day as last published, and the upload waiting to carry it.
+    private var liveData: Data?
+    private var pendingLive: Timer?
+    /// The backstop for a push that never comes: a fetch every so often while
+    /// the app is running.
+    private var pollTimer: Timer?
 
     init(transport: SyncTransport) {
         self.transport = transport
         backendName = Self.name(for: transport)
+        wireCloudKit(transport)
+    }
+
+    /// What only the CloudKit transport needs: its status line, and a way to
+    /// read the stores at the moment it builds a record.
+    private func wireCloudKit(_ transport: SyncTransport) {
         #if canImport(CloudKit)
-        (transport as? CloudKitTransport)?.onStatus = { [weak self] message, isError in
+        guard let cloud = transport as? CloudKitTransport else { return }
+        cloud.onStatus = { [weak self] message, isError in
             guard let self else { return }
             self.lastStatus = message
             if isError {
                 self.lastError = message
                 self.noteCloudKitFailure()
-            } else if message.hasPrefix("fetched") || message.hasPrefix("no data") {
+            } else if message.hasPrefix("fetched") || message.hasPrefix("up to date") {
                 self.lastError = nil          // reading works again
                 self.cloudKitFailures = 0
+                self.lastSyncedAt = Date()
             }
         }
+        cloud.payloadProvider = { [weak self] key in self?.payload(for: key) }
         #endif
+    }
+
+    /// What this device holds for a key, as it stands right now.
+    func payload(for key: String) -> Data? {
+        guard !isDisabled else { return nil }
+        switch key {
+        case Key.habits: return habitStore?.syncPayload()
+        case Key.sleep: return sleepStore?.syncPayload()
+        case Key.sessions: return statsStore?.syncPayload()
+        case Key.sessionTypes: return sessionTypeStore?.syncPayload()
+        case Key.dayContexts: return dayContextStore?.syncPayload()
+        case Key.dayTemplates: return dayTemplateStore?.syncPayload()
+        case Key.live: return liveData
+        default: return nil
+        }
     }
 
     func attach(
@@ -159,7 +203,7 @@ final class SyncService {
         self.sessionTypeStore = sessionTypeStore
         self.dayContextStore = dayContextStore
         self.dayTemplateStore = dayTemplateStore
-        transport.trackedKeys = Key.all
+        transport.trackedKeys = Key.tracked
         transport.onExternalChange = { [weak self] keys in
             self?.pullRemoteChanges(keys: keys)
         }
@@ -180,6 +224,13 @@ final class SyncService {
     /// device you touched last while silently ignoring the other. After a few
     /// consecutive CloudKit failures, fall back to key-value storage, which is
     /// proven and (post-cleanup) has ample headroom.
+    ///
+    /// Only failures the sync engine won't retry count: an undeployed
+    /// production schema, a full iCloud, a missing entitlement. Being offline
+    /// used to count too, so a Mac waking from sleep before its Wi-Fi came
+    /// back fell to key-value storage — and stayed there for days, since a
+    /// Mac app is rarely relaunched, while the phone read CloudKit. Both
+    /// reported success; neither saw the other. The engine waits those out.
     ///
     /// The fallback swaps the transport *now* and persists nothing, for two
     /// reasons learned the hard way. Persisting it stranded a device on
@@ -209,13 +260,18 @@ final class SyncService {
         // late would otherwise overwrite status or double-apply a change.
         transport.onExternalChange = nil
         #if canImport(CloudKit)
-        (transport as? CloudKitTransport)?.onStatus = nil
+        if let cloud = transport as? CloudKitTransport {
+            cloud.onStatus = nil
+            cloud.payloadProvider = nil
+            cloud.stop()
+        }
         #endif
         newTransport.trackedKeys = transport.trackedKeys
         newTransport.onExternalChange = { [weak self] keys in
             self?.pullRemoteChanges(keys: keys)
         }
         transport = newTransport
+        wireCloudKit(newTransport)
         backendName = Self.name(for: newTransport)
         // The sticky lastError keeps telling the story; the transient status
         // line shouldn't keep describing a transport no longer in use.
@@ -235,6 +291,8 @@ final class SyncService {
     /// isn't undone by the next fetch — or by the other device re-uploading.
     func deleteRemoteData() {
         pendingPush?.invalidate()
+        pendingLive?.invalidate()
+        pollTimer?.invalidate()
         transport.deleteAll()
         // Stays off for the rest of the process; the app is meant to be
         // relaunched into its defaults after a reset.
@@ -261,8 +319,57 @@ final class SyncService {
         // Ask the server for anything new; the merge runs from the transport's
         // completion callback, since a fetch can't be synchronous.
         transport.refresh()
-        pullRemoteChanges(keys: Key.all)
+        pullRemoteChanges(keys: Key.tracked)
         push()
+    }
+
+    /// Reads without publishing — for polling, and for a push saying another
+    /// device changed something. Merging what arrives never needs an upload
+    /// in reply, so nothing here can set two devices answering each other.
+    func fetchRemoteChanges() {
+        guard !isDisabled else { return }
+        transport.refresh()
+    }
+
+    /// The same, finishing only once the fetch has: a push that wakes the
+    /// app in the background has to say when it's done.
+    func fetchRemoteChangesNow() async {
+        guard !isDisabled else { return }
+        #if canImport(CloudKit)
+        if let cloud = transport as? CloudKitTransport {
+            await cloud.fetchNow()
+            return
+        }
+        #endif
+        transport.refresh()
+    }
+
+    /// Fetches every `interval` while the process runs. Pushes do the real
+    /// work; this catches whatever one misses. On the phone the timer only
+    /// fires while the app is in front, which is when it matters.
+    func startPolling(every interval: TimeInterval) {
+        pollTimer?.invalidate()
+        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+            self?.fetchRemoteChanges()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        pollTimer = timer
+    }
+
+    /// Publishes the Mac's day for the phone. Only a change is sent, a beat
+    /// after it settles — a session ending replans the day, and the two
+    /// should go as one.
+    func publishLive(_ live: LiveDay) {
+        guard !isDisabled, let data = try? LiveDay.encoder.encode(live), data != liveData else { return }
+        liveData = data
+        pendingLive?.invalidate()
+        let timer = Timer(timeInterval: 1, repeats: false) { [weak self] _ in
+            guard let self, !self.isDisabled, let data = self.liveData else { return }
+            self.transport.set(data, forKey: Key.live)
+            self.transport.synchronize()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        pendingLive = timer
     }
 
     /// Uploads this device's records. Called after local edits and on sync.
@@ -327,6 +434,9 @@ final class SyncService {
         }
         if keys.contains(Key.dayTemplates), let data = transport.data(forKey: Key.dayTemplates) {
             dayTemplateStore?.merge(remoteData: data)
+        }
+        if keys.contains(Key.live), let data = transport.data(forKey: Key.live) {
+            onLiveDay?(data)
         }
         lastSyncedAt = Date()
         isApplyingRemote = false

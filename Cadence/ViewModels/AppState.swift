@@ -390,6 +390,18 @@ final class AppState {
     /// Anchors put back with Undo, for the rest of the day.
     private var pinnedAnchors: [String: Date] = [:]
 
+    // MARK: - The Mac's day, on the phone
+    /// What the Mac last published about today: its plan and the session it's
+    /// running. The phone draws both — the plan as its own, since the phone
+    /// never plans, and the session as running elsewhere. Always nil on the
+    /// Mac, which is the one publishing.
+    private(set) var remoteLive: LiveDay?
+    static let remoteLiveKey = "cadence.remoteLive"
+    /// How far past its end a session on the Mac still shows as running. The
+    /// Mac runs on into overtime until it's ended, but past this it was
+    /// probably left behind, not worked through.
+    private static let remoteOvertimeLimit: TimeInterval = 2 * 60 * 60
+
     // MARK: - Autopilot state
     /// What the plan says to do next, put to you: counting down to its time,
     /// then waiting there. Nothing changes until you answer it — a session
@@ -521,6 +533,24 @@ final class AppState {
                                 statsStore: statsStore, sessionTypeStore: sessionTypeStore,
                                 dayContextStore: dayContextStore,
                                 dayTemplateStore: dayTemplateStore)
+        #if os(iOS)
+        // Before the first fetch can deliver one, and from disk first: the
+        // engine only sends what changed, so a relaunch would otherwise show
+        // nothing until the Mac next published.
+        remoteLive = UserDefaults.standard.data(forKey: Self.remoteLiveKey)
+            .flatMap { try? JSONDecoder().decode(LiveDay.self, from: $0) }
+        self.syncService.onLiveDay = { [weak self] data in self?.receiveLiveDay(data) }
+        #endif
+        if !SyncService.isRunningTests {
+            // Pushes bring changes in seconds; this is for the one that
+            // doesn't arrive. The phone only polls while it's open, the Mac
+            // all day, so the Mac's is the gentler.
+            #if os(iOS)
+            self.syncService.startPolling(every: 60)
+            #else
+            self.syncService.startPolling(every: 5 * 60)
+            #endif
+        }
         setupCallbacks()
         observeStoresForWidgets()
         // Anything ticked in a widget since this process last ran, before the
@@ -683,7 +713,10 @@ final class AppState {
         // the one place the widgets' copy of the running session has to be
         // refreshed from. It stays on this device: each device runs its own
         // session, and only what's logged syncs.
-        defer { publishWidgetSnapshot() }
+        defer {
+            publishWidgetSnapshot()
+            publishLiveDay()
+        }
         guard let activeSession, let data = try? JSONEncoder().encode(activeSession) else {
             UserDefaults.standard.removeObject(forKey: Self.activeSessionKey)
             return
@@ -762,6 +795,7 @@ final class AppState {
         // iCloud first, and sync stays off for the rest of this process: a
         // fetch landing mid-wipe would merge everything straight back.
         syncService.deleteRemoteData()
+        remoteLive = nil
 
         // Empty the stores in memory too. Deleting only the files leaves every
         // record still loaded, and the next save writes them all back — which
@@ -1355,10 +1389,11 @@ final class AppState {
     /// Replans the rest of today from scratch. Pure and cheap, so it runs
     /// whenever anything the plan depends on may have moved — a session
     /// starting or ending, the calendar, a setting, and every minute, since
-    /// the plan starts from now. The phone never plans, so there it's a no-op
-    /// and `todayPlan` stays nil.
+    /// the plan starts from now. The phone never plans: there `todayPlan` is
+    /// the Mac's, from the live day, for as long as it's today's.
     func refreshPlan(now: Date = Date()) {
         #if os(macOS)
+        defer { publishLiveDay(now: now) }
         let key = DayRows.key(for: now)
         let context = dayContextStore.context(for: key)
         guard context.startedAt != nil, context.endedAt == nil,
@@ -1385,7 +1420,49 @@ final class AppState {
         }
         if plan != todayPlan { todayPlan = plan }
         todayPlanDayKey = key
+        #else
+        let plan = remoteLive.flatMap { live in
+            live.dayKey == DayRows.key(for: now) && !live.blocks.isEmpty
+                ? DayPlan(blocks: live.blocks, notes: []) : nil
+        }
+        if plan != todayPlan { todayPlan = plan }
         #endif
+    }
+
+    /// Hands the phone's copy of the Mac's day to whoever publishes it — the
+    /// Mac's own sync. Called wherever the plan or the running session may
+    /// have changed; `SyncService.publishLive` drops a day that hasn't.
+    private func publishLiveDay(now: Date = Date()) {
+        #if os(macOS)
+        syncService.publishLive(LiveDay(dayKey: DayRows.key(for: now),
+                                        blocks: todayPlan?.blocks ?? [],
+                                        active: activeSession))
+        #endif
+    }
+
+    /// The Mac's day, arriving on the phone.
+    func receiveLiveDay(_ data: Data) {
+        guard let live = try? JSONDecoder().decode(LiveDay.self, from: data),
+              live != remoteLive else { return }
+        remoteLive = live
+        UserDefaults.standard.set(data, forKey: Self.remoteLiveKey)
+        refreshPlan()
+    }
+
+    /// The session running on the Mac, as the phone shows it: today's, not
+    /// long abandoned in overtime, and only while the phone isn't running one
+    /// of its own — which, being here, is the one that matters.
+    func remoteSession(now: Date = Date()) -> Session? {
+        guard activeSession == nil, let live = remoteLive,
+              live.dayKey == DayRows.key(for: now), let session = live.active,
+              session.startDate <= now,
+              now.timeIntervalSince(session.targetEndDate) < Self.remoteOvertimeLimit else { return nil }
+        return session
+    }
+
+    /// The session running now, here or on the Mac.
+    func liveSession(now: Date = Date()) -> Session? {
+        activeSession ?? remoteSession(now: now)
     }
 
     /// The plan's blocks still to come, as the Today page lists them — less
@@ -1395,7 +1472,7 @@ final class AppState {
     func upcomingPlan(now: Date = Date()) -> [PlannedBlock] {
         (todayPlan?.blocks ?? []).filter { block in
             guard block.end > now else { return false }
-            if block.source == .calendar, let session = activeSession, block.typeId == session.typeId,
+            if block.source == .calendar, let session = liveSession(now: now), block.typeId == session.typeId,
                block.start < session.targetEndDate, block.end > session.startDate {
                 return false
             }
