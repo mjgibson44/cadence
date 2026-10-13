@@ -136,6 +136,7 @@ struct SettingsContent: View {
     @FocusState private var focusedHabitId: String?
     @State private var pendingDeletion: PendingDeletion?
     @State private var isConfirmingReset = false
+    @State private var isConfirmingTypeReset = false
     @State private var didReset = false
 
     private enum PendingDeletion: Identifiable {
@@ -379,7 +380,7 @@ struct SettingsContent: View {
                     #if os(iOS)
                     // The Mac keeps both lengths with the ideal day they shape.
                     SettingStepper(
-                        label: "Focus block",
+                        label: "Default focus length",
                         help: "The length a suggested focus block runs.",
                         value: Binding(
                             get: { state.preferences.focusBlockMinutes },
@@ -390,7 +391,7 @@ struct SettingsContent: View {
                     .transition(.opacity)
 
                     SettingStepper(
-                        label: "Break",
+                        label: "Default break length",
                         help: "The length suggested after a focus block.",
                         value: Binding(
                             get: { state.preferences.breakBlockMinutes },
@@ -668,8 +669,14 @@ struct SettingsContent: View {
                 ForEach(state.sessionTypeStore.orderedTypes) { config in
                     sessionTypeRow(config)
                 }
+
+                HStack {
+                    ChipButton(label: "Reset to Defaults") { isConfirmingTypeReset = true }
+                    Spacer(minLength: 0)
+                }
             }
         }
+        .resetSessionTypesAlert(isPresented: $isConfirmingTypeReset, store: state.sessionTypeStore)
     }
 
     /// One column's label. Scales rather than wraps: "Sit/Stand" is wider than
@@ -1109,6 +1116,21 @@ struct SettingsContent: View {
                     .font(SettingsFont.body)
                     .foregroundStyle(Theme.textSecondary)
             }
+        }
+    }
+}
+
+extension View {
+    /// "Reset to Defaults" for the session types, asked first — it takes away
+    /// any type you added. Shared by Settings and the first run.
+    func resetSessionTypesAlert(isPresented: Binding<Bool>, store: SessionTypeStore) -> some View {
+        alert("Reset session types?", isPresented: isPresented) {
+            Button("Cancel", role: .cancel) {}
+            Button("Reset", role: .destructive) { store.resetToDefaults() }
+        } message: {
+            Text("They go back to "
+                 + SessionTypeConfig.defaultTypes.map(\.name).formatted(.list(type: .and))
+                 + ", as they first were. Types you added are removed.")
         }
     }
 }

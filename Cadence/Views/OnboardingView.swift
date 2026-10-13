@@ -24,30 +24,22 @@ struct OnboardingView: View {
         pagedIndex ?? (steps.firstIndex(of: initialStep) ?? 0)
     }
 
-    /// The steps this platform has, for the parts of Lantern in use. The
-    /// idle reminder needs to know whether you're at the computer, which only
-    /// the Mac can answer, and only the Mac plans the day, so the phone never
-    /// offers to set up either. A part switched off on the first step takes
-    /// its steps with it — they appear again if it's switched back on.
+    /// The steps this platform has, for the parts of Lantern in use. Only
+    /// the Mac plans the day, so the phone never offers to set it up. A part
+    /// switched off in Settings takes its steps with it.
     private var steps: [Step] {
         let features = state.preferences
         return Step.allCases.filter { step in
             switch step {
             case .types, .rhythm: features.sessionsEnabled
             case .habits: features.habitsEnabled
-            case .reminders:
-                #if os(macOS)
-                features.sessionsEnabled
-                #else
-                false
-                #endif
             case .idealDay:
                 #if os(macOS)
                 features.plansDay
                 #else
                 false
                 #endif
-            case .welcome, .features, .calendars, .ready: true
+            case .welcome, .intro, .calendars, .ready: true
             }
         }
     }
@@ -57,13 +49,12 @@ struct OnboardingView: View {
 
     enum Step: String, CaseIterable {
         case welcome
-        case features
+        case intro
         case types
         case rhythm
         case idealDay
         case habits
         case calendars
-        case reminders
         case ready
     }
 
@@ -151,6 +142,9 @@ struct OnboardingView: View {
 struct OnboardingStepBody: View {
     @Bindable var state: AppState
     let step: OnboardingView.Step
+    @State private var isConfirmingTypeReset = false
+    /// Focus or Break, waiting on the second ask before it goes.
+    @State private var pendingTypeRemoval: SessionTypeConfig?
 
     var body: some View {
         // The splash carries its own name and line; it has no heading.
@@ -182,13 +176,12 @@ struct OnboardingStepBody: View {
     private var title: String {
         switch step {
         case .welcome: "Lantern"
-        case .features: "What do you want to use?"
+        case .intro: "What’s in Lantern"
         case .types: "What do you spend time on?"
         case .rhythm: "Your rhythm"
         case .idealDay: "Your ideal day"
         case .habits: "Daily habits"
         case .calendars: "Your calendars"
-        case .reminders: "Reminders"
         case .ready: "You’re set"
         }
     }
@@ -206,26 +199,22 @@ struct OnboardingStepBody: View {
         case .welcome:
             "Time your work in sessions, keep up the habits you care about, and see "
                 + "the shape of a day, a week, a month and a year."
-        case .features:
-            "Lantern is a few things in one. Keep the parts you want — the rest "
-                + "stay out of your way, and you can switch them back on in Settings."
+        case .intro:
+            "A few things in one. Any of them can be switched off in Settings."
         case .types:
-            "Sessions are one of these types. Rename them, recolour them, and say "
-                + "which ask how it went and which keep you moving between sitting and "
-                + "standing — or leave them as they are."
+            "Every session is one of these. Rename them, recolour them, or leave "
+                + "them as they are."
         case .rhythm:
-            "How long a block of work runs, how long a break does, and what "
-                + "Lantern suggests next."
+            "How long focus and breaks run, what Lantern suggests next, and when "
+                + "to stand."
         case .idealDay:
-            "Optional. When your day starts and ends, and the few things with a time "
-                + "of their own. Each morning Lantern plans the day from this and your calendar."
+            "Optional. When your day finishes, and the few things with a time of their "
+                + "own. Each morning Lantern plans the day from this and your calendar."
         case .habits:
             "The things you want to tick off each day. They show up on every page "
                 + "next to your sessions."
         case .calendars:
             Self.calendarsSubtitle
-        case .reminders:
-            "Lantern can tell when you’re at the computer without a session running."
         case .ready:
             "Everything here lives in Settings too, so nothing you’ve chosen is "
                 + "fixed. Here’s where you landed."
@@ -236,19 +225,51 @@ struct OnboardingStepBody: View {
     private var content: some View {
         switch step {
         case .welcome: OnboardingSplash(onStart: {})
-        case .features: FeatureToggles(preferences: state.preferences, isProminent: true)
+        case .intro: introStep
         case .types: typesStep
         case .rhythm: rhythmStep
         case .idealDay:
             #if os(macOS)
-            IdealDayEditor(state: state, showsBlockLengths: false)
+            IdealDayEditor(state: state, showsBlockLengths: false, isFirstRun: true)
             #else
             EmptyView()
             #endif
         case .habits: habitsStep
         case .calendars: calendarsStep
-        case .reminders: remindersStep
         case .ready: readyStep
+        }
+    }
+
+    // MARK: - Intro
+
+    /// The parts of Lantern, a line each — what they are, not switches: the
+    /// switches are in Settings for whoever wants fewer.
+    private var introStep: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            ForEach(LanternFeature.available) { feature in
+                introRow(icon: feature.icon, color: feature.color,
+                         name: feature.name, summary: feature.summary)
+            }
+            introRow(icon: "IconStickyNote", color: Theme.mood,
+                     name: "Notes", summary: "Write down how the day went.")
+        }
+    }
+
+    private func introRow(icon: String, color: Color, name: String, summary: String) -> some View {
+        HStack(spacing: 14) {
+            TypeIcon(symbol: icon, size: 20)
+                .foregroundStyle(color)
+                .frame(width: 44, height: 44)
+                .background(RoundedRectangle(cornerRadius: 10).fill(color.opacity(0.16)))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(name)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                Text(summary)
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -261,87 +282,59 @@ struct OnboardingStepBody: View {
                     .padding(.vertical, 16)
                 Rectangle().fill(Theme.divider).frame(height: 1)
             }
-            HStack {
+            HStack(spacing: 8) {
                 ChipButton(label: "Add Session Type") { state.sessionTypeStore.addType() }
+                ChipButton(label: "Reset to Defaults") { isConfirmingTypeReset = true }
                 Spacer(minLength: 0)
             }
             .padding(.top, 18)
-
-            sitStandClock
-                .padding(.top, 32)
+        }
+        .resetSessionTypesAlert(isPresented: $isConfirmingTypeReset, store: state.sessionTypeStore)
+        .alert(
+            "Remove “\(pendingTypeRemoval?.name ?? "")”?",
+            isPresented: Binding(get: { pendingTypeRemoval != nil },
+                                 set: { if !$0 { pendingTypeRemoval = nil } }),
+            presenting: pendingTypeRemoval
+        ) { config in
+            Button("Cancel", role: .cancel) {}
+            Button("Remove", role: .destructive) { state.sessionTypeStore.delete(id: config.id) }
+        } message: { _ in
+            Text("Lantern’s suggestions take turns between focus and breaks, and the "
+                 + "day planner fills the day with them.")
         }
     }
 
-    /// Everything a type has to say, under its name: the goal, and the two
-    /// things it can switch on — the prompt when it ends, and the sit/stand
-    /// clock while it runs. Two lines and more rather than one: a phone has
-    /// nowhere to put them all beside the name, and they read better under
-    /// the name they belong to anyway.
+    /// A type: its look and its name. What it switches on — the prompt when
+    /// it ends, the sit/stand clock — is left to Settings.
     private func typeRow(_ config: SessionTypeConfig) -> some View {
-        func binding<Value>(_ keyPath: WritableKeyPath<SessionTypeConfig, Value>) -> Binding<Value> {
-            Binding(
-                get: { config[keyPath: keyPath] },
-                set: { value in
+        HStack(spacing: 10) {
+            StylePicker(icon: config.icon, colorName: config.colorName, onChange: { icon, color in
+                var updated = config
+                updated.icon = icon
+                updated.colorName = color
+                state.sessionTypeStore.update(updated)
+            }, box: 30, iconSize: 18)
+            TextField("Name", text: Binding(
+                get: { config.name },
+                set: { name in
                     var updated = config
-                    updated[keyPath: keyPath] = value
+                    updated.name = name
                     state.sessionTypeStore.update(updated)
                 }
-            )
-        }
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                StylePicker(icon: config.icon, colorName: config.colorName, onChange: { icon, color in
-                    var updated = config
-                    updated.icon = icon
-                    updated.colorName = color
-                    state.sessionTypeStore.update(updated)
-                }, box: 30, iconSize: 18)
-                TextField("Name", text: binding(\.name))
-                    .textFieldStyle(.plain)
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                Spacer(minLength: 8)
-                IconButton(symbol: "xmark", size: 14, box: 24) {
+            ))
+            .textFieldStyle(.plain)
+            .font(.system(size: 18, weight: .semibold))
+            .foregroundStyle(Theme.textPrimary)
+            Spacer(minLength: 8)
+            IconButton(symbol: "xmark", size: 14, box: 24) {
+                // Focus and Break are what the rest leans on: asked first.
+                if SessionTypeStore.coreTypeIds.contains(config.id) {
+                    pendingTypeRemoval = config
+                } else {
                     state.sessionTypeStore.delete(id: config.id)
                 }
-                .accessibilityLabel("Remove \(config.name)")
             }
-            VStack(alignment: .leading, spacing: 14) {
-                SettingToggle(label: "Ask how it went", isOn: binding(\.reflectionEnabled),
-                              tint: config.color)
-                SettingToggle(label: "Sit/stand clock", isOn: binding(\.sitStandEnabled),
-                              tint: config.color)
-            }
-            .padding(.leading, 40)
-        }
-    }
-
-    /// How long each half of the sit/stand clock runs — for the types above
-    /// that run it, so it's asked about here rather than a step later.
-    @ViewBuilder
-    private var sitStandClock: some View {
-        @Bindable var prefs = state.preferences
-        VStack(alignment: .leading, spacing: 22) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Sit/stand clock")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Theme.textPrimary)
-                Text("Runs across the whole day, not per session, while a type above "
-                     + "that uses it is running.")
-                    .font(.system(size: 14))
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            SettingStepper(
-                label: "Sit for",
-                value: $prefs.sitMinutes,
-                range: PreferencesStore.Limits.phaseMinutes
-            )
-            SettingStepper(
-                label: "Stand for",
-                value: $prefs.standMinutes,
-                range: PreferencesStore.Limits.phaseMinutes
-            )
+            .accessibilityLabel("Remove \(config.name)")
         }
     }
 
@@ -352,13 +345,13 @@ struct OnboardingStepBody: View {
         @Bindable var prefs = state.preferences
         VStack(alignment: .leading, spacing: 22) {
             SettingStepper(
-                label: "Focus block",
+                label: "Default focus length",
                 detail: "How long a suggested stretch of focused work runs.",
                 value: $prefs.focusBlockMinutes,
                 range: PreferencesStore.Limits.blockMinutes
             )
             SettingStepper(
-                label: "Break",
+                label: "Default break length",
                 value: $prefs.breakBlockMinutes,
                 range: PreferencesStore.Limits.blockMinutes
             )
@@ -373,6 +366,41 @@ struct OnboardingStepBody: View {
                 detail: "Shortens a suggestion so it lands before your next event.",
                 isOn: $prefs.suggestionsFollowCalendar
             )
+            SettingToggle(
+                label: "Sit / stand",
+                detail: "While you focus, Lantern asks you to switch between sitting and "
+                    + "standing.",
+                isOn: Binding(get: { usesSitStand }, set: { setSitStand($0) })
+            )
+            if usesSitStand {
+                SettingStepper(
+                    label: "Sit for",
+                    value: $prefs.sitMinutes,
+                    range: PreferencesStore.Limits.phaseMinutes
+                )
+                SettingStepper(
+                    label: "Stand for",
+                    value: $prefs.standMinutes,
+                    range: PreferencesStore.Limits.phaseMinutes
+                )
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: usesSitStand)
+    }
+
+    /// Whether any type runs the sit/stand clock.
+    private var usesSitStand: Bool {
+        state.sessionTypeStore.orderedTypes.contains(where: \.sitStandEnabled)
+    }
+
+    /// One switch for the clock, in place of a switch a type: on, it runs for
+    /// the focus types, as it does out of the box; off, for none. Settings
+    /// picks it type by type.
+    private func setSitStand(_ isOn: Bool) {
+        for config in state.sessionTypeStore.orderedTypes {
+            var updated = config
+            updated.sitStandEnabled = isOn && config.mode == .focus
+            if updated != config { state.sessionTypeStore.update(updated) }
         }
     }
 
@@ -455,48 +483,11 @@ struct OnboardingStepBody: View {
         }
     }
 
-    // MARK: - Reminders
-
-    #if os(macOS)
-    @ViewBuilder
-    private var remindersStep: some View {
-        @Bindable var prefs = state.preferences
-        VStack(alignment: .leading, spacing: 22) {
-            LaunchAtLoginToggle()
-            SettingToggle(
-                label: "Remind me when I'm working without a session",
-                isOn: Binding(get: { state.idleNudgesEnabled },
-                              set: { state.idleNudgesEnabled = $0 })
-            )
-            SettingStepper(
-                label: "After",
-                detail: "How long with no session running before the reminder appears.",
-                value: $prefs.idleAfterMinutes,
-                range: PreferencesStore.Limits.idleAfterMinutes,
-                isEnabled: state.idleNudgesEnabled
-            )
-            SettingTimeRange(
-                label: "Working hours",
-                detail: "The reminder stays quiet outside this window.",
-                startMinute: $prefs.workdayStartMinute,
-                endMinute: $prefs.workdayEndMinute,
-                isEnabled: state.idleNudgesEnabled
-            )
-            SettingToggle(label: "Weekdays only", isOn: $prefs.workdayWeekdaysOnly)
-                .opacity(state.idleNudgesEnabled ? 1 : 0.5)
-                .disabled(!state.idleNudgesEnabled)
-        }
-    }
-    #else
-    private var remindersStep: some View { EmptyView() }
-    #endif
-
     // MARK: - Ready
 
     private var readyStep: some View {
         let features = state.preferences
         return VStack(alignment: .leading, spacing: 14) {
-            summaryRow("Using", featureSummary)
             if features.sessionsEnabled {
                 summaryRow("Session types",
                            state.sessionTypeStore.orderedTypes.map(\.name).joined(separator: ", "))
@@ -505,18 +496,13 @@ struct OnboardingStepBody: View {
                 summaryRow("Habits", habitSummary)
             }
             if features.sessionsEnabled {
-                summaryRow("Summaries", promptedTypeSummary)
                 summaryRow("Focus / break",
                            "\(state.preferences.focusBlockMinutes)m focus, \(state.preferences.breakBlockMinutes)m break")
-                summaryRow("Sit / stand",
-                           "\(state.preferences.sitMinutes)m sitting, \(state.preferences.standMinutes)m standing")
+                summaryRow("Sit / stand", usesSitStand
+                           ? "\(state.preferences.sitMinutes)m sitting, \(state.preferences.standMinutes)m standing"
+                           : "Off")
             }
             summaryRow("Calendars", calendarSummary)
-            #if os(macOS)
-            if features.sessionsEnabled {
-                summaryRow("Reminder", reminderSummary)
-            }
-            #endif
 
             if let note = permissionNote {
                 Text(note)
@@ -528,13 +514,6 @@ struct OnboardingStepBody: View {
         }
     }
 
-    /// The parts switched on, by name — or, with all of them off, what's
-    /// left: the day itself, and notes on it.
-    private var featureSummary: String {
-        let names = LanternFeature.available.filter { $0.isOn(state.preferences) }.map(\.name)
-        return names.isEmpty ? "Notes only" : names.joined(separator: ", ")
-    }
-
     /// "2 Work, 1 Personal" — the calendars that are read, by role.
     private var calendarSummary: String {
         guard state.calendarService.hasAccess else { return "Not connected" }
@@ -544,13 +523,6 @@ struct OnboardingStepBody: View {
             return count > 0 ? "\(count) \(role.label)" : nil
         }
         return counts.isEmpty ? "None in use" : counts.joined(separator: ", ")
-    }
-
-    private var promptedTypeSummary: String {
-        let names = state.sessionTypeStore.orderedTypes.filter(\.reflectionEnabled).map(\.name)
-        if names.isEmpty { return "No types" }
-        if names.count == state.sessionTypeStore.orderedTypes.count { return "Every type" }
-        return names.joined(separator: ", ")
     }
 
     private var habitSummary: String {
@@ -577,16 +549,6 @@ struct OnboardingStepBody: View {
             : "Lantern will ask for calendar access next, \(calendar)."
         #endif
     }
-
-    #if os(macOS)
-    private var reminderSummary: String {
-        guard state.idleNudgesEnabled else { return "Off" }
-        let window = "\(TimeOfDay.label(minuteOfDay: state.preferences.workdayStartMinute))–"
-            + "\(TimeOfDay.label(minuteOfDay: state.preferences.workdayEndMinute))"
-        let days = state.preferences.workdayWeekdaysOnly ? "weekdays" : "every day"
-        return "After \(state.preferences.idleAfterMinutes)m, \(window), \(days)"
-    }
-    #endif
 
     private func summaryRow(_ label: String, _ value: String) -> some View {
         HStack(alignment: .top, spacing: 12) {

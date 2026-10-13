@@ -6,14 +6,18 @@ import SwiftUI
 struct ModePage: View {
     let state: AppState
     let mode: AppMode
+    /// The page's title, for the phone's pages that scroll it away with
+    /// their content. The Mac titles its pages in the window's bar instead.
+    var header: AnyView? = nil
 
     var body: some View {
         switch mode {
-        case .home: HomePage(state: state)
+        case .home: HomePage(state: state, header: header)
         case .day: DayView(state: state)
-        case .habit: HabitView(state: state)
-        case .sleep: SleepSummaryView(state: state)
+        case .habit: HabitView(state: state, header: header)
+        case .sleep: SleepSummaryView(state: state, header: header)
         case .sessions: WindowSummaryView(state: state, kind: .sessions, days: 28)
+        case .notes: NotesView(state: state)
         case .summary: SummaryView(state: state)
         }
     }
@@ -31,6 +35,8 @@ struct ModePage: View {
 /// disagree.
 struct HomePage: View {
     let state: AppState
+    /// Scrolls away with the cards.
+    var header: AnyView? = nil
 
     /// Past this a wide Mac window centres the cards rather than stretching
     /// them: a fortnight of habit cells pulled across a whole screen stops
@@ -39,6 +45,7 @@ struct HomePage: View {
 
     var body: some View {
         ScrollView {
+            header
             // Periodic so today's figures creep forward, and the windows
             // roll over at midnight.
             TimelineView(.periodic(from: .now, by: 60)) { context in
@@ -54,25 +61,6 @@ struct HomePage: View {
     }
 }
 
-
-#if os(iOS)
-/// The phone's first page: Home, titled in its bar with Search and
-/// Settings in the corner, and the cards' pages — Today among them — pushed
-/// over it with a back button.
-struct HomeView: View {
-    @Bindable var state: AppState
-
-    var body: some View {
-        NavigationStack(path: $state.path) {
-            HomePage(state: state)
-                .phoneTitle(AppMode.home.label)
-                .phoneBottomBar(state)
-                .phoneUtilityButtons(state)
-                .phoneDestinations(state)
-        }
-    }
-}
-#endif
 
 // MARK: - The cards
 
@@ -115,6 +103,14 @@ struct HomeCards: View {
                                    state: state, statsByDay: statsByDay, now: now)
                             .gridCellColumns(2)
                     }
+                }
+                // Notes belong to the day rather than to any one part, so
+                // they stay whatever's switched off.
+                GridRow {
+                    NotesCard(state: state, now: now)
+                        .gridCellColumns(2)
+                }
+                if features.sessionsEnabled {
                     GridRow {
                         AllTimeCard(state: state, statsByDay: statsByDay, now: now)
                             .gridCellColumns(2)
@@ -146,9 +142,11 @@ private struct HomeCard<Content: View>: View {
 
     var body: some View {
         #if os(iOS)
-        if page == .day {
-            // Opens on today, whichever day the page was last left on.
-            Button { openToday() } label: { face }
+        if page.isTab {
+            // A page with its own tab: over to it, rather than a copy of it
+            // pushed over Home. The Day opens on today, whichever day it was
+            // last left on.
+            Button { state.showTab(page) } label: { face }
                 .buttonStyle(.plain)
         } else {
             NavigationLink(value: PhoneRoute.page(page)) { face }
@@ -156,15 +154,11 @@ private struct HomeCard<Content: View>: View {
         }
         #else
         Button {
-            if page == .day { openToday() } else { state.mode = page }
+            state.showTab(page)
         } label: { face }
             .buttonStyle(.plain)
             .onHover { isHovered = $0 }
         #endif
-    }
-
-    private func openToday() {
-        state.showDay(Date())
     }
 
     private var face: some View {
@@ -224,7 +218,7 @@ private struct Figure: View {
 
 /// The Habit Trail widget: the last twenty-eight days kept out of possible,
 /// then each habit's four weeks in its own colour, the rightmost cell today,
-/// as the Habits page has them. The streaks are left to that page.
+/// and its streak closing the row — as the Habits page has them.
 private struct HabitsCard: View {
     let state: AppState
     let snapshot: WidgetSnapshot
@@ -236,11 +230,12 @@ private struct HabitsCard: View {
         let habits = snapshot.habits
         HomeCard(state: state, page: .habit, tint: Theme.typePurple, trailing: "\(Self.days) days") {
             if habits.isEmpty {
-                Text("Add a habit from + to see its last four weeks here.")
+                Text("Add a habit from Habits ▸ Edit to see its last four weeks here.")
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.textSecondary)
             } else {
                 let possible = habits.count * Self.days
+                let column = streakWidth(for: habits)
                 Figure(value: "\(Self.percent(kept, of: possible))%",
                        caption: "kept · \(kept) of \(possible)")
                 VStack(spacing: Self.cellGap) {
@@ -257,6 +252,8 @@ private struct HabitsCard: View {
                                         .frame(height: 13)
                                 }
                             }
+                            StreakChip(streak: habit.streak, color: habit.color, width: column,
+                                       fontSize: 10, height: 13)
                         }
                     }
                 }
@@ -444,6 +441,65 @@ private struct WindowCard: View {
                            color: { state.sessionTypeStore.displayConfig(for: $0)?.color
                                     ?? Theme.textSecondary })
                 .frame(height: 46)
+        }
+    }
+}
+
+// MARK: Notes
+
+/// The newest notes, a few lines of each, and how many there are in all.
+/// Opens the Notes page, which lists every one and searches them.
+private struct NotesCard: View {
+    let state: AppState
+    let now: Date
+
+    static let shown = 3
+
+    var body: some View {
+        let days = NotesArchive.days(state: state)
+        let count = days.reduce(0) { $0 + $1.notes.count }
+        // Newest first: the days are, and within a day the last written is
+        // the newest.
+        let latest = Array(days.lazy.flatMap { day in
+            // Keyed by day too: every night's note is "sleep" on its own.
+            day.notes.reversed().map { (id: "\(day.key)|\($0.id)", day: day.date, note: $0) }
+        }.prefix(Self.shown))
+        HomeCard(state: state, page: .notes, tint: Theme.mood,
+                 trailing: count == 1 ? "1 note" : "\(count) notes") {
+            if latest.isEmpty {
+                Text("Write a note from + — it lands here, with what you write about a session or a night.")
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(latest, id: \.id) { item in
+                        line(item.note, day: item.day)
+                    }
+                }
+            }
+        }
+    }
+
+    private func line(_ note: DayNote, day: Date) -> some View {
+        let kind: EntryKind = switch note.source {
+        case .sleep: EntryKind(icon: "sun.max", name: "Wakeup", color: Theme.nightBright)
+        case .entry(let entry): DaySummary.kind(of: entry, types: state.sessionTypeStore)
+        }
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            TypeIcon(symbol: kind.icon, size: 13)
+                .foregroundStyle(kind.color)
+                .frame(width: 16)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(NotesList.dayLabel(day, today: now))
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.textSecondary)
+                Text(note.text)
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
     }
 }

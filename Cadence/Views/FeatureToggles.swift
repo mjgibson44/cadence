@@ -64,6 +64,16 @@ enum LanternFeature: String, CaseIterable, Identifiable {
         }
     }
 
+    /// One line on what the part is, for the first run's introduction.
+    var summary: String {
+        switch self {
+        case .sessions: "Time your focus, meetings and breaks."
+        case .planner: "A plan for each day, made around your calendar."
+        case .sleep: "Log your nights and watch them add up."
+        case .habits: "Tick off daily habits and keep your streaks."
+        }
+    }
+
     /// Why a switch can't be flipped right now, or nil when it can.
     func unavailableReason(_ preferences: PreferencesStore) -> String? {
         self == .planner && !preferences.sessionsEnabled

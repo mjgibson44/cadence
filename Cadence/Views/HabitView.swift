@@ -1,15 +1,19 @@
 import SwiftUI
 
-/// The habits page: the last twenty-eight days, as the Sleep page has its
-/// nights, and for them, top to bottom — each part under a rule: how the
-/// habits went overall, the grid of every habit's days, a graph of each day's
-/// ticks, and each habit's share of the days it was kept.
+/// The habits page: today's habits first, to tick off, then the last
+/// twenty-eight days, as the Sleep page has its nights, and for them, top to
+/// bottom — each part under a rule: how the habits went overall, the grid of
+/// every habit's days, a graph of each day's ticks, and each habit's share of
+/// the days it was kept. Edit, in the page's bar, adds and changes habits.
 ///
 /// The grid is laid out as the habit widgets are: a row per habit — its icon
 /// and name, its days as cells in its own colour, today's the last of them,
-/// its streak. It only shows: habits are ticked off on the Day page.
+/// its streak. It only shows: habits are ticked off in Today's Habits above
+/// it, or on the Day page.
 struct HabitView: View {
     @Bindable var state: AppState
+    /// Scrolls away with the page.
+    var header: AnyView? = nil
 
     static let maxWidth: CGFloat = 760
     static let dayCount = 28
@@ -18,9 +22,15 @@ struct HabitView: View {
         let habits = state.habitStore.enabledHabits
         Group {
             if habits.isEmpty {
-                emptyState
+                VStack(spacing: 0) {
+                    header
+                    Spacer(minLength: 0)
+                    emptyState
+                    Spacer(minLength: 0)
+                }
             } else {
                 ScrollView(.vertical) {
+                    header
                     // Periodic so the stretch rolls over at midnight.
                     TimelineView(.periodic(from: .now, by: 60)) { context in
                         content(habits: habits, now: context.date)
@@ -43,16 +53,35 @@ struct HabitView: View {
         let stats = PeriodSummary.stats(period: period, habitStore: state.habitStore,
                                         sleepStore: state.sleepStore, today: now)
         VStack(alignment: .leading, spacing: 0) {
+            // Headed as every other part of the page is.
+            Text("Today's Habits")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(Theme.textPrimary)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
+
+            DayHabitList(state: state, day: Calendar.current.startOfDay(for: now))
+                .padding(.horizontal, 16)
+
+            rule
+
+            Text("Last \(Self.dayCount) days")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(Theme.textPrimary)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 2)
+
             Text(period.label)
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.textSecondary)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 14)
 
+            // The figures and the grid they sum are one part, so no rule
+            // between them.
             HabitOverview(stats: stats)
                 .padding(.horizontal, 16)
-
-            rule
+                .padding(.bottom, 20)
 
             HabitTrailGrid(state: state, habits: habits, days: period.days)
 
@@ -83,10 +112,16 @@ struct HabitView: View {
             Text("No habits yet")
                 .font(.system(size: 24, weight: .bold))
                 .foregroundStyle(Theme.textPrimary)
-            Text("Add habits in Settings to start tracking streaks.")
+            Text("Add a habit to tick it off each day and keep its streak.")
                 .font(.system(size: 15))
                 .foregroundStyle(Theme.textSecondary)
+                .multilineTextAlignment(.center)
+            ChipButton(label: "Add Habits", prominent: true, tint: Theme.typePurple) {
+                state.openUtility(.habits)
+            }
+            .padding(.top, 6)
         }
+        .padding(.horizontal, 24)
     }
 }
 
@@ -239,5 +274,19 @@ struct HabitTrailGrid: View {
                            fontSize: 12, height: Self.cell)
             }
         }
+    }
+}
+
+/// Adding, renaming, restyling, switching off and removing habits — the
+/// habits' part of Settings, as a page of its own, reached from the Habits
+/// page's Edit and from the habit checklist.
+struct HabitEditorPage: View {
+    @Bindable var state: AppState
+
+    var body: some View {
+        ScrollView {
+            SettingsContent(state: state, tab: .habits)
+        }
+        .background(Theme.background)
     }
 }

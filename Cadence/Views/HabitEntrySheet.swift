@@ -29,10 +29,19 @@ struct HabitEntrySheet: View {
             Rectangle().fill(Theme.divider).frame(height: 1)
 
             ScrollView {
-                HabitChecklist(state: state, date: date)
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 24)
-                    .sheetContentWidth()
+                VStack(alignment: .leading, spacing: 28) {
+                    HabitChecklist(state: state, date: date)
+                    // The list is only what's already there: the way to
+                    // change it is right under it.
+                    ChipButton(label: state.habitStore.enabledHabits.isEmpty
+                                   ? "Add Habits" : "Edit or Add Habits") {
+                        state.activePanel = nil
+                        state.openUtility(.habits)
+                    }
+                }
+                .padding(.horizontal, 24)
+                .padding(.vertical, 24)
+                .sheetContentWidth()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -49,6 +58,11 @@ struct HabitChecklist: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            if state.habitStore.enabledHabits.isEmpty {
+                Text("No habits yet.")
+                    .font(.system(size: 16))
+                    .foregroundStyle(Theme.textSecondary)
+            }
             ForEach(state.habitStore.enabledHabits) { habit in
                 habitRow(habit)
             }

@@ -1,12 +1,13 @@
 import SwiftUI
 
-/// The pages: Home, the first page, and the pages its cards open — the
-/// Day, the habits, the nights, the last twenty-eight days' sessions, and
-/// the Summary of everything on record. The windows roll, ending today,
-/// rather than running calendar weeks and months, so only the Day page and
-/// the Summary step between dates.
+/// The pages: Home, the first page; the Day and the habits, which sit beside
+/// it in the tab bar along the app's foot; and the pages Home's cards open —
+/// the nights, the last twenty-eight days' sessions, every note, and the
+/// Summary of everything on record. The windows roll, ending today, rather
+/// than running calendar weeks and months, so only the Day page and the
+/// Summary step between dates.
 enum AppMode: String, CaseIterable, Identifiable, Hashable {
-    case home, day, habit, sleep, sessions, summary
+    case home, day, habit, sleep, sessions, notes, summary
 
     var id: String { rawValue }
 
@@ -17,22 +18,54 @@ enum AppMode: String, CaseIterable, Identifiable, Hashable {
         case .habit: "Habits"
         case .sleep: "Sleep"
         case .sessions: "Sessions"
+        case .notes: "Notes"
         case .summary: "Summary"
+        }
+    }
+
+    /// The tab bar's pages: Home, the Day, and the habits while they're
+    /// switched on. Everything else — the nights among them — opens from
+    /// Home.
+    static func tabs(_ preferences: PreferencesStore) -> [AppMode] {
+        [.home, .day] + (preferences.habitsEnabled ? [.habit] : [])
+    }
+
+    var isTab: Bool { [.home, .day, .habit].contains(self) }
+
+    /// What the tab bar calls it: "Day" rather than "Today", since the page
+    /// steps back through every other day too.
+    var tabLabel: String { self == .day ? "Day" : label }
+
+    var tabIcon: String {
+        switch self {
+        case .home: "house"
+        case .day: "calendar"
+        case .habit: "face.smiling"
+        case .sleep: "moon"
+        default: "circle"
         }
     }
 }
 
 /// Search and Settings: pages of their own, reached from the corner of every
-/// page and left by going back — not panels rising over the page.
+/// page and left by going back — not panels rising over the page. The habits'
+/// editor too, reached from the Habits page's Edit and from the habit
+/// checklist.
 enum UtilityPage: Hashable {
-    case search, settings
+    case search, settings, habits
 
-    var title: String { self == .search ? "Search" : "Settings" }
+    var title: String {
+        switch self {
+        case .search: "Search"
+        case .settings: "Settings"
+        case .habits: "Edit Habits"
+        }
+    }
 }
 
 #if os(iOS)
-/// What the phone's navigation stack can hold over Summary: a page its cards
-/// open, or Search or Settings.
+/// What a tab's navigation stack can hold over its first page: a page Home's
+/// cards open, or Search, Settings or the habits' editor.
 enum PhoneRoute: Hashable {
     case page(AppMode)
     case utility(UtilityPage)
@@ -168,10 +201,23 @@ final class AppState {
         closeUtility()
         mode = .day
         #if os(iOS)
-        // Straight over Summary, so its back button leads there.
-        path = [.page(.day)]
+        // The Day's own tab, at its first page.
+        tab = .day
+        tabPaths[.day] = []
         #endif
         selectDay(date)
+    }
+
+    /// Goes to one of the tab bar's pages, as tapping its tab does.
+    func showTab(_ page: AppMode) {
+        if page == .day {
+            showDay(Date())
+            return
+        }
+        mode = page
+        #if os(iOS)
+        tab = page
+        #endif
     }
 
     /// dayKey → that day's stats, for the pages that read a stretch of days at
@@ -207,10 +253,28 @@ final class AppState {
     var isAddMenuOpen = false
 
     #if os(iOS)
-    /// The phone's navigation stack over Summary — kept here so Search and
-    /// Settings can be pushed from any page, and a search hit can go straight
-    /// to its day.
-    var path: [PhoneRoute] = []
+    /// The tab showing in the phone's tab bar.
+    var tab: AppMode = .home
+    /// Each tab's own navigation stack — kept here so Search and Settings can
+    /// be pushed from any page, and a search hit can go straight to its day.
+    var tabPaths: [AppMode: [PhoneRoute]] = [:]
+
+    /// The stack of the tab showing.
+    var path: [PhoneRoute] {
+        get { tabPaths[tab] ?? [] }
+        set { tabPaths[tab] = newValue }
+    }
+
+    /// A tab tapped in the bar: over to it — or, tapped again while it's
+    /// showing, back to its first page, as the system's tab bars do.
+    func selectTab(_ page: AppMode) {
+        isAddMenuOpen = false
+        if page == tab {
+            tabPaths[page] = []
+        }
+        tab = page
+        mode = page
+    }
     #else
     /// Search or Settings, standing in for the page while it's open.
     var utilityPage: UtilityPage?
@@ -221,6 +285,11 @@ final class AppState {
     /// further into the app.
     func openUtility(_ page: UtilityPage) {
         #if os(iOS)
+        if page == .habits {
+            // A step further into the habits, so it slides in as one.
+            path.append(.utility(page))
+            return
+        }
         var instant = Transaction()
         instant.disablesAnimations = true
         withTransaction(instant) { path.append(.utility(page)) }
@@ -232,7 +301,9 @@ final class AppState {
     /// Back from Search or Settings to the page they were opened over.
     func closeUtility() {
         #if os(iOS)
-        path.removeAll(where: \.isUtility)
+        for key in tabPaths.keys {
+            tabPaths[key]?.removeAll(where: \.isUtility)
+        }
         #else
         utilityPage = nil
         #endif

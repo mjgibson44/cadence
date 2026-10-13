@@ -24,6 +24,10 @@ struct IdealDayEditor: View {
     /// Off in the first-run flow, whose step before this one asks for both
     /// lengths already.
     var showsBlockLengths = true
+    /// The first-run flow's cut: the day itself, without the stand-up switch
+    /// (its Your rhythm step has sit/stand) or the learning, which only has
+    /// something to say once there are days to learn from.
+    var isFirstRun = false
 
     var body: some View {
         let template = state.template(for: dayType)
@@ -47,11 +51,12 @@ struct IdealDayEditor: View {
             }
 
             SettingsGroup {
-                finishByLine(template)
                 VStack(alignment: .leading, spacing: 18) {
                     ForEach(template.anchors) { anchor in
                         anchorRow(anchor, in: template)
                     }
+                    // The day's end after the things in it, as it comes.
+                    finishByLine(template)
                 }
                 // At the foot of the list it adds to, in the icon column's
                 // indent so it lines up with the names above it.
@@ -59,33 +64,35 @@ struct IdealDayEditor: View {
                     .padding(.leading, 28)
             }
 
-            SettingsGroup {
-                SettingsSubheading(title: "Rhythm")
-                    // Further from the list than the groups are from each
-                    // other, so the heading reads as starting something new.
-                    .padding(.top, 18)
-                SettingToggle(label: "Sit / stand",
-                              help: "Stand-up prompts on this kind of day.",
-                              isOn: binding(\.sitStand))
-                if showsBlockLengths {
-                    SettingStepper(
-                        label: "Focus block",
-                        help: "Focus fills the rest of the day in blocks this long.",
-                        value: Binding(get: { state.preferences.focusBlockMinutes },
-                                       set: { state.preferences.focusBlockMinutes = $0 }),
-                        range: PreferencesStore.Limits.blockMinutes
-                    )
-                    SettingStepper(
-                        label: "Break length",
-                        help: "The break between focus blocks, on every kind of day.",
-                        value: Binding(get: { state.preferences.breakBlockMinutes },
-                                       set: { state.preferences.breakBlockMinutes = $0 }),
-                        range: PreferencesStore.Limits.blockMinutes
-                    )
+            if !isFirstRun {
+                SettingsGroup {
+                    SettingsSubheading(title: "Rhythm")
+                        // Further from the list than the groups are from each
+                        // other, so the heading reads as starting something new.
+                        .padding(.top, 18)
+                    SettingToggle(label: "Sit / stand",
+                                  help: "Stand-up prompts on this kind of day.",
+                                  isOn: binding(\.sitStand))
+                    if showsBlockLengths {
+                        SettingStepper(
+                            label: "Default focus length",
+                            help: "Focus fills the rest of the day in blocks this long.",
+                            value: Binding(get: { state.preferences.focusBlockMinutes },
+                                           set: { state.preferences.focusBlockMinutes = $0 }),
+                            range: PreferencesStore.Limits.blockMinutes
+                        )
+                        SettingStepper(
+                            label: "Default break length",
+                            help: "The break between focus blocks, on every kind of day.",
+                            value: Binding(get: { state.preferences.breakBlockMinutes },
+                                           set: { state.preferences.breakBlockMinutes = $0 }),
+                            range: PreferencesStore.Limits.blockMinutes
+                        )
+                    }
                 }
-            }
 
-            learnedSection
+                learnedSection
+            }
         }
     }
 
@@ -145,8 +152,9 @@ struct IdealDayEditor: View {
         }
     }
 
-    /// "Finish by" and its time — the head of the list of timed things under
-    /// it.
+    /// "Finish by" and its time — the foot of the list of timed things over
+    /// it, its name in their name column so its time lines up with their
+    /// "At" and "After …".
     private func finishByLine(_ template: DayTemplate) -> some View {
         let label = SettingLabel(
             text: "Finish by",
@@ -159,12 +167,14 @@ struct IdealDayEditor: View {
         return HStack(spacing: 10) {
             finishIcon
             label
+                .frame(width: Self.nameColumnWidth, alignment: .leading)
             time
+            Spacer(minLength: 0)
         }
     }
 
     /// A flag in the anchors' icon column, so the day's end reads as the
-    /// first of the list rather than a setting above it. Grey: it isn't a
+    /// last of the list rather than a setting under it. Grey: it isn't a
     /// session of any type.
     private var finishIcon: some View {
         TypeIcon(symbol: "IconFlag", size: 16)

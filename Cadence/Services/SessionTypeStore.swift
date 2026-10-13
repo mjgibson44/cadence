@@ -100,6 +100,18 @@ final class SessionTypeStore {
         types.removeAll { $0.id == id }
     }
 
+    /// The types the app ships with, as they shipped: added types go, and the
+    /// stock ones get their names, colours and switches back. Stamped now
+    /// rather than backdated like a fresh install's, so the reset reaches the
+    /// other devices instead of losing to their older edits.
+    func resetToDefaults() {
+        types = SessionTypeConfig.defaultTypes
+    }
+
+    /// The types whose removal is worth a second ask: suggestions alternate
+    /// between them, and the planner fills the day with them.
+    static let coreTypeIds: Set<String> = ["focus", "break"]
+
     // MARK: - Persistence
 
     /// On-disk shape: one timestamped record per type so two devices merge per

@@ -4,9 +4,12 @@ import SwiftUI
 /// to bed when, up when — then each night newest first, its bedtime-to-wake
 /// bar on one evening-to-noon axis shared by every row, so a late night
 /// reads as one at a glance. A night with nothing logged keeps its row. Tap a
-/// night to fill it in or change it.
+/// night to fill it in or change it. Until last night is in, a card at the
+/// top asks for it.
 struct SleepSummaryView: View {
     let state: AppState
+    /// Scrolls away with the nights.
+    var header: AnyView? = nil
 
     static let nightCount = 28
     /// The axis every row shares: 8pm the evening before to noon.
@@ -15,11 +18,16 @@ struct SleepSummaryView: View {
 
     var body: some View {
         ScrollView {
+            header
             // Periodic so the window rolls over at midnight.
             TimelineView(.periodic(from: .now, by: 60)) { context in
                 let nights = HomeSummary.nights(count: Self.nightCount, sleepStore: state.sleepStore,
                                                 today: context.date)
                 VStack(alignment: .leading, spacing: 0) {
+                    if !Self.isLogged(state.sleepStore.entry(for: DayRows.key(for: context.date))) {
+                        TodaySleepPrompt { state.openSleepEntry() }
+                            .padding(.bottom, 24)
+                    }
                     averages(nights)
                         .padding(.bottom, 24)
                     axisLabels
@@ -80,19 +88,12 @@ struct SleepSummaryView: View {
     // MARK: - The nights
 
     private static let dateWidth: CGFloat = 58
-    private static let hoursWidth: CGFloat = 62
+    static let hoursWidth: CGFloat = 62
 
     private var axisLabels: some View {
         HStack(spacing: 12) {
             Color.clear.frame(width: Self.dateWidth, height: 1)
-            HStack(spacing: 0) {
-                ForEach(["8p", "12a", "4a", "8a", "12p"].indices, id: \.self) { index in
-                    if index > 0 { Spacer(minLength: 0) }
-                    Text(["8p", "12a", "4a", "8a", "12p"][index])
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.textTertiary)
-                }
-            }
+            NightAxisLabels()
             Color.clear.frame(width: Self.hoursWidth, height: 1)
         }
     }
@@ -126,6 +127,12 @@ struct SleepSummaryView: View {
                             + (night.minutes.map(TimeFormatting.durationLabel) ?? "nothing logged"))
     }
 
+    /// Whether a morning has its night in: either end of it set. Notes alone
+    /// don't count — the night itself is still to be said.
+    static func isLogged(_ entry: SleepEntry?) -> Bool {
+        entry?.bedMinutes != nil || entry?.wakeMinutes != nil
+    }
+
     /// "10:42pm", "6:58am" — standing alone, a time needs its half of the
     /// day. A bedtime before midnight is stored negative.
     static func clock(_ minutes: Int) -> String {
@@ -134,11 +141,27 @@ struct SleepSummaryView: View {
     }
 }
 
+/// The times along the nights' shared axis, evening to noon.
+struct NightAxisLabels: View {
+    private static let labels = ["8p", "12a", "4a", "8a", "12p"]
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(Self.labels.indices, id: \.self) { index in
+                if index > 0 { Spacer(minLength: 0) }
+                Text(Self.labels[index])
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.textTertiary)
+            }
+        }
+    }
+}
+
 /// One night on the shared axis, as the sleep entry draws it: a cell every
 /// half hour, the night's asleep cells dim — blue before three, gold after,
 /// as the entry's two windows are — with the bedtime cell bright blue and the
 /// waking one bright gold. With only one end logged, that end alone is lit.
-private struct NightTrack: View {
+struct NightTrack: View {
     let night: HomeSummary.Night
 
     static let slotMinutes = 30
@@ -164,5 +187,48 @@ private struct NightTrack: View {
             return isMorning ? Theme.morningDim : Theme.nightDim
         }
         return Theme.cellEmpty
+    }
+}
+
+/// The place last night's sleep goes until it's logged: a card unlike the
+/// rows under it — tinted, edged with a dashed line, the moon in a circle —
+/// so it reads as something to do rather than as one more night. Tapping it
+/// opens the entry for this morning.
+struct TodaySleepPrompt: View {
+    let action: () -> Void
+
+    private static let shape = RoundedRectangle(cornerRadius: Theme.cardRadius)
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 14) {
+                Image(systemName: "moon.zzz")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Theme.nightBright)
+                    .frame(width: 42, height: 42)
+                    .background(Circle().fill(Theme.nightBright.opacity(0.18)))
+                // One line, shrinking a little on a narrow phone rather than
+                // wrapping.
+                Text("How was last night's sleep?")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                Spacer(minLength: 8)
+                Image(systemName: "plus")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(Theme.onFill)
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(Theme.nightBright))
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Self.shape.fill(Theme.nightBright.opacity(0.08)))
+            .overlay(Self.shape.strokeBorder(Theme.nightBright.opacity(0.55),
+                                             style: StrokeStyle(lineWidth: 1.5, dash: [6, 4])))
+            .contentShape(Self.shape)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Add last night's sleep")
     }
 }
