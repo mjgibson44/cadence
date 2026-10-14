@@ -331,10 +331,20 @@ final class CloudKitTransport: SyncTransport, CKSyncEngineDelegate, @unchecked S
             case .serverRecordChanged:
                 // Another device saved first. Take its copy, merge it in,
                 // and send the union on top of it.
-                if let server = failed.error.serverRecord, let data = Self.blob(of: server) {
-                    if absorb(server, data: data) { conflicted.append(key) }
-                } else {
-                    locked { systemFields[key] = nil }
+                //
+                // The copy the error carries never has its blob: CloudKit
+                // doesn't download assets for it. This used to fall through
+                // to forgetting the record's version tag, so every retry was
+                // a fresh insert that collided again — and a fetch that had
+                // already brought the newer version in had its tag wiped too,
+                // leaving nothing newer to fetch. This device's sessions then
+                // never reached the server. Fetch the record whole instead.
+                // If that fails too, the tag stays as it was — never the
+                // server's alone, which would send our copy over data we
+                // haven't merged — and the retry collides and fetches again.
+                if let server = await fetchWhole(failed.record.recordID),
+                   absorb(server.record, data: server.data) {
+                    conflicted.append(key)
                 }
                 resend.append(key)
             case .zoneNotFound, .userDeletedZone:
@@ -379,6 +389,14 @@ final class CloudKitTransport: SyncTransport, CKSyncEngineDelegate, @unchecked S
             cache[key] = data
             return true
         }
+    }
+
+    /// The server's record and its blob, asset downloaded — what a conflict
+    /// doesn't hand over.
+    private func fetchWhole(_ id: CKRecord.ID) async -> (record: CKRecord, data: Data)? {
+        guard let record = try? await database.record(for: id),
+              let data = Self.blob(of: record) else { return nil }
+        return (record, data)
     }
 
     private func deliver(_ keys: [String]) async {

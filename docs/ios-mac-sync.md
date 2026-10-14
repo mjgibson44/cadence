@@ -1,5 +1,25 @@
 # iOS + Mac sync — activation and remaining work
 
+> **2026-10-13 (evening): sessions the Mac logged never reached the phone.**
+>
+> - A conflict (`serverRecordChanged`) hands back the server's record
+>   **without its asset** — CloudKit doesn't download assets for it — so
+>   `handleSent` always took its "no blob" branch, which forgot the record's
+>   version tag. Every retry was then a fresh insert that collided again, and
+>   a fetch that had already brought the newer version had its tag wiped
+>   too, leaving nothing new to fetch. The device's sessions stayed off the
+>   server. Now a conflict fetches the record whole
+>   (`CloudKitTransport.fetchWhole`), merges, and resends on its tag.
+> - Merging another device's sessions now says when this device holds
+>   something that copy lacks (`StatsStore.merge` → true), and sync sends the
+>   union back. Compared by stamp with a millisecond's slack: stamps make the
+>   trip as seconds since 1970 and come back a hair off.
+> - A `push()` asked for while applying another device's change — the
+>   session logged by `letGoOfDay` — was dropped; it now goes once the apply
+>   finishes.
+> - The session payload encodes with sorted keys, so an unchanged log is
+>   no longer re-uploaded on every push.
+
 > **2026-10-13 (later): one device runs the day, and the phone can be it.**
 >
 > - The phone can now plan and run the day too — morning sheet, ideal day,

@@ -403,6 +403,56 @@ final class LocalEditPublishingTests: XCTestCase {
         }
     }
 
+    func testSessionsMergeSaysWhenTheArrivingCopyIsMissingSomething() {
+        let mac = StatsStore(persisted: false)
+        let phone = StatsStore(persisted: false)
+        mac.recordFocusSession(durationSeconds: 1800, standingSeconds: 0, typeId: "focus",
+                               startDate: Date().addingTimeInterval(-3600))
+        phone.recordBreakSession(durationSeconds: 300, typeId: "break",
+                                 startDate: Date().addingTimeInterval(-600))
+
+        XCTAssertTrue(mac.merge(remoteData: phone.syncPayload()!),
+                      "the Mac holds a session the phone's copy lacks — it has to go back up")
+        XCTAssertFalse(phone.merge(remoteData: mac.syncPayload()!),
+                       "the Mac's copy now has everything the phone does: nothing to send back")
+        XCTAssertFalse(mac.merge(remoteData: mac.syncPayload()!))
+    }
+
+    func testTheSameSessionsAlwaysEncodeTheSame() {
+        // Unsorted, a dictionary's order made every push look like a change.
+        let stats = StatsStore(persisted: false)
+        for minutes in [90, 60, 30] {
+            stats.recordFocusSession(durationSeconds: 600, standingSeconds: 0, typeId: "focus",
+                                     startDate: Date().addingTimeInterval(TimeInterval(-minutes * 60)))
+        }
+        let copy = StatsStore(persisted: false)
+        copy.merge(remoteData: stats.syncPayload()!)
+        XCTAssertEqual(stats.syncPayload(), copy.syncPayload())
+    }
+
+    func testSessionsTheServerLacksAreSentBack() {
+        // 2026-10-13: the Mac's sessions never reached the server, and
+        // merging the phone's copy — which lacked them — never sent them up.
+        let phone = StatsStore(persisted: false)
+        phone.recordBreakSession(durationSeconds: 300, typeId: "break",
+                                 startDate: Date().addingTimeInterval(-600))
+
+        let transport = FakeTransport()
+        let (_, _, stats, sync) = makeDevice(transport)
+        withExtendedLifetime(sync) {
+            stats.recordFocusSession(durationSeconds: 1800, standingSeconds: 0, typeId: "focus",
+                                     startDate: Date().addingTimeInterval(-3600))
+            transport.deliver([SyncService.Key.sessions: phone.syncPayload()!])
+
+            let published = expectation(description: "union uploaded")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { published.fulfill() }
+            wait(for: [published], timeout: 4.0)
+
+            phone.merge(remoteData: transport.storage[SyncService.Key.sessions]!)
+            XCTAssertEqual(Set(phone.today.sessionLog.map(\.category)), ["focus", "break"])
+        }
+    }
+
     func testEditingSleepSchedulesAnUpload() {
         let transport = FakeTransport()
         let (_, sleep, _, sync) = makeDevice(transport)

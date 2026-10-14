@@ -132,6 +132,8 @@ final class SyncService {
     private weak var dayTemplateStore: DayTemplateStore?
     /// Guards against the upload we just made bouncing back as a "change".
     private var isApplyingRemote = false
+    /// An explicit `push()` that arrived while applying — sent afterwards.
+    private var pushWantedDuringApply = false
     /// Coalesces bursts of edits (dragging across sleep cells, ticking several
     /// habits) into one upload.
     private var pendingPush: Timer?
@@ -402,7 +404,15 @@ final class SyncService {
 
     /// Uploads this device's records. Called after local edits and on sync.
     func push() {
-        guard !isApplyingRemote, !isDisabled else { return }
+        guard !isDisabled else { return }
+        // Asked for by the app while another device's change is being
+        // applied — a device letting go of the day logs what it ran — so it
+        // goes once that's done. Dropped, the session stayed on this device
+        // until something else here changed.
+        guard !isApplyingRemote else {
+            pushWantedDuringApply = true
+            return
+        }
         var total = 0
         if let data = habitStore?.syncPayload() {
             transport.set(data, forKey: Key.habits)
@@ -451,8 +461,9 @@ final class SyncService {
         if keys.contains(Key.sleep), let data = transport.data(forKey: Key.sleep) {
             sleepStore?.merge(remoteData: data)
         }
-        if keys.contains(Key.sessions), let data = transport.data(forKey: Key.sessions) {
-            statsStore?.merge(remoteData: data)
+        if keys.contains(Key.sessions), let data = transport.data(forKey: Key.sessions),
+           statsStore?.merge(remoteData: data) == true {
+            producedLocalChanges = true
         }
         if keys.contains(Key.sessionTypes), let data = transport.data(forKey: Key.sessionTypes) {
             sessionTypeStore?.merge(remoteData: data)
@@ -470,7 +481,8 @@ final class SyncService {
         isApplyingRemote = false
         // Terminates rather than ping-pongs: the answering device's own merge
         // absorbs this and changes nothing, so it doesn't push back.
-        if producedLocalChanges { schedulePush() }
+        if producedLocalChanges || pushWantedDuringApply { schedulePush() }
+        pushWantedDuringApply = false
     }
 }
 
