@@ -271,14 +271,39 @@ final class StatsStore {
 
     /// This device's sessions, for upload.
     func syncPayload() -> Data? {
-        try? JSONEncoder().encode(sessionRecords())
+        try? Self.payloadEncoder.encode(sessionRecords())
     }
+
+    /// Sorted keys, so the same sessions always encode to the same bytes. A
+    /// dictionary's order differs from one build of it to the next, which
+    /// made every push look like a change and re-sent the whole log —
+    /// each one another chance to collide with the other device's save.
+    private static let payloadEncoder: JSONEncoder = {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return encoder
+    }()
 
     /// Folds another device's sessions in. New UUIDs are added; shared UUIDs
     /// keep the newer copy; tombstoned ones are removed.
-    func merge(remoteData: Data) {
-        guard let remote = try? JSONDecoder().decode(SessionRecords.self, from: remoteData) else { return }
-        let merged = Merge.maps(local: sessionRecords().sessions, remote: remote.sessions)
+    ///
+    /// True when this device holds something the copy that arrived lacks —
+    /// so the copy on the server is missing it, and it has to go back up.
+    /// Without that, a session this device logged whose upload was lost
+    /// stayed off the server until something else changed here; on
+    /// 2026-10-13 the Mac's whole day never reached the phone that way.
+    @discardableResult
+    func merge(remoteData: Data) -> Bool {
+        guard let remote = try? JSONDecoder().decode(SessionRecords.self, from: remoteData) else { return false }
+        let local = sessionRecords().sessions
+        let merged = Merge.maps(local: local, remote: remote.sessions)
+        // Not `merged != remote`: a stamp makes the trip as seconds since
+        // 1970 and comes back a hair off, so equal copies compared unequal
+        // and two devices would have traded the same log forever.
+        let remoteIsBehind = local.contains { id, mine in
+            guard let theirs = remote.sessions[id] else { return true }
+            return mine.modified.timeIntervalSince(theirs.modified) > 0.001
+        }
 
         // Adopt every surviving tombstone, ours or theirs, so this device's
         // next push keeps carrying deletions it merely heard about.
@@ -305,7 +330,7 @@ final class StatsStore {
         // and iOS kills a backgrounded app routinely. Every launch then
         // started from this device's own file and depended on a fresh fetch
         // landing before anything was read.
-        guard allDays != before else { return }
-        save()
+        if allDays != before { save() }
+        return remoteIsBehind
     }
 }

@@ -101,6 +101,34 @@ final class DayControlTests: XCTestCase {
         XCTAssertEqual(mac.statsStore.today.sessionLog.map(\.category), ["focus"])
     }
 
+    func testASessionLoggedOnLettingGoIsUploaded() throws {
+        // The claim arrives while sync is applying another device's change,
+        // which used to swallow the push that should carry this session.
+        let transport = FakeTransport()
+        let preferences = PreferencesStore(persisted: false)
+        preferences.runsDayHere = true
+        let mac = AppState(statsStore: StatsStore(persisted: false),
+                           habitStore: HabitStore(persisted: false),
+                           sleepStore: SleepStore(persisted: false),
+                           sessionTypeStore: SessionTypeStore(persisted: false),
+                           preferences: preferences,
+                           syncService: SyncService(transport: transport))
+        startFocus(mac)
+        transport.storage[SyncService.Key.sessions] = nil
+
+        let other = Session(typeId: "break", mode: .break, durationSeconds: 10 * 60)
+        transport.deliver([SyncService.Key.live: try claim(at: Date(), active: other)])
+        XCTAssertEqual(mac.statsStore.today.sessionLog.map(\.category), ["focus"])
+
+        let uploaded = expectation(description: "session uploaded")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { uploaded.fulfill() }
+        wait(for: [uploaded], timeout: 4.0)
+
+        let phone = StatsStore(persisted: false)
+        phone.merge(remoteData: try XCTUnwrap(transport.storage[SyncService.Key.sessions]))
+        XCTAssertEqual(phone.today.sessionLog.map(\.category), ["focus"])
+    }
+
     func testAnOlderClaimDoesntTakeTheDay() throws {
         let mac = makeState()
         startFocus(mac)
