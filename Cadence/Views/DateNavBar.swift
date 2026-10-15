@@ -24,7 +24,7 @@ enum DateNavBar {
 /// One thing the + menu offers.
 struct AddMenuItem: Identifiable {
     /// What the row says: what it adds — "Last Night's Sleep", "New
-    /// Note" — or for the day's own items, what happens to it.
+    /// Note" — or, for the Day Planner, the page it opens.
     let title: String
     let icon: String
     let color: Color
@@ -34,17 +34,20 @@ struct AddMenuItem: Identifiable {
 
     /// Only the parts of Lantern that are switched on; a Note is always
     /// offered, since it belongs to the day rather than to any one of them.
+    /// Habits are ticked off on the Day and Habits pages, not added from here.
     static func all(_ state: AppState) -> [AddMenuItem] {
         let features = state.preferences
-        var items = day(state)
+        var items: [AddMenuItem] = []
+        if features.sessionsEnabled {
+            // Always the one item, whatever the day's state: the planner's
+            // own page starts, pauses, resumes and ends it.
+            items.append(AddMenuItem(title: "Day Planner", icon: "sunrise", color: Theme.accent) {
+                state.openMorningSheet()
+            })
+        }
         if features.sleepEnabled {
             items.append(AddMenuItem(title: "Last Night's Sleep", icon: "moon", color: Theme.nightBright) {
                 state.openSleepEntry()
-            })
-        }
-        if features.habitsEnabled {
-            items.append(AddMenuItem(title: "Today's Habits", icon: "face.smiling", color: Theme.typePurple) {
-                state.activePanel = .habitEntry
             })
         }
         if features.sessionsEnabled {
@@ -55,30 +58,6 @@ struct AddMenuItem: Identifiable {
         items.append(AddMenuItem(title: "New Note", icon: "IconStickyNote", color: Theme.mood) {
             state.beginNewEntry()
         })
-        return items
-    }
-
-    /// The day's own items: plan it, then end it once it's going — or, once
-    /// it's ended, pick it back up. Only where the day is run: always the
-    /// Mac, and the phone once it's been asked to.
-    private static func day(_ state: AppState) -> [AddMenuItem] {
-        guard state.preferences.sessionsEnabled, state.preferences.runsDayHere else { return [] }
-        // Offered whether or not the planner is on: an ended day quiets the
-        // suggestions too, and this is the way to have them back.
-        if state.isDayEnded {
-            return [AddMenuItem(title: "Resume Day", icon: "sunrise", color: Theme.accent) {
-                state.resumeDay()
-            }]
-        }
-        guard state.preferences.plansDay else { return [] }
-        var items = [AddMenuItem(title: "Plan Day", icon: "sunrise", color: Theme.accent) {
-            state.openMorningSheet()
-        }]
-        if state.todayContext.startedAt != nil {
-            items.append(AddMenuItem(title: "End Day", icon: "sunset", color: Theme.nightBright) {
-                state.endDay()
-            })
-        }
         return items
     }
 }

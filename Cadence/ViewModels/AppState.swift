@@ -128,6 +128,21 @@ struct PendingReflection: Identifiable {
     var isEditingSummary: Bool { source == .summaryEdit }
 }
 
+/// Where today's day planner stands: the Day page's status row and the Day
+/// Planner sheet both read it.
+enum DayPlannerStatus: Equatable {
+    /// Not started today — or the planner isn't on where this is.
+    case notStarted
+    /// Started, finishing at this minute of the day.
+    case running(untilMinute: Int)
+    /// Started, its prompts held until then.
+    case paused(until: Date)
+    /// "End my day" was pressed.
+    case ended(at: Date)
+    /// Another device holds today — "Mac".
+    case elsewhere(device: String)
+}
+
 /// What Cadence recommends the user do next, with a short line of context
 /// explaining why ("It's been 45 min since your last break").
 struct SessionSuggestion {
@@ -2256,6 +2271,70 @@ final class AppState {
         pilotLog.record(.dayResumed)
         if activePanel == .wrapUp { activePanel = nil }
         refreshPlan(now: now)
+    }
+
+    /// Where today's planner stands. An ended day reads as ended wherever it
+    /// was ended, since the day's record is shared; otherwise another
+    /// device's claim on today says it's running there.
+    func dayPlannerStatus(now: Date = Date()) -> DayPlannerStatus {
+        let context = dayContextStore.context(for: DayRows.key(for: now))
+        if let ended = context.endedAt { return .ended(at: ended) }
+        if let live = dayRunElsewhere(now: now) { return .elsewhere(device: live.deviceKind.name) }
+        guard context.startedAt != nil, preferences.plansDay else { return .notStarted }
+        if let until = pilotPausedUntil, now < until { return .paused(until: until) }
+        return .running(untilMinute: endMinute(of: context))
+    }
+
+    /// Whether starting the planner here also has to switch it on: a phone
+    /// that doesn't run the day, or a planner set to Off.
+    var startingPlannerTurnsItOn: Bool {
+        !preferences.runsDayHere || preferences.autopilotLevel == .off
+    }
+
+    /// The Day Planner's Start — or Update, or Resume on an ended day. Asked
+    /// for here, the planner runs here: a phone that wasn't running the day
+    /// starts to, and a planner set to Off comes back on at its default.
+    func startDayPlanner(as choice: MorningChoice, endMinute: Int? = nil, now: Date = Date()) {
+        guard preferences.sessionsEnabled else { return }
+        if !preferences.runsDayHere { preferences.runsDayHere = true }
+        if preferences.autopilotLevel == .off {
+            preferences.autopilotLevel = PreferencesStore.Default.autopilotLevel
+        }
+        if isDayEnded {
+            dayContextStore.markEnded(nil, for: DayRows.key(for: now))
+            pilotQuietUntil = nil
+            pilotLog.record(.dayResumed)
+        }
+        startDay(as: choice, endMinute: endMinute, now: now)
+    }
+
+    // MARK: - Quick sessions
+
+    /// The types the Day page offers to start in one tap: every type but
+    /// Meeting, which the calendar starts.
+    var quickSessionTypes: [SessionTypeConfig] {
+        sessionTypeStore.orderedTypes.filter { $0.id != "meeting" }
+    }
+
+    /// A type's usual length: the focus block for focus types, the meal's
+    /// length on today's ideal day for the meal type, and the break block for
+    /// any other break.
+    func defaultMinutes(for config: SessionTypeConfig) -> Int {
+        if config.mode == .focus { return preferences.focusBlockMinutes }
+        if config.id == mealTypeId,
+           let meal = template(for: todayContext.resolvedDayType).anchors
+               .first(where: { $0.typeId == config.id }) {
+            return meal.minutes
+        }
+        return preferences.breakBlockMinutes
+    }
+
+    /// One tap on the Day page: this type, at its usual length — switching
+    /// from whatever's running, as the New Session panel would.
+    func startQuickSession(_ config: SessionTypeConfig) {
+        selectedTypeId = config.id
+        selectPreset(defaultMinutes(for: config))
+        startSession()
     }
 
     /// Today in a few facts, for the wrap-up: each type's time, longest first.
