@@ -784,8 +784,11 @@ final class AppState {
 
     private func restorePosture() {
         guard let data = UserDefaults.standard.data(forKey: Self.postureKey),
-              let state = try? JSONDecoder().decode(PostureState.self, from: data)
+              var state = try? JSONDecoder().decode(PostureState.self, from: data)
         else { return }
+        // Whatever prompt was up went with the quit; a phase still over its
+        // limit asks again rather than counting as answered.
+        state.promptFired = false
         sitStandManager.apply(state)
     }
 
@@ -2783,6 +2786,9 @@ final class AppState {
 
         sitStandManager.onPromptSwitch = { [weak self] suggestedPhase in
             guard let self else { return }
+            // Switching sessions re-arms the clock while its prompt is still
+            // on screen; that's the same question, not a second one.
+            guard self.posturePrompt != suggestedPhase else { return }
             self.pilotLog.record(.posturePrompted(to: suggestedPhase))
             self.posturePrompt = suggestedPhase
             // The Mac's prompt panel puts it in front of whatever you're

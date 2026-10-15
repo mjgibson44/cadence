@@ -79,6 +79,10 @@ final class SitStandManager {
         state.bank()
         isActive = false
         shouldPromptSwitch = false
+        // A prompt still unanswered when the session ends goes with it, but
+        // the question stands: re-arm it, so the next session asks again
+        // instead of the phase staying "already asked" for the rest of the day.
+        state.promptFired = false
         // Preserve phase, elapsed, and the running totals for the next session;
         // this is one continuous daily timer, not per-session.
         publish()
@@ -157,8 +161,10 @@ final class SitStandManager {
         isActive = true
         if state.anchor == nil { state.anchor = Date() }
         shouldPromptSwitch = false
-        // Only arm the prompt if we haven't already exceeded the limit.
-        state.promptFired = state.phaseElapsed() >= state.phaseLimit
+        // Keep a prompt another device is showing for this phase; but being
+        // past the limit isn't the same as having been asked — a phase
+        // already over its limit prompts on the first tick.
+        state.promptFired = state.promptFired && state.phaseElapsed() >= state.phaseLimit
         publish()
         onChange?()
     }
