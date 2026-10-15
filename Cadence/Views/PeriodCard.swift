@@ -5,8 +5,8 @@ import SwiftUI
 ///
 /// The 30 Days page draws a mark per day — a habit's cells, a timeline per
 /// day. The Summary page's stretch can run to a year, so it draws nothing
-/// per day: each habit reports three figures instead, and the graph under
-/// Overall carries the days.
+/// per day: each habit reports its share instead, and the graph carries the
+/// days.
 enum PeriodKind: Equatable {
     case thirtyDay
     case summary(SummaryRange)
@@ -19,10 +19,6 @@ enum PeriodKind: Equatable {
         if case .summary = self { return false }
         return true
     }
-
-    /// The Summary page names its stretch in its own controls; the others
-    /// carry no controls, so the card says for itself which days it covers.
-    var showsLabel: Bool { drawsPerDay }
 }
 
 /// Shared geometry for the Week and Month cards, matched to the Day page's
@@ -72,18 +68,10 @@ struct PeriodLayout {
     static let barColumnMin: CGFloat = 90
     /// Between the table's rows.
     static let tableRowGap: CGFloat = 8
-    /// One of the Summary page's two streak columns. The floor is what "Longest"
-    /// needs to sit in without touching the heading beside it — narrower and
-    /// the two column names run together into one word on a phone.
-    var habitStreakColumnWidth: CGFloat {
-        min(76, max(68, valueWidth / 4))
-    }
-
-    /// The Summary page's "Kept" column, which draws a bar rather than a figure:
-    /// whatever the name and the two streak columns leave, between the same
-    /// bounds the session table's bars keep.
+    /// The Summary page's "Kept" column, which draws a bar rather than a
+    /// figure: everything the name column leaves.
     var habitKeptBarWidth: CGFloat {
-        max(Self.barColumnMin, valueWidth - 2 * habitStreakColumnWidth)
+        max(Self.barColumnMin, valueWidth)
     }
 
     /// The name column every section shares. Whatever a section measures —
@@ -166,12 +154,15 @@ struct PeriodLayout {
     }
 }
 
-/// One period's body, in named sections divided by a rule: Overall — the
-/// sleep and habit totals; on the Summary page, a graph of the stretch;
-/// Habits — every habit's run of days; Sessions — what each type averaged
-/// and came to; and Sessions by Day — the days as full-day timelines on a
-/// shared 24-hour axis. Shared by the 30 Days, Sessions and Summary pages,
-/// which differ only in the `kind` they pass.
+/// One period's body, in named sections divided by a rule.
+///
+/// The 30 Days card: Overall — the sleep and habit totals; Habits — every
+/// habit's run of days; Sessions — what each type averaged and came to; and
+/// Sessions by Day — the days as full-day timelines on a shared 24-hour axis.
+///
+/// The Summary page's card is about one thing at a time, its `metric`: a
+/// graph of it over the stretch, then that one's section — Sessions, Habits,
+/// or Sleep.
 struct PeriodCard: View {
     let state: AppState
     let kind: PeriodKind
@@ -188,6 +179,8 @@ struct PeriodCard: View {
     /// the figures come from the open days alone, and the locked days aren't
     /// drawn. See `HistoryWindow`.
     var lockedBefore: Date? = nil
+    /// What the Summary page is showing. Nil with every part switched off.
+    var metric: SummaryChart.Metric? = nil
 
     private var layout: PeriodLayout {
         PeriodLayout(kind: kind, pageWidth: pageWidth)
@@ -206,47 +199,56 @@ struct PeriodCard: View {
                                       averageOver: layout.averageUnitDays, today: now)
                 .filter { state.sessionTypeStore.displayConfig(for: $0.id) != nil }
             : []
-        // Overall is sleep over habits; with both switched off it has
-        // nothing to say.
-        let showsOverall = features.sleepEnabled || (features.habitsEnabled && stats.habitCount > 0)
         let showsHabits = features.habitsEnabled && !stats.habits.isEmpty
         VStack(alignment: .leading, spacing: 0) {
-            if kind.showsLabel {
+            if case .summary(let range) = kind {
+                if let metric {
+                    SummaryChart(state: state, range: range, period: chartPeriod ?? period,
+                                 statsByDay: statsByDay, width: layout.contentWidth, now: now,
+                                 lockedBefore: lockedBefore, metric: metric)
+                        .frame(width: layout.contentWidth)
+                    switch metric {
+                    case .sessions where !types.isEmpty:
+                        sectionRule
+                        sessionSection(types)
+                    case .habits where showsHabits:
+                        sectionRule
+                        habitSection(stats)
+                    case .sleep:
+                        sectionRule
+                        sleepSection(open)
+                    default:
+                        EmptyView()
+                    }
+                }
+            } else {
+                // Overall is sleep over habits; with both switched off it has
+                // nothing to say.
+                let showsOverall = features.sleepEnabled || (features.habitsEnabled && stats.habitCount > 0)
                 Text(period.label)
                     .font(.system(size: 14))
                     .foregroundStyle(Theme.textSecondary)
                     .lineLimit(1)
                     .padding(.bottom, PeriodLayout.headingGap)
-            }
 
-            if showsOverall {
-                section("Overall") { statBlock(stats) }
-            }
+                if showsOverall {
+                    section("Overall") { statBlock(stats) }
+                }
 
-            if case .summary(let range) = kind, !SummaryChart.Metric.available(features).isEmpty {
-                if showsOverall { sectionRule }
-                SummaryChart(state: state, range: range, period: chartPeriod ?? period,
-                             statsByDay: statsByDay, width: layout.contentWidth, now: now,
-                             lockedBefore: lockedBefore)
-                    .frame(width: layout.contentWidth)
-            }
+                if showsHabits {
+                    if showsOverall { sectionRule }
+                    habitSection(stats)
+                }
 
-            if showsHabits {
-                sectionRule
-                habitSection(stats)
-            }
+                if !types.isEmpty {
+                    if showsOverall || showsHabits { sectionRule }
+                    sessionSection(types)
+                }
 
-            if !types.isEmpty {
-                // Anything above it — the Summary page always has its graph.
-                if showsOverall || showsHabits || !kind.drawsPerDay { sectionRule }
-                sessionSection(types)
-            }
-
-            // Never on the Summary page: its stretch can run to a year, and
-            // the graph says what a list of day rows that long would.
-            if kind.drawsPerDay, features.sessionsEnabled {
-                if showsOverall || showsHabits || !types.isEmpty { sectionRule }
-                section("Sessions by Day") { dayRows }
+                if features.sessionsEnabled {
+                    if showsOverall || showsHabits || !types.isEmpty { sectionRule }
+                    section("Sessions by Day") { dayRows }
+                }
             }
         }
         // Pinned to the column rather than sized by its children: a long
@@ -372,9 +374,8 @@ struct PeriodCard: View {
     ///
     /// The 30 Days page draws the days themselves — a cell per day, and the
     /// streak closing the row on the same edge the totals above end on. The
-    /// Summary page can't: its stretch can run to a year, so it reports each
-    /// habit as three figures instead — how much of the stretch it was kept,
-    /// where the run stands now, and the best run it managed in it.
+    /// Summary page can't: its stretch can run to a year, so it reports how
+    /// much of the stretch each habit was kept instead.
     @ViewBuilder
     private func habitSection(_ stats: PeriodStats) -> some View {
         let habits = state.habitStore.enabledHabits
@@ -399,43 +400,22 @@ struct PeriodCard: View {
             }
         } else {
             let bar = layout.habitKeptBarWidth
-            let streak = layout.habitStreakColumnWidth
             section("Habits") {
-                HStack(spacing: 0) {
-                    // The bar's own heading sits at its left edge, the way
-                    // the session table names its bars; the chip columns are
-                    // named over the chips, which sit at their right.
-                    habitColumnHeading("Kept", width: bar, alignment: .leading)
-                    habitColumnHeading("Current", width: streak, alignment: .trailing)
-                    habitColumnHeading("Longest", width: streak, alignment: .trailing)
-                }
+                // Over the bar's left edge, the way the session table names
+                // its bars.
+                columnHeading("Kept", width: bar)
             } content: {
                 VStack(alignment: .leading, spacing: PeriodLayout.habitRowGap) {
                     ForEach(habits) { habit in
                         if let stat = byId[habit.id] {
-                            habitStatRow(habit, stat: stat, bar: bar, streak: streak)
+                            HStack(spacing: 0) {
+                                habitName(habit)
+                                percentBar(stat.percentKept, color: habit.color, width: bar)
+                            }
                         }
                     }
                 }
             }
-        }
-    }
-
-    /// One habit on the Summary page: the habit, how much of the stretch it was
-    /// kept as a bar, then the run it stands at and the best it managed.
-    ///
-    /// The share is a bar rather than a third chip — it is a proportion, and
-    /// three chips in a row read as three streaks. A bar also says at a glance
-    /// what a column of percentages makes you compare digit by digit.
-    private func habitStatRow(_ habit: Habit, stat: PeriodHabitStat,
-                              bar: CGFloat, streak: CGFloat) -> some View {
-        HStack(spacing: 0) {
-            habitName(habit)
-            percentBar(stat.percentKept, color: habit.color, width: bar)
-            streakChip(stat.streak, color: habit.color)
-                .frame(width: streak, alignment: .trailing)
-            streakChip(stat.longest, color: habit.color)
-                .frame(width: streak, alignment: .trailing)
         }
     }
 
@@ -474,31 +454,6 @@ struct PeriodCard: View {
                     .mask(alignment: .leading) { Rectangle().frame(width: fill) }
             }
         }
-    }
-
-    /// Names one of the Summary page's habit columns, over what it names.
-    private func habitColumnHeading(_ label: String, width: CGFloat,
-                                    alignment: Alignment) -> some View {
-        Text(label)
-            .font(.system(size: 15))
-            .foregroundStyle(Theme.textSecondary)
-            .lineLimit(1)
-            .frame(width: width, alignment: alignment)
-    }
-
-    /// A streak in the habit's colour, dim at zero — the same chip the Habit
-    /// page and the shorter cards close their habit rows with.
-    private func streakChip(_ value: Int, color: Color) -> some View {
-        Text("\(value)")
-            .font(.system(size: 14, weight: .bold))
-            .foregroundStyle(value > 0 ? Theme.onFill : Theme.textSecondary)
-            .lineLimit(1)
-            .minimumScaleFactor(0.6)
-            .padding(.horizontal, 8)
-            .frame(minWidth: PeriodLayout.streakMinWidth,
-                   minHeight: PeriodLayout.habitCellSize)
-            .background(value > 0 ? color : Theme.cellEmpty)
-            .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
     }
 
     /// One habit's period: the habit itself on the left, then its days as
@@ -559,6 +514,47 @@ struct PeriodCard: View {
                     .fill(done ? habit.color : Theme.cellEmpty)
                     .frame(width: cells.width, height: PeriodLayout.habitCellSize)
             }
+        }
+    }
+
+    // MARK: - Sleep
+
+    /// How the stretch's nights went, the Sleep page's figures over the
+    /// stretch: the average night and when it started and ended, the
+    /// shortest and longest, and how many nights there are to go on.
+    private func sleepSection(_ period: PeriodRow) -> some View {
+        let nights = HomeSummary.nights(days: period.days, sleepStore: state.sleepStore)
+        let logged = nights.filter { $0.minutes != nil }
+        let durations = logged.compactMap(\.minutes)
+        let duration = { (minutes: Int?) in minutes.map(TimeFormatting.durationLabel) ?? "—" }
+        let clock = { (minutes: Int?) in minutes.map(SleepSummaryView.clock) ?? "—" }
+        return section("Sleep") {
+            VStack(alignment: .leading, spacing: PeriodLayout.statRowGap) {
+                sleepRow("Average", duration(HomeSummary.average(nights.map(\.minutes))))
+                sleepRow("Bedtime", clock(HomeSummary.average(logged.map(\.bedMinutes))))
+                sleepRow("Wake", clock(HomeSummary.average(logged.map(\.wakeMinutes))))
+                sleepRow("Shortest", duration(durations.min()))
+                sleepRow("Longest", duration(durations.max()))
+                sleepRow("Nights logged", "\(logged.count) of \(nights.count)")
+            }
+        }
+    }
+
+    /// One sleep figure: its name in the name column, the figure where the
+    /// other sections' bars start.
+    private func sleepRow(_ label: String, _ value: String) -> some View {
+        HStack(spacing: 0) {
+            Text(label)
+                .font(.system(size: 15))
+                .foregroundStyle(Theme.textSecondary)
+                .lineLimit(1)
+                .padding(.trailing, PeriodLayout.labelGap)
+                .frame(width: layout.labelColumnWidth, alignment: .leading)
+            Text(value)
+                .font(.system(size: 15, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(Theme.textPrimary)
+                .lineLimit(1)
         }
     }
 

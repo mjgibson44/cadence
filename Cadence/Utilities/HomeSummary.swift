@@ -29,11 +29,19 @@ enum HomeSummary {
         let todayStart = calendar.startOfDay(for: today)
         return (0..<max(0, count)).reversed().compactMap { back in
             guard let date = calendar.date(byAdding: .day, value: -back, to: todayStart) else { return nil }
-            let key = DayKey.key(for: date)
-            let entry = sleepStore.entry(for: key)
-            return Night(date: date, key: key, bedMinutes: entry?.bedMinutes,
-                         wakeMinutes: entry?.wakeMinutes, minutes: entry?.nightDurationMinutes)
+            return night(on: date, key: DayKey.key(for: date), sleepStore: sleepStore)
         }
+    }
+
+    /// The nights ending on each of `days`' mornings, in the same order.
+    static func nights(days: [DayRow], sleepStore: SleepStore) -> [Night] {
+        days.map { night(on: $0.date, key: $0.key, sleepStore: sleepStore) }
+    }
+
+    private static func night(on date: Date, key: String, sleepStore: SleepStore) -> Night {
+        let entry = sleepStore.entry(for: key)
+        return Night(date: date, key: key, bedMinutes: entry?.bedMinutes,
+                     wakeMinutes: entry?.wakeMinutes, minutes: entry?.nightDurationMinutes)
     }
 
     /// The mean of the nights that have one, or nil when none do.

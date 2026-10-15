@@ -69,18 +69,23 @@ enum SummaryRange: String, CaseIterable, Identifiable {
 
 /// The Summary page: a choice of stretch along the top — the last 14 or 28
 /// days, or a week, a month or a year, stepped back through one at a time —
-/// and for it, Overall's sleep and habit figures, a graph of the stretch's
-/// sessions, habits or sleep, each habit's share and streaks, and what each
-/// session type came to.
+/// and under it a choice of Sessions, Habits or Sleep. The page shows only
+/// the one picked: a graph of it over the stretch, then its figures — what
+/// each session type came to, each habit's share, or how the nights went.
 struct SummaryView: View {
     @Bindable var state: AppState
     @State private var range: SummaryRange = .twentyEightDays
+    @State private var picked: SummaryChart.Metric = .sessions
     /// Steps back from the stretch holding today; never forward of it.
     @State private var offset = 0
     /// The page's width, which the card lays itself out to. Measured off the
     /// scroll view rather than read from a frame around it, so the page can
     /// run on up under the phone's bar as the others do.
     @State private var pageWidth: CGFloat = 0
+
+    private var metrics: [SummaryChart.Metric] { SummaryChart.Metric.available(state.preferences) }
+    /// What was picked, or with its part switched off, the first one left.
+    private var metric: SummaryChart.Metric? { metrics.contains(picked) ? picked : metrics.first }
 
     var body: some View {
         ScrollView {
@@ -106,7 +111,7 @@ struct SummaryView: View {
                                    period: SummaryRange.elapsed(full, today: context.date),
                                    statsByDay: SummaryView.statsByDay(state),
                                    pageWidth: pageWidth, now: context.date,
-                                   chartPeriod: full, lockedBefore: lockedBefore)
+                                   chartPeriod: full, lockedBefore: lockedBefore, metric: metric)
                             .historyLock(isLocked, state: state, alignment: .top)
                     }
                     .frame(maxWidth: .infinity)
@@ -133,6 +138,7 @@ struct SummaryView: View {
     private func controls(_ period: PeriodRow) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             rangePicker
+            if metrics.count > 1 { metricPicker }
             HStack(spacing: 4) {
                 if range.step != nil {
                     stepButton("chevron.left", label: "Previous", enabled: canGoBack(period)) {
@@ -178,6 +184,29 @@ struct SummaryView: View {
         }
     }
 
+    /// Sessions, Habits or Sleep: which of them the whole page is about.
+    private var metricPicker: some View {
+        HStack(spacing: 6) {
+            ForEach(metrics) { option in
+                Button {
+                    picked = option
+                } label: {
+                    Text(option.rawValue)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(metric == option ? Theme.textPrimary : Theme.textSecondary)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.horizontal, 12)
+                        .frame(height: Theme.controlHeight)
+                        .background(Capsule().fill(metric == option ? Theme.controlHover : Theme.control))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(metric == option ? .isSelected : [])
+            }
+        }
+    }
+
     private func stepButton(_ symbol: String, label: String, enabled: Bool,
                             action: @escaping () -> Void) -> some View {
         Button(action: action) {
@@ -214,8 +243,8 @@ struct SummaryView: View {
 
 // MARK: - The graph
 
-/// The Summary page's graph, under Overall: the stretch's sessions, habits or
-/// sleep, picked above it, as a bar a day — or across a year, a bar a week,
+/// The Summary page's graph: the stretch's sessions, habits or sleep, picked
+/// in the page's controls, as a bar a day — or across a year, a bar a week,
 /// or a month where there isn't room for fifty-odd weeks — each the average
 /// day or night of its week or month. Sessions stack in their types'
 /// colours, habits in theirs.
@@ -230,11 +259,7 @@ struct SummaryChart: View {
     let now: Date
     /// Bars before this are locked: a panel stands in for them.
     var lockedBefore: Date? = nil
-    @State private var picked: Metric = .sessions
-
-    private var metrics: [Metric] { Metric.available(state.preferences) }
-    /// What was picked, or with its part switched off, the first graph left.
-    private var metric: Metric { metrics.contains(picked) ? picked : (metrics.first ?? picked) }
+    let metric: Metric
 
     enum Metric: String, CaseIterable, Identifiable {
         case sessions = "Sessions"
@@ -265,7 +290,6 @@ struct SummaryChart: View {
         let buckets = Self.buckets(metric: metric, period: period, unit: unit, state: state,
                                    statsByDay: statsByDay, now: now)
         VStack(alignment: .leading, spacing: 14) {
-            picker
             switch metric {
             case .sessions:
                 StackedBarChart(
@@ -324,29 +348,6 @@ struct SummaryChart: View {
         default: date = bucket.date.formatted(.dateTime.month(.abbreviated).day())
         }
         return unit == .day ? "\(date) · \(value)" : "\(date) · \(value) avg"
-    }
-
-    /// Sessions, Habits or Sleep: one choice, lit.
-    private var picker: some View {
-        HStack(spacing: 6) {
-            ForEach(metrics) { option in
-                Button {
-                    picked = option
-                } label: {
-                    Text(option.rawValue)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(metric == option ? Theme.textPrimary : Theme.textSecondary)
-                        .lineLimit(1)
-                        .fixedSize()
-                        .padding(.horizontal, 12)
-                        .frame(height: Theme.controlHeight)
-                        .background(Capsule().fill(metric == option ? Theme.controlHover : Theme.control))
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(metric == option ? .isSelected : [])
-            }
-        }
     }
 
     /// The stretch's days gathered into bars of `unit` — a day each, or the
