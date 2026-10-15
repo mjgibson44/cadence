@@ -38,6 +38,9 @@ struct Reminder: Equatable {
     /// For a plan prompt: the type it starts and when its block ends.
     var typeId: String?
     var blockEnd: Date?
+    /// For a plan prompt about one of the ideal day's anchors: which, so the
+    /// notification can offer Skip and Not today.
+    var anchorId: String? = nil
 }
 
 enum Reminders {
@@ -155,7 +158,8 @@ enum Reminders {
                     title: title(for: block, name: name, input: input),
                     body: body(for: block, running: running.flatMap(input.typeName), input: input),
                     action: isSwitch ? .switchTo : .start,
-                    typeId: typeId, blockEnd: block.end))
+                    typeId: typeId, blockEnd: block.end,
+                    anchorId: block.anchorId))
                 // Taken as offered, for what comes after.
                 running = typeId
                 runningEnd = block.end

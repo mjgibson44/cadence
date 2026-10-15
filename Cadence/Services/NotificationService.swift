@@ -44,6 +44,10 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
             info["snooze"] = true
         case Self.extendAction:
             info["extend"] = true
+        case Self.skipAction:
+            info["skip"] = true
+        case Self.notTodayAction:
+            info["notToday"] = true
         default:
             break
         }
@@ -79,6 +83,8 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
     private static let acceptAction = "lantern.accept"
     private static let snoozeAction = "lantern.snooze"
     private static let extendAction = "lantern.extend"
+    private static let skipAction = "lantern.skip"
+    private static let notTodayAction = "lantern.notToday"
 
     /// What's waiting with the system now, so an unchanged day isn't handed
     /// over again every minute.
@@ -134,6 +140,7 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
                                    "fireDate": reminder.fireDate.timeIntervalSince1970]
         if let typeId = reminder.typeId { info["typeId"] = typeId }
         if let end = reminder.blockEnd { info["blockEnd"] = end.timeIntervalSince1970 }
+        if let anchorId = reminder.anchorId { info["anchorId"] = anchorId }
         content.userInfo = info
         let trigger = UNTimeIntervalNotificationTrigger(
             timeInterval: max(1, reminder.fireDate.timeIntervalSince(now)), repeats: false)
@@ -144,8 +151,8 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
         switch reminder.action {
         case .stand: "lantern.posture.stand"
         case .sit: "lantern.posture.sit"
-        case .start: "lantern.plan.start"
-        case .switchTo: "lantern.plan.switch"
+        case .start: reminder.anchorId == nil ? "lantern.plan.start" : "lantern.plan.start.anchor"
+        case .switchTo: reminder.anchorId == nil ? "lantern.plan.switch" : "lantern.plan.switch.anchor"
         case .end: reminder.kind == .sessionEnd ? "lantern.session.end" : "lantern.plan.end"
         case .dayEnd: "lantern.day.end"
         case .none: "lantern.plain"
@@ -163,11 +170,17 @@ final class NotificationService: NSObject, UNUserNotificationCenterDelegate {
                                  icon: UNNotificationActionIcon(systemImageName: icon))
         }
         let snooze = action(snoozeAction, "In 10 minutes", "clock.arrow.circlepath")
+        // An anchor's: Skip tries again later, Not today lets it go.
+        let skip = action(skipAction, "Skip", "forward.end")
+        let notToday = action(notTodayAction, "Not today", "xmark")
         return [
             category("lantern.posture.stand", [action(acceptAction, "Stand up", "figure.stand"), snooze]),
             category("lantern.posture.sit", [action(acceptAction, "Sit down", "chair.fill"), snooze]),
             category("lantern.plan.start", [action(acceptAction, "Start", "play.fill"), snooze]),
             category("lantern.plan.switch", [action(acceptAction, "Switch now", "arrow.right"), snooze]),
+            category("lantern.plan.start.anchor", [action(acceptAction, "Start", "play.fill"), skip, notToday]),
+            category("lantern.plan.switch.anchor", [action(acceptAction, "Switch now", "arrow.right"),
+                                                    skip, notToday]),
             category("lantern.plan.end", [action(acceptAction, "End session", "stop.fill"), snooze]),
             category("lantern.session.end", [action(extendAction, "+5 minutes", "plus"),
                                              action(acceptAction, "End", "stop.fill")]),

@@ -441,10 +441,13 @@ final class AppState {
     private(set) var pilotOffer: PilotOffer? {
         didSet { updatePromptPanel() }
     }
-    /// Anchors skipped for the rest of the day, by the day they were
-    /// skipped on — Skip on a workout means not today, not "ask again in a
-    /// minute", and not tomorrow either: the app stays open overnight.
-    private var skippedAnchors: (dayKey: String, ids: Set<String>)?
+    /// Anchors skipped for now, by the day they were skipped on: each placed
+    /// no earlier than its time here, so Skip moves a workout later in the
+    /// day rather than out of it. "Not today" is the day's own record
+    /// (`DayContext.droppedAnchors`), since it has to outlast a relaunch.
+    private var deferredAnchors: (dayKey: String, notBefore: [String: Date])?
+    /// How far Skip moves an anchor back.
+    static let anchorSkipDelay: TimeInterval = 60 * 60
     /// Skip and +10m hold the autopilot off until then.
     private var pilotQuietUntil: Date?
     private(set) var pilotPausedUntil: Date?
@@ -1567,7 +1570,10 @@ final class AppState {
         // So the replan that follows carries the pins rather than starting
         // the day's plan afresh.
         todayPlanDayKey = live.dayKey
-        skippedAnchors = live.skippedAnchors.map { (live.dayKey, Set($0)) }
+        // From a build that kept them only on the live day.
+        if let dropped = live.skippedAnchors, !dropped.isEmpty {
+            dayContextStore.dropAnchors(dropped, for: live.dayKey)
+        }
         pilotPausedUntil = live.pausedUntil
         if let posture = live.posture { sitStandManager.apply(posture) }
         guard activeSession == nil, let session = remoteSession(now: now) else { return nil }
@@ -1672,7 +1678,8 @@ final class AppState {
             adoptedStart: dayClaim?.dayKey == key ? dayClaim?.adoptedStart : nil,
             posture: sitStandManager.snapshot,
             pins: pinnedAnchors.isEmpty ? nil : pinnedAnchors,
-            skippedAnchors: skippedAnchors.flatMap { $0.dayKey == key && !$0.ids.isEmpty ? $0.ids.sorted() : nil },
+            skippedAnchors: { let dropped = dayContextStore.context(for: key).droppedAnchors
+                              return dropped.isEmpty ? nil : dropped }(),
             pausedUntil: pilotPausedUntil.flatMap { $0 > now ? $0 : nil }))
     }
 
@@ -1768,9 +1775,10 @@ final class AppState {
         }
         // A different day follows the calendar and nothing else; and an
         // anchor whose session type has been deleted has nothing to run.
-        let skipped = skippedAnchors?.dayKey == DayRows.key(for: now) ? skippedAnchors?.ids ?? [] : []
+        let key = DayRows.key(for: now)
+        let dropped = Set(dayContextStore.context(for: key).droppedAnchors)
         template.anchors = different ? [] : template.anchors.filter {
-            sessionTypeStore.config(for: $0.typeId) != nil && !skipped.contains($0.id)
+            sessionTypeStore.config(for: $0.typeId) != nil && !dropped.contains($0.id)
         }
 
         let booked = calendarService.eventsToday.map { event in
@@ -1827,7 +1835,8 @@ final class AppState {
             breakMinutes: preferences.breakBlockMinutes,
             previous: todayPlan,
             fillsGaps: !different,
-            pins: pinnedAnchors)
+            pins: pinnedAnchors,
+            notBefore: deferredAnchors?.dayKey == key ? deferredAnchors?.notBefore ?? [:] : [:])
     }
 
     // MARK: - Learning
@@ -2359,26 +2368,53 @@ final class AppState {
         offer.block.id == Self.dayEndId ? "Keep going" : "Skip"
     }
 
-    /// "+10m" asks again in ten minutes. "Skip" lets this one go: a planned
-    /// anchor comes out of today's plan, anything else is left alone until
-    /// it's over.
-    func skipPilotOffer(snooze: Bool) {
+    /// Whether the prompt also offers "Not today": only for the ideal day's
+    /// anchors, the things the plan keeps finding room for.
+    func offersNotToday(for offer: PilotOffer) -> Bool {
+        offer.block.source == .anchor && offer.block.id != Self.dayEndId
+    }
+
+    /// "Not today": the anchor comes out of today's plan and stays out —
+    /// across a relaunch and on the other device — until tomorrow.
+    func dropPilotOffer(now: Date = Date()) {
+        guard let offer = pilotOffer, offersNotToday(for: offer) else { return }
+        pilotOffer = nil
+        offer.block.anchorId.map { dropAnchor($0, now: now) }
+        pilotLog.record(.pilotSkipped(typeId: offer.block.typeId ?? "", snoozed: false))
+    }
+
+    /// Skip on an anchor: tried again from an hour on.
+    func deferAnchor(_ anchorId: String, now: Date = Date()) {
+        let today = DayRows.key(for: now)
+        var notBefore = deferredAnchors?.dayKey == today ? deferredAnchors?.notBefore ?? [:] : [:]
+        notBefore[anchorId] = now.addingTimeInterval(Self.anchorSkipDelay)
+        deferredAnchors = (today, notBefore)
+        // An anchor held in place by Undo would otherwise stay put.
+        pinnedAnchors[anchorId] = nil
+        refreshPlan(now: now)
+    }
+
+    func dropAnchor(_ anchorId: String, now: Date = Date()) {
+        dayContextStore.dropAnchors([anchorId], for: DayRows.key(for: now))
+        refreshPlan(now: now)
+    }
+
+    /// "+10m" asks again in ten minutes. "Skip" lets this one go for now: a
+    /// planned anchor moves an hour later — the plan keeps trying to fit it
+    /// in — and anything else is left alone until it's over.
+    func skipPilotOffer(snooze: Bool, now: Date = Date()) {
         guard let offer = pilotOffer else { return }
         pilotOffer = nil
         if snooze {
-            pilotQuietUntil = Date().addingTimeInterval(10 * 60)
+            pilotQuietUntil = now.addingTimeInterval(10 * 60)
         } else if offer.block.id == Self.dayEndId {
             // "Keep going": not asked again today.
             pilotQuietUntil = Calendar.current.date(byAdding: .day, value: 1,
-                                                   to: Calendar.current.startOfDay(for: Date()))
+                                                   to: Calendar.current.startOfDay(for: now))
         } else if offer.block.source == .anchor {
-            let today = DayRows.key(for: Date())
-            var ids = skippedAnchors?.dayKey == today ? skippedAnchors?.ids ?? [] : []
-            ids.insert(offer.block.id.replacingOccurrences(of: "anchor-", with: ""))
-            skippedAnchors = (today, ids)
-            refreshPlan()
+            offer.block.anchorId.map { deferAnchor($0, now: now) }
         } else {
-            pilotQuietUntil = max(offer.block.end, Date().addingTimeInterval(60))
+            pilotQuietUntil = max(offer.block.end, now.addingTimeInterval(60))
         }
         pilotLog.record(.pilotSkipped(typeId: offer.block.typeId ?? "", snoozed: snooze))
         updateReminders()
@@ -2714,6 +2750,17 @@ final class AppState {
             case .sessionEnd:
                 break
             }
+            return
+        }
+        if let anchorId = info["anchorId"] as? String,
+           info["skip"] as? Bool == true || info["notToday"] as? Bool == true {
+            pilotOffer = nil
+            if info["notToday"] as? Bool == true {
+                dropAnchor(anchorId, now: now)
+            } else {
+                deferAnchor(anchorId, now: now)
+            }
+            pilotLog.record(.pilotSkipped(typeId: info["typeId"] as? String ?? "", snoozed: false))
             return
         }
         if info["extend"] as? Bool == true {

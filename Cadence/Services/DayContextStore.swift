@@ -60,6 +60,15 @@ final class DayContextStore {
         set(context)
     }
 
+    /// "Not today" on one of the ideal day's anchors.
+    func dropAnchors(_ ids: [String], for dateKey: String) {
+        var context = context(for: dateKey)
+        let added = ids.filter { !context.droppedAnchors.contains($0) }
+        guard !added.isEmpty else { return }
+        context.droppedAnchors += added
+        set(context)
+    }
+
     func markMorningSkipped(for dateKey: String) {
         var context = context(for: dateKey)
         context.skippedMorning = true
