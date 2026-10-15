@@ -169,6 +169,7 @@
 		87FA8A2D331E4369D3C9C003 /* OnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C25CB93E016B89933EA36B6D /* OnboardingView.swift */; };
 		88E19E7036FA960EE0E78073 /* BreathingGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11E5F056D71B892C52CCACBA /* BreathingGrid.swift */; };
 		8A2FFC246E4DB299CA1BB1CF /* PeriodCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = F63E5996F1AC9F7690B9381F /* PeriodCard.swift */; };
+		8AC8615F93D96663D052343F /* DayPlannerRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13152E0D7C4AFDFD84EB9B11 /* DayPlannerRow.swift */; };
 		8BE250B0F983DD40E3D17516 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0E5E1BBC622FCD28533A6E0 /* HomeView.swift */; };
 		8D17B452AAF2C05151CD1B6C /* Constants.swift in Sources */ = {isa = PBXBuildFile; fileRef = 035DC6258724DFA30E9C08DC /* Constants.swift */; };
 		8D2F2F9F2F2D79BCCD8218EE /* FeatureToggles.swift in Sources */ = {isa = PBXBuildFile; fileRef = F82FCD5D230E0C166E7A7A9E /* FeatureToggles.swift */; };
@@ -299,6 +300,7 @@
 		E6B5A90C00E5FAD313F11A8D /* ActiveSessionScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 038CE50D201E695DA3F74AB5 /* ActiveSessionScreen.swift */; };
 		E975B61780347D4634C5EA09 /* CalendarService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0EC08D80DD8285CABA23E7B5 /* CalendarService.swift */; };
 		E9A4E8BDE6E3AEEF17C5A5E7 /* DayContext.swift in Sources */ = {isa = PBXBuildFile; fileRef = F694BADD2A4B06FC6D5CDBA7 /* DayContext.swift */; };
+		E9F922A4BDFC95D33D22A57D /* DayPlannerRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 13152E0D7C4AFDFD84EB9B11 /* DayPlannerRow.swift */; };
 		EC1B2BACF2764B351F1DFE60 /* WidgetRenderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EB4307A0C2F5B552127C1F3 /* WidgetRenderTests.swift */; };
 		EDA3A05EF7883F15760083E2 /* UntilTimeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 19318C0258798E63EED736BF /* UntilTimeTests.swift */; };
 		EE78BE056EE6F7A8068AD36E /* IconCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = B32E2FB3ACF4788DC696E1F7 /* IconCatalog.swift */; };
@@ -390,6 +392,7 @@
 		0CB0FFDAA7D828E2C0D94C24 /* GlassButtons.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GlassButtons.swift; sourceTree = "<group>"; };
 		0EC08D80DD8285CABA23E7B5 /* CalendarService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CalendarService.swift; sourceTree = "<group>"; };
 		11E5F056D71B892C52CCACBA /* BreathingGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BreathingGrid.swift; sourceTree = "<group>"; };
+		13152E0D7C4AFDFD84EB9B11 /* DayPlannerRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayPlannerRow.swift; sourceTree = "<group>"; };
 		15D206A915431EF5DD2131B2 /* TodayWidget.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TodayWidget.swift; sourceTree = "<group>"; };
 		17AEE20A7C6FB1AA09268D53 /* EntrySearchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EntrySearchTests.swift; sourceTree = "<group>"; };
 		17C59B91B517241CACA6BB27 /* HistoryWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryWindow.swift; sourceTree = "<group>"; };
@@ -763,6 +766,7 @@
 				7A025D8000030BAE6BB1A692 /* CalendarRolesList.swift */,
 				C500F612B7910C5FC9D6AC04 /* DateNavBar.swift */,
 				7150C7C136DC7B309E73D511 /* DayHabitsAndSleep.swift */,
+				13152E0D7C4AFDFD84EB9B11 /* DayPlannerRow.swift */,
 				FE53EEBD2A3FABEB57514C36 /* DayStrip.swift */,
 				8C0D5B85A8C4893F91BA9E4C /* DaySummary.swift */,
 				55D52EFCC3C29925501A6493 /* DayTimeline+List.swift */,
@@ -1113,6 +1117,7 @@
 				A3BE47514C5ED82746DD0C68 /* DayKeys.swift in Sources */,
 				E65906A416D8D66DB7577A58 /* DayPainter.swift in Sources */,
 				6DE5D1B9DBDAD55AF68E4CDA /* DayPlanner.swift in Sources */,
+				8AC8615F93D96663D052343F /* DayPlannerRow.swift in Sources */,
 				BBB767068304C2F0D00AC130 /* DayRows.swift in Sources */,
 				D1FC853445366BA46FC1FC0F /* DayStartDetector.swift in Sources */,
 				A91C5A7FB5AB8FA045AC380A /* DayStrip.swift in Sources */,
@@ -1237,6 +1242,7 @@
 				02705C5497BF1C7A6EC30938 /* DayKeys.swift in Sources */,
 				42883D9D92AA6CF31ED3BF98 /* DayPainter.swift in Sources */,
 				F1EA01D83753A862428A9ABF /* DayPlanner.swift in Sources */,
+				E9F922A4BDFC95D33D22A57D /* DayPlannerRow.swift in Sources */,
 				9F2D2F50AE2FC867D9455AA3 /* DayRows.swift in Sources */,
 				E32AADFE6B176CAFED9D6BCD /* DayStartDetector.swift in Sources */,
 				6468271D80A1A6EB567AD591 /* DayStrip.swift in Sources */,

@@ -26,6 +26,12 @@ struct PlannedBlock: Codable, Equatable, Identifiable {
     var eventKind: CalendarEventKind?
 
     var minutes: Int { Int((end.timeIntervalSince(start) / 60).rounded()) }
+
+    /// The ideal day's anchor this block places — "workout" — or nil for
+    /// anything else.
+    var anchorId: String? {
+        source == .anchor && id.hasPrefix("anchor-") ? String(id.dropFirst("anchor-".count)) : nil
+    }
 }
 
 /// Something the planner wants you to know: an anchor that had to move well
@@ -121,6 +127,9 @@ enum DayPlanner {
         /// Anchors held where you put them back with Undo — placed at that
         /// time whatever else is there, since keeping it was your call.
         var pins: [String: Date] = [:]
+        /// Anchors skipped for now: placed no earlier than this, so the plan
+        /// keeps finding them room later in the day.
+        var notBefore: [String: Date] = [:]
         var calendar: Calendar = .current
     }
 
@@ -326,6 +335,7 @@ enum DayPlanner {
                 for start in 0...max(0, slotCount - length) where isFree(start, length) {
                     let begins = time(start)
                     if !target.mayBeEarlier && begins < target.ideal { continue }
+                    if let earliest = input.notBefore[anchor.id], begins < earliest { continue }
                     let distance = abs(begins.timeIntervalSince(target.ideal)) / 60
                     let displaced = distance > flex
                     var cost = displaced ? flex * 0.5 + (distance - flex) * 3 : distance * 0.5

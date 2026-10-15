@@ -120,8 +120,15 @@ struct DayPromptBanners: View {
                 ChipButton(label: text.action, prominent: true, tint: state.promptColor(for: offer)) {
                     state.acceptPilotOffer()
                 }
-                ChipButton(label: "+10m") { state.skipPilotOffer(snooze: true) }
-                ChipButton(label: state.skipLabel(for: offer)) { state.skipPilotOffer(snooze: false) }
+                // An anchor's Skip already means "later", so it offers Not
+                // today in place of +10m.
+                if state.offersNotToday(for: offer) {
+                    ChipButton(label: "Skip") { state.skipPilotOffer(snooze: false) }
+                    ChipButton(label: "Not today") { state.dropPilotOffer() }
+                } else {
+                    ChipButton(label: "+10m") { state.skipPilotOffer(snooze: true) }
+                    ChipButton(label: state.skipLabel(for: offer)) { state.skipPilotOffer(snooze: false) }
+                }
                 PilotPauseMenu(state: state)
             }
         }

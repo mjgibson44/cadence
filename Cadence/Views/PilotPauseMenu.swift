@@ -21,7 +21,7 @@ struct PilotPauseMenu: View {
             MenuChipLabel(text: "Pause")
         }
         .menuChipStyle()
-        .accessibilityLabel("Pause autopilot")
+        .accessibilityLabel("Pause the day planner")
     }
 
     /// The next three whole hours after the coming one.

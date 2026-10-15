@@ -40,10 +40,14 @@ struct DayContext: Codable, Equatable {
     /// morning sheet — up at six, you might be done by two. Nil keeps the
     /// ideal day's end.
     var endMinute: Int?
+    /// The ideal day's anchors — a workout, lunch — answered "Not today":
+    /// left out of the plan until tomorrow. Kept with the day rather than in
+    /// memory, so a relaunch or the other device doesn't bring them back.
+    var droppedAnchors: [String]
 
     init(dateKey: String, dayType: DayType? = nil, isUnusual: Bool = false,
          startedAt: Date? = nil, skippedMorning: Bool = false, endedAt: Date? = nil,
-         endMinute: Int? = nil) {
+         endMinute: Int? = nil, droppedAnchors: [String] = []) {
         self.dateKey = dateKey
         self.dayType = dayType
         self.isUnusual = isUnusual
@@ -51,6 +55,7 @@ struct DayContext: Codable, Equatable {
         self.skippedMorning = skippedMorning
         self.endedAt = endedAt
         self.endMinute = endMinute
+        self.droppedAnchors = droppedAnchors
     }
 
     /// The morning has been answered one way or the other — ending the day
@@ -61,10 +66,10 @@ struct DayContext: Codable, Equatable {
     var resolvedDayType: DayType { dayType ?? .home }
 
     /// Nothing has been said about this day.
-    var isEmpty: Bool { dayType == nil && !isUnusual && !isMorningHandled }
+    var isEmpty: Bool { dayType == nil && !isUnusual && !isMorningHandled && droppedAnchors.isEmpty }
 
     private enum CodingKeys: String, CodingKey {
-        case dateKey, dayType, isUnusual, startedAt, skippedMorning, endedAt, endMinute
+        case dateKey, dayType, isUnusual, startedAt, skippedMorning, endedAt, endMinute, droppedAnchors
     }
 
     /// Hand-written so a day type added by a later build reads as "not said"
@@ -80,5 +85,6 @@ struct DayContext: Codable, Equatable {
         skippedMorning = try container.decodeIfPresent(Bool.self, forKey: .skippedMorning) ?? false
         endedAt = try container.decodeIfPresent(Date.self, forKey: .endedAt)
         endMinute = try container.decodeIfPresent(Int.self, forKey: .endMinute)
+        droppedAnchors = try container.decodeIfPresent([String].self, forKey: .droppedAnchors) ?? []
     }
 }

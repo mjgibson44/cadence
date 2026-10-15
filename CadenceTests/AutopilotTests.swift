@@ -242,15 +242,65 @@ extension AutopilotTests {
         XCTAssertEqual(state.activeSession?.typeId, "move")
     }
 
-    func testSkippingAWorkoutTakesItOutOfToday() {
+    func testSkippingAWorkoutTriesItAgainLater() {
+        let state = stateWithWorkoutDue()
+        let now = Date()
+        state.pilotTick(now: now, secondsSinceInput: 2)
+        XCTAssertTrue(state.offersNotToday(for: state.pilotOffer!))
+        state.skipPilotOffer(snooze: false, now: now)
+        XCTAssertNil(state.pilotOffer)
+        // Still wanted today, just not now: an hour on at the soonest, or
+        // nowhere if the day has no room left after that.
+        if let workout = state.todayPlan?.blocks.first(where: { $0.id == "anchor-workout" }) {
+            XCTAssertGreaterThanOrEqual(workout.start, now.addingTimeInterval(AppState.anchorSkipDelay - 1))
+        }
+        XCTAssertTrue(state.todayContext.droppedAnchors.isEmpty)
+    }
+
+    func testNotTodayTakesAWorkoutOutOfTodayForGood() {
         let state = stateWithWorkoutDue()
         state.pilotTick(now: Date(), secondsSinceInput: 2)
-        state.skipPilotOffer(snooze: false)
+        state.dropPilotOffer()
         XCTAssertNil(state.pilotOffer)
         XCTAssertFalse(state.todayPlan?.blocks.contains { $0.id == "anchor-workout" } ?? true)
+        XCTAssertEqual(state.todayContext.droppedAnchors, ["workout"])
+        // Kept with the day, so a relaunch doesn't bring it back.
+        let relaunched = AppState(statsStore: StatsStore(persisted: false),
+                                  habitStore: HabitStore(persisted: false),
+                                  sleepStore: SleepStore(persisted: false),
+                                  sessionTypeStore: SessionTypeStore(persisted: false),
+                                  preferences: state.preferences,
+                                  dayContextStore: state.dayContextStore,
+                                  pilotLog: PilotLog(fileURL: nil),
+                                  dayTemplateStore: state.dayTemplateStore)
+        relaunched.refreshPlan()
+        XCTAssertFalse(relaunched.todayPlan?.blocks.contains { $0.id == "anchor-workout" } ?? true)
         // Only today: the app left open overnight plans tomorrow with it.
         let tomorrow = Date().addingTimeInterval(24 * 60 * 60)
         XCTAssertTrue(state.previewPlan(for: .home, now: tomorrow).blocks.contains { $0.id == "anchor-workout" })
+    }
+
+    func testNotTodayFromTheNotificationTakesTheWorkoutOut() {
+        let state = stateWithWorkoutDue()
+        state.handleReminderAction(.plan, .none, ["anchorId": "workout", "typeId": "move", "notToday": true])
+        XCTAssertEqual(state.todayContext.droppedAnchors, ["workout"])
+        XCTAssertFalse(state.todayPlan?.blocks.contains { $0.id == "anchor-workout" } ?? true)
+    }
+
+    func testOnlyAnchorsOfferNotToday() throws {
+        let state = makeState()
+        var template = state.template(for: .home)
+        template.anchors = []
+        state.updateTemplate(template)
+        let first = try XCTUnwrap(state.todayPlan?.blocks.first { $0.typeId != nil })
+        state.pilotTick(now: first.start.addingTimeInterval(-10), secondsSinceInput: 3)
+        XCTAssertFalse(state.offersNotToday(for: try XCTUnwrap(state.pilotOffer)))
+    }
+
+    func testADayRecordFromBeforeNotTodayStillReads() throws {
+        let old = #"{"dateKey":"2026-10-15","isUnusual":false,"skippedMorning":false}"#
+        let context = try JSONDecoder().decode(DayContext.self, from: Data(old.utf8))
+        XCTAssertEqual(context.droppedAnchors, [])
     }
 
     /// One thing at a time: a block about to start comes before standing up.

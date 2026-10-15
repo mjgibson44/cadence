@@ -51,22 +51,116 @@ final class AppTabsTests: XCTestCase {
     // MARK: - +
 
     @MainActor
-    func testPlusOffersTheSameFourThingsEverywhere() {
+    func testPlusOffersQuickSessionsThenTheSameFourThingsEverywhere() {
+        let preferences = PreferencesStore(persisted: false)
+        preferences.focusBlockMinutes = 45
+        preferences.breakBlockMinutes = 15
+        let groups = AddMenuItem.groups(makeState(preferences))
+        XCTAssertEqual(groups.map { $0.map(\.title) },
+                       [["Focus", "Break", "Move", "Eat"],
+                        ["Day Planner", "Last Night's Sleep", "New Session", "New Note"]])
+        XCTAssertEqual(groups[0].map(\.detail), ["45m", "15m", "15m", "45m"])
+    }
+
+    @MainActor
+    func testAQuickSessionFromPlusStartsAtOnce() {
         let state = makeState()
-        let titles = AddMenuItem.all(state).map(\.title)
-        let adds = ["Last Night's Sleep", "Today's Habits", "New Session", "New Note"]
-        XCTAssertEqual(titles.filter(adds.contains), adds)
+        AddMenuItem.quickSessions(state).first { $0.title == "Move" }?.action()
+        XCTAssertEqual(state.activeSession?.typeId, "move")
+    }
+
+    @MainActor
+    func testPlusKeepsOneDayPlannerItemWhateverTheDaysState() {
+        let state = makeState()
+        let now = Date()
+        state.startDayPlanner(as: .home, now: now)
+        XCTAssertEqual(AddMenuItem.all(state).map(\.title).filter { $0 == "Day Planner" }.count, 1)
+        state.endDay(now: now)
+        XCTAssertEqual(AddMenuItem.all(state).map(\.title).filter { $0 == "Day Planner" }.count, 1)
     }
 
     @MainActor
     func testAPartSwitchedOffLeavesThePlusMenu() {
         let preferences = PreferencesStore(persisted: false)
         preferences.sleepEnabled = false
-        preferences.habitsEnabled = false
+        preferences.sessionsEnabled = false
         let titles = AddMenuItem.all(makeState(preferences)).map(\.title)
         XCTAssertFalse(titles.contains("Last Night's Sleep"))
-        XCTAssertFalse(titles.contains("Today's Habits"))
-        XCTAssertTrue(titles.contains("New Note"))
+        XCTAssertFalse(titles.contains("Day Planner"))
+        XCTAssertFalse(titles.contains("New Session"))
+        XCTAssertFalse(titles.contains("Focus"), "no quick sessions without sessions")
+        XCTAssertEqual(titles, ["New Note"])
+    }
+
+    // MARK: - Day planner
+
+    @MainActor
+    func testThePlannersStatusFollowsTheDay() {
+        let preferences = PreferencesStore(persisted: false)
+        preferences.runsDayHere = true
+        let state = makeState(preferences)
+        let now = Date()
+        XCTAssertEqual(state.dayPlannerStatus(now: now), .notStarted)
+
+        state.startDayPlanner(as: .home, endMinute: 17 * 60, now: now)
+        XCTAssertEqual(state.dayPlannerStatus(now: now), .running(untilMinute: 17 * 60))
+
+        let later = now.addingTimeInterval(3600)
+        state.pausePilot(until: later)
+        XCTAssertEqual(state.dayPlannerStatus(now: now), .paused(until: later))
+        state.resumePilot()
+
+        state.endDay(now: now)
+        XCTAssertEqual(state.dayPlannerStatus(now: now), .ended(at: now))
+
+        // Starting again from the planner brings an ended day back.
+        state.startDayPlanner(as: .home, endMinute: 17 * 60, now: now)
+        XCTAssertEqual(state.dayPlannerStatus(now: now), .running(untilMinute: 17 * 60))
+    }
+
+    @MainActor
+    func testStartingThePlannerTurnsItOnWhereItWasOff() {
+        let preferences = PreferencesStore(persisted: false)
+        preferences.runsDayHere = false
+        preferences.autopilotLevel = .off
+        let state = makeState(preferences)
+        XCTAssertTrue(state.startingPlannerTurnsItOn)
+
+        state.startDayPlanner(as: .office)
+
+        XCTAssertTrue(preferences.runsDayHere)
+        XCTAssertNotEqual(preferences.autopilotLevel, .off)
+        XCTAssertFalse(state.startingPlannerTurnsItOn)
+        if case .running = state.dayPlannerStatus() {} else {
+            XCTFail("expected the planner running, got \(state.dayPlannerStatus())")
+        }
+    }
+
+    // MARK: - Quick sessions
+
+    @MainActor
+    func testQuickSessionsAreTheEverydayTypesAtTheirUsualLengths() {
+        let preferences = PreferencesStore(persisted: false)
+        preferences.focusBlockMinutes = 45
+        preferences.breakBlockMinutes = 15
+        let state = makeState(preferences)
+        let types = state.quickSessionTypes
+        XCTAssertEqual(types.map(\.id), ["focus", "break", "move", "eat"])
+        let minutes = Dictionary(uniqueKeysWithValues: types.map { ($0.id, state.defaultMinutes(for: $0)) })
+        XCTAssertEqual(minutes["focus"], 45)
+        XCTAssertEqual(minutes["break"], 15)
+        XCTAssertEqual(minutes["move"], 15)
+        XCTAssertEqual(minutes["eat"], 45, "the ideal day's lunch")
+    }
+
+    @MainActor
+    func testAQuickSessionStartsAtOnce() {
+        let state = makeState()
+        let breakType = state.quickSessionTypes.first { $0.id == "break" }!
+        state.startQuickSession(breakType)
+        XCTAssertEqual(state.activeSession?.typeId, "break")
+        XCTAssertEqual(state.activeSession.map { Int($0.totalDuration / 60) },
+                       state.defaultMinutes(for: breakType))
     }
 
     // MARK: - Session types

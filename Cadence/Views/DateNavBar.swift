@@ -24,27 +24,56 @@ enum DateNavBar {
 /// One thing the + menu offers.
 struct AddMenuItem: Identifiable {
     /// What the row says: what it adds — "Last Night's Sleep", "New
-    /// Note" — or for the day's own items, what happens to it.
+    /// Note" — or, for the Day Planner, the page it opens.
     let title: String
     let icon: String
     let color: Color
+    /// Quieter, at the row's end: a quick session's length.
+    var detail: String? = nil
     let action: () -> Void
 
-    var id: String { title }
+    /// With the detail, so two types given the same name stay two rows.
+    var id: String { title + (detail.map { " · \($0)" } ?? "") }
+
+    /// Every row, top to bottom.
+    static func all(_ state: AppState) -> [AddMenuItem] {
+        groups(state).flatMap { $0 }
+    }
+
+    /// The menu in its groups, a rule between each: a session of each
+    /// everyday type at its usual length, started in one tap; then the rest.
+    static func groups(_ state: AppState) -> [[AddMenuItem]] {
+        [quickSessions(state), others(state)].filter { !$0.isEmpty }
+    }
+
+    /// Focus, Break, Move, Eat — each at its usual length, switching from
+    /// whatever's running as the New Session panel would.
+    static func quickSessions(_ state: AppState) -> [AddMenuItem] {
+        guard state.preferences.sessionsEnabled else { return [] }
+        return state.quickSessionTypes.map { config in
+            AddMenuItem(title: config.name, icon: config.icon, color: config.color,
+                        detail: TimeFormatting.durationLabel(minutes: state.defaultMinutes(for: config))) {
+                state.startQuickSession(config)
+            }
+        }
+    }
 
     /// Only the parts of Lantern that are switched on; a Note is always
     /// offered, since it belongs to the day rather than to any one of them.
-    static func all(_ state: AppState) -> [AddMenuItem] {
+    /// Habits are ticked off on the Day and Habits pages, not added from here.
+    private static func others(_ state: AppState) -> [AddMenuItem] {
         let features = state.preferences
-        var items = day(state)
+        var items: [AddMenuItem] = []
+        if features.sessionsEnabled {
+            // Always the one item, whatever the day's state: the planner's
+            // own page starts, pauses, resumes and ends it.
+            items.append(AddMenuItem(title: "Day Planner", icon: "sunrise", color: Theme.accent) {
+                state.openMorningSheet()
+            })
+        }
         if features.sleepEnabled {
             items.append(AddMenuItem(title: "Last Night's Sleep", icon: "moon", color: Theme.nightBright) {
                 state.openSleepEntry()
-            })
-        }
-        if features.habitsEnabled {
-            items.append(AddMenuItem(title: "Today's Habits", icon: "face.smiling", color: Theme.typePurple) {
-                state.activePanel = .habitEntry
             })
         }
         if features.sessionsEnabled {
@@ -55,30 +84,6 @@ struct AddMenuItem: Identifiable {
         items.append(AddMenuItem(title: "New Note", icon: "IconStickyNote", color: Theme.mood) {
             state.beginNewEntry()
         })
-        return items
-    }
-
-    /// The day's own items: plan it, then end it once it's going — or, once
-    /// it's ended, pick it back up. Only where the day is run: always the
-    /// Mac, and the phone once it's been asked to.
-    private static func day(_ state: AppState) -> [AddMenuItem] {
-        guard state.preferences.sessionsEnabled, state.preferences.runsDayHere else { return [] }
-        // Offered whether or not the planner is on: an ended day quiets the
-        // suggestions too, and this is the way to have them back.
-        if state.isDayEnded {
-            return [AddMenuItem(title: "Resume Day", icon: "sunrise", color: Theme.accent) {
-                state.resumeDay()
-            }]
-        }
-        guard state.preferences.plansDay else { return [] }
-        var items = [AddMenuItem(title: "Plan Day", icon: "sunrise", color: Theme.accent) {
-            state.openMorningSheet()
-        }]
-        if state.todayContext.startedAt != nil {
-            items.append(AddMenuItem(title: "End Day", icon: "sunset", color: Theme.nightBright) {
-                state.endDay()
-            })
-        }
         return items
     }
 }
@@ -93,8 +98,17 @@ struct AddMenuList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(AddMenuItem.all(state)) { item in
-                AddMenuRow(item: item, metrics: metrics) { onChoose(item) }
+            ForEach(Array(AddMenuItem.groups(state).enumerated()), id: \.offset) { index, group in
+                if index > 0 {
+                    Rectangle()
+                        .fill(Theme.divider)
+                        .frame(height: 1)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, metrics.inset / 2)
+                }
+                ForEach(group) { item in
+                    AddMenuRow(item: item, metrics: metrics) { onChoose(item) }
+                }
             }
         }
         .padding(metrics.inset)
@@ -132,6 +146,13 @@ struct AddMenuRow: View {
                     .foregroundStyle(Theme.textPrimary)
                     .lineLimit(1)
                 Spacer(minLength: 0)
+                if let detail = item.detail {
+                    Text(detail)
+                        .font(.system(size: metrics.font - 2))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(1)
+                }
             }
             .padding(.horizontal, 8)
             .frame(height: metrics.height)
@@ -141,7 +162,7 @@ struct AddMenuRow: View {
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
-        .accessibilityLabel(item.title)
+        .accessibilityLabel(item.detail.map { "Start \(item.title), \($0)" } ?? item.title)
     }
 }
 

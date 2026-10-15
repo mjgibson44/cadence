@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// The morning: what kind of day it is, and the plan for it. The app's first
-/// page each working day — it comes up when you sit down, or when you first
-/// open Cadence, until the day is started or waved off.
+/// The Day Planner: what kind of day it is, and the plan for it. The app's
+/// first page each working day — it comes up when you sit down, or when you
+/// first open Cadence, until the day is started or waved off — and the one
+/// place the planner is started, paused, resumed and ended, from + or the
+/// Day page's planner row.
 ///
 /// The kind of day arrives already chosen, so most mornings are a glance and
 /// one press. Changing it redraws the plan on the spot, since an office day
@@ -31,7 +33,7 @@ struct MorningSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(isStarted ? "Today" : "Good morning")
+                Text("Day Planner")
                     .font(.system(size: 22, weight: .bold))
                     .foregroundStyle(Theme.textPrimary)
                     .scalableTitle()
@@ -67,12 +69,61 @@ struct MorningSheet: View {
         .onAppear { state.refreshCalendar() }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             SheetFooter(
-                primaryLabel: isStarted ? "Update my day" : "Start my day",
+                primaryLabel: primaryLabel,
                 showArrow: true,
                 cancelLabel: isStarted ? "Close" : "Not today",
                 onCancel: { isStarted ? (state.activePanel = nil) : state.skipMorning() },
-                onPrimary: { state.startDay(as: choice, endMinute: endMinute) }
+                onPrimary: { state.startDayPlanner(as: choice, endMinute: endMinute) }
             )
+        }
+    }
+
+    /// Start, Update, or bring an ended day back — whichever the day is
+    /// ready for.
+    private var primaryLabel: String {
+        switch state.dayPlannerStatus() {
+        case .notStarted: "Start my day"
+        case .running, .paused: "Update my day"
+        case .ended: "Resume my day"
+        case .elsewhere: "Run it here"
+        }
+    }
+
+    /// Where the planner stands, and what can be done to it from here: a
+    /// running day paused or ended, a paused one resumed. Starting and
+    /// resuming are the footer's.
+    @ViewBuilder
+    private var statusSection: some View {
+        let status = state.dayPlannerStatus()
+        let line: String? = switch status {
+        case .notStarted:
+            !state.startingPlannerTurnsItOn ? nil
+                : state.preferences.runsDayHere ? "Starting turns the day planner on."
+                : "Starting runs your day on this \(DeviceKind.current.name)."
+        case .elsewhere(let device):
+            "Running on your \(device). Run it here to take it over."
+        default:
+            DayPlannerStatusRow.detail(status) + "."
+        }
+        if let line {
+            FlowLayout(spacing: 10) {
+                Text(line)
+                    .font(.system(size: 15))
+                    .foregroundStyle(Theme.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(minHeight: Theme.controlHeight)
+                switch status {
+                case .running:
+                    PilotPauseMenu(state: state)
+                    ChipButton(label: "End my day") { state.endDay() }
+                case .paused:
+                    ChipButton(label: "Resume") { state.resumePilot() }
+                    ChipButton(label: "End my day") { state.endDay() }
+                default:
+                    EmptyView()
+                }
+            }
+            .padding(.bottom, 20)
         }
     }
 
@@ -85,6 +136,8 @@ struct MorningSheet: View {
                 .font(.system(size: 17))
                 .foregroundStyle(Theme.textSecondary)
                 .padding(.bottom, 14)
+
+            statusSection
 
             FlowLayout(spacing: 10) {
                 ForEach(AppState.MorningChoice.allCases) { option in
@@ -119,25 +172,6 @@ struct MorningSheet: View {
                     .padding(.bottom, 24)
             }
 
-            #if os(macOS)
-            if isStarted && state.preferences.pilotLevel.prompts {
-                HStack(spacing: 10) {
-                    Text(state.isPilotPaused()
-                         ? "Autopilot is paused until \(TimeFormatting.compactClock(of: state.pilotPausedUntil ?? Date()))."
-                         : "Autopilot: \(state.preferences.autopilotLevel.label.lowercased()).")
-                        .font(.system(size: 15))
-                        .foregroundStyle(Theme.textSecondary)
-                    Spacer(minLength: 8)
-                    if state.isPilotPaused() {
-                        ChipButton(label: "Resume") { state.resumePilot() }
-                    } else {
-                        PilotPauseMenu(state: state)
-                    }
-                }
-                .padding(.bottom, 20)
-            }
-            #endif
-
             ForEach(plan.notes) { note in
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -167,13 +201,6 @@ struct MorningSheet: View {
                             .frame(height: DayTimelineLayout.height(of: row))
                     }
                 }
-            }
-
-            // Under the plan, where it reads as the plan's last step: done
-            // early, the rest just doesn't happen.
-            if isStarted {
-                ChipButton(label: "End my day") { state.endDay() }
-                    .padding(.top, 24)
             }
         }
     }
