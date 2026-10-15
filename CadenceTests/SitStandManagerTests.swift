@@ -147,7 +147,41 @@ final class PostureStateTests: XCTestCase {
         manager.tick()
         manager.tick()
 
+        XCTAssertEqual(fired, 1, "past the limit but never asked: ask once")
+        _ = manager.stop()
+    }
+
+    func testPromptAnotherDeviceIsShowingIsNotRepeated() {
+        let manager = SitStandManager()
+        var fired = 0
+        manager.onPromptSwitch = { _ in fired += 1 }
+        var asked = running(.sit, startedAgo: 60 * 60)
+        asked.promptFired = true
+        manager.apply(asked)
+        manager.start()
+        manager.tick()
+
         XCTAssertEqual(fired, 0, "a phase the user was already prompted about must not re-prompt")
+        _ = manager.stop()
+    }
+
+    /// The day this was found: the prompt fired near the end of a session,
+    /// the session ended unanswered, and no session after it asked again.
+    func testPromptUnansweredWhenTheSessionEndsAsksAgainNextSession() {
+        let manager = SitStandManager()
+        var fired = 0
+        manager.onPromptSwitch = { _ in fired += 1 }
+        manager.apply(running(.sit, startedAgo: 55 * 60))
+        manager.start()
+        manager.tick()
+        XCTAssertEqual(fired, 1)
+
+        _ = manager.stop()                               // ended, prompt unanswered
+        manager.start()                                  // the next focus session
+        manager.tick()
+        XCTAssertEqual(fired, 2, "the next session has to ask again")
+        manager.tick()
+        XCTAssertEqual(fired, 2)
         _ = manager.stop()
     }
 
