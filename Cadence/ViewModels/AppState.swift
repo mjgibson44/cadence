@@ -582,6 +582,7 @@ final class AppState {
         drainWidgetCommands()
         WidgetCommandQueue.observe { [weak self] in self?.drainWidgetCommands() }
         statsStore.pruneShortSessions(maxSeconds: 120, sessionTypeStore: sessionTypeStore)
+        statsStore.removeDuplicateSessions()
         // Before the session: restoring one starts the clock, which then picks
         // up where this left it rather than at the top of a fresh phase.
         restorePosture()
