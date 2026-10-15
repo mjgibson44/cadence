@@ -135,18 +135,17 @@ struct HabitView: View {
     }
 }
 
-/// How the stretch went, as the summaries' Overall says it: the ticks out of
-/// those there could have been, a day's worth on average, and the share.
+/// How the stretch went: the share of the ticks there could have been, then
+/// a day's worth on average.
 private struct HabitOverview: View {
     let stats: PeriodStats
 
     var body: some View {
         HStack(alignment: .top, spacing: 28) {
-            figure("\(stats.habitsCompleted)/\(stats.habitsPossible)", "kept")
-            figure("\(PeriodSummary.averageLabel(stats.averageHabits))/\(stats.habitCount)", "a day")
             figure(stats.habitsPossible == 0 ? "—"
                    : "\(Int((Double(stats.habitsCompleted) / Double(stats.habitsPossible) * 100).rounded()))%",
                    "of possible")
+            figure("\(PeriodSummary.averageLabel(stats.averageHabits))/\(stats.habitCount)", "a day")
         }
     }
 

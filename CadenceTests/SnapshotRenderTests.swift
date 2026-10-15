@@ -210,7 +210,7 @@ final class SnapshotRenderTests: XCTestCase {
         XCTAssertTrue(state.isHistoryLocked(from: month.start, through: month.end))
         render(PeriodCard(state: state, kind: .summary(.month), period: month,
                           statsByDay: SummaryView.statsByDay(state), pageWidth: 720, now: Date(),
-                          chartPeriod: month)
+                          chartPeriod: month, metric: .sessions)
                 .historyLock(true, state: state, alignment: .top)
                 .frame(maxHeight: .infinity, alignment: .top),
                name: "8c-unlock-summary-month", canvas: CGSize(width: 720, height: 820))
@@ -464,6 +464,44 @@ final class SnapshotRenderTests: XCTestCase {
         render(RootView(state: state), name: "0h-home-first-launch-window")
     }
 
+    /// The Summary card, one part at a time: the last 28 days as each of
+    /// Sessions, Habits and Sleep, then a year and a fortnight.
+    func testRenderSummaryCards() {
+        let state = seededState()
+        let statsByDay = state.statsByDay
+        let days = SummaryRange.twentyEightDays.period(offset: 0)
+        for metric in SummaryChart.Metric.allCases {
+            render(PeriodCard(state: state, kind: .summary(.twentyEightDays), period: days,
+                              statsByDay: statsByDay, pageWidth: size.width, metric: metric)
+                    .frame(height: 900, alignment: .top).clipped(),
+                   name: "2k-summary-28d-\(metric.rawValue.lowercased())",
+                   canvas: CGSize(width: 480, height: 900))
+        }
+
+        // The Summary card over a year, one part at a time: no day rows, and
+        // the graph a bar a week — or on a phone, a month. Pinned to the top and clipped — a canvas the
+        // card overflows centres it, which would render the middle of the
+        // card instead of the totals.
+        let year = SummaryRange.year.period(offset: 0)
+        let yearSoFar = SummaryRange.elapsed(year)
+        render(PeriodCard(state: state, kind: .summary(.year), period: yearSoFar, statsByDay: statsByDay,
+                          pageWidth: size.width, chartPeriod: year, metric: .sessions)
+                .frame(height: 1400, alignment: .top).clipped(),
+               name: "2l-summary-year-card", canvas: CGSize(width: 480, height: 1400))
+        render(PeriodCard(state: state, kind: .summary(.year), period: yearSoFar, statsByDay: statsByDay,
+                          pageWidth: 1000, chartPeriod: year, metric: .sleep)
+                .frame(height: 1400, alignment: .top).clipped(),
+               name: "2m-summary-year-card-wide", canvas: CGSize(width: 1000, height: 1400))
+        // The tightest the habit bars ever get: a phone has to fit them and
+        // still leave the habit names something to read in.
+        let fortnight = SummaryRange.fourteenDays.period(offset: 0)
+        render(PeriodCard(state: state, kind: .summary(.fourteenDays), period: fortnight,
+                          statsByDay: statsByDay, pageWidth: 393, metric: .habits)
+                .frame(height: 1000, alignment: .top).clipped(),
+               name: "2n-summary-fortnight-card-phone", canvas: CGSize(width: 393, height: 1000))
+
+    }
+
     func testRenderAllModes() {
         let state = seededState()
         // Rendering the window runs its launch, which on a weekday morning
@@ -557,29 +595,6 @@ final class SnapshotRenderTests: XCTestCase {
         render(PeriodCard(state: state, kind: .thirtyDay, period: thirtyDay, statsByDay: statsByDay,
                           pageWidth: 1000),
                name: "2j-thirty-day-card-wide", canvas: CGSize(width: 1000, height: 1400))
-
-        // The Summary card over a year: no day rows, each habit as three
-        // figures rather than a row of cells, and the graph a bar a week — or
-        // on a phone, a month. Pinned to the top and clipped — a canvas the
-        // card overflows centres it, which would render the middle of the
-        // card instead of the totals.
-        let year = SummaryRange.year.period(offset: 0)
-        let yearSoFar = SummaryRange.elapsed(year)
-        render(PeriodCard(state: state, kind: .summary(.year), period: yearSoFar, statsByDay: statsByDay,
-                          pageWidth: size.width, chartPeriod: year)
-                .frame(height: 1400, alignment: .top).clipped(),
-               name: "2l-summary-year-card", canvas: CGSize(width: 480, height: 1400))
-        render(PeriodCard(state: state, kind: .summary(.year), period: yearSoFar, statsByDay: statsByDay,
-                          pageWidth: 1000, chartPeriod: year)
-                .frame(height: 1400, alignment: .top).clipped(),
-               name: "2m-summary-year-card-wide", canvas: CGSize(width: 1000, height: 1400))
-        // The tightest the three habit columns ever get: a phone has to fit
-        // them and still leave the habit names something to read in.
-        let fortnight = SummaryRange.fourteenDays.period(offset: 0)
-        render(PeriodCard(state: state, kind: .summary(.fourteenDays), period: fortnight,
-                          statsByDay: statsByDay, pageWidth: 393)
-                .frame(height: 1000, alignment: .top).clipped(),
-               name: "2n-summary-fortnight-card-phone", canvas: CGSize(width: 393, height: 1000))
 
         // The habits page's grid: the last four weeks, ending today.
         render(HabitTrailGrid(state: state, habits: state.habitStore.enabledHabits,
