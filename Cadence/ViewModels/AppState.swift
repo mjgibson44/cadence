@@ -2310,7 +2310,7 @@ final class AppState {
 
     // MARK: - Quick sessions
 
-    /// The types the Day page offers to start in one tap: every type but
+    /// The types the + menu offers to start in one tap: every type but
     /// Meeting, which the calendar starts.
     var quickSessionTypes: [SessionTypeConfig] {
         sessionTypeStore.orderedTypes.filter { $0.id != "meeting" }
@@ -2329,7 +2329,7 @@ final class AppState {
         return preferences.breakBlockMinutes
     }
 
-    /// One tap on the Day page: this type, at its usual length — switching
+    /// One tap in the + menu: this type, at its usual length — switching
     /// from whatever's running, as the New Session panel would.
     func startQuickSession(_ config: SessionTypeConfig) {
         selectedTypeId = config.id

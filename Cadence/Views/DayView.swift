@@ -390,9 +390,8 @@ struct DayEntryList: View {
         .padding(DayLayout.gutter)
     }
 
-    /// The day as blocks — on today, under the planner's state and a tap to
-    /// start each everyday type. Notes written on their own are the Notes
-    /// section's.
+    /// The day as blocks — on today, under the planner's state. Notes
+    /// written on their own are the Notes section's.
     @ViewBuilder
     private var sessionsList: some View {
         let sessions = (stats?.sessionLog ?? []).filter { !$0.isNote }
@@ -400,8 +399,6 @@ struct DayEntryList: View {
                                         planned: planned, active: active)
         if let now, state.preferences.sessionsEnabled {
             DayPlannerStatusRow(state: state, now: now)
-                .padding(.bottom, 14)
-            QuickSessionButtons(state: state)
                 .padding(.bottom, 18)
         }
         if items.isEmpty {

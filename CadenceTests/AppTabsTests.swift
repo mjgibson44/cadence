@@ -51,10 +51,22 @@ final class AppTabsTests: XCTestCase {
     // MARK: - +
 
     @MainActor
-    func testPlusOffersTheSameFourThingsEverywhere() {
+    func testPlusOffersQuickSessionsThenTheSameFourThingsEverywhere() {
+        let preferences = PreferencesStore(persisted: false)
+        preferences.focusBlockMinutes = 45
+        preferences.breakBlockMinutes = 15
+        let groups = AddMenuItem.groups(makeState(preferences))
+        XCTAssertEqual(groups.map { $0.map(\.title) },
+                       [["Focus", "Break", "Move", "Eat"],
+                        ["Day Planner", "Last Night's Sleep", "New Session", "New Note"]])
+        XCTAssertEqual(groups[0].map(\.detail), ["45m", "15m", "15m", "45m"])
+    }
+
+    @MainActor
+    func testAQuickSessionFromPlusStartsAtOnce() {
         let state = makeState()
-        XCTAssertEqual(AddMenuItem.all(state).map(\.title),
-                       ["Day Planner", "Last Night's Sleep", "New Session", "New Note"])
+        AddMenuItem.quickSessions(state).first { $0.title == "Move" }?.action()
+        XCTAssertEqual(state.activeSession?.typeId, "move")
     }
 
     @MainActor
@@ -76,7 +88,8 @@ final class AppTabsTests: XCTestCase {
         XCTAssertFalse(titles.contains("Last Night's Sleep"))
         XCTAssertFalse(titles.contains("Day Planner"))
         XCTAssertFalse(titles.contains("New Session"))
-        XCTAssertTrue(titles.contains("New Note"))
+        XCTAssertFalse(titles.contains("Focus"), "no quick sessions without sessions")
+        XCTAssertEqual(titles, ["New Note"])
     }
 
     // MARK: - Day planner
