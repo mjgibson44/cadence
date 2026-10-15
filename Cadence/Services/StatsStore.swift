@@ -1,7 +1,10 @@
 import Foundation
+import os
 
 @Observable
 final class StatsStore {
+
+    private static let log = Logger(subsystem: "com.mjgibson44.cadence", category: "stats")
 
     /// Fired after any local edit so sync can publish it. Set by SyncService.
     var onChange: (() -> Void)?
@@ -113,6 +116,71 @@ final class StatsStore {
         guard changed else { return }
         deletedSessions[id.uuidString] = Date()
         save()
+    }
+
+    /// Buries every copy of a session but one. Copies under different ids
+    /// can't be told apart — same type, same start, same length, or for a
+    /// note the same moment and words — yet each counted in the stats; some
+    /// August 2026 days held the same sessions ten times over.
+    ///
+    /// Every device keeps the same copy — one with a reflection first, then
+    /// the lowest id — so two devices deduplicating the same day can never
+    /// bury each other's survivor between them. The copies arrived by sync,
+    /// which never added them to the day's running totals, so like a merge
+    /// this leaves the totals alone. Returns how many entries it removed.
+    @discardableResult
+    func removeDuplicateSessions() -> Int {
+        let removed = buryDuplicates()
+        if removed > 0 { save() }
+        return removed
+    }
+
+    /// `removeDuplicateSessions` without the save, for callers that save anyway.
+    private func buryDuplicates() -> Int {
+        let deletedAt = Date()
+        var removed = 0
+        for index in allDays.indices {
+            let copies = Self.duplicateIds(in: allDays[index].sessionLog)
+            guard !copies.isEmpty else { continue }
+            allDays[index].sessionLog.removeAll { copies.contains($0.id) }
+            for id in copies { deletedSessions[id.uuidString] = deletedAt }
+            Self.log.notice("Removed \(copies.count, privacy: .public) duplicate sessions on \(self.allDays[index].date, privacy: .public)")
+            removed += copies.count
+        }
+        // `save` writes `today` back over its day, so it has to lose them too.
+        if removed > 0, let updated = allDays.first(where: { $0.date == today.date }) {
+            today = updated
+        }
+        return removed
+    }
+
+    private struct SessionIdentity: Hashable {
+        var isNote: Bool
+        var category: String
+        /// Whole seconds: a stamp that has been through sync comes back a
+        /// hair off, and the copies made different trips.
+        var start: Int
+        var seconds: Int
+        var notes: String?
+    }
+
+    /// The ids of every copy in the log that isn't the one to keep.
+    static func duplicateIds(in log: [SessionEntry]) -> Set<UUID> {
+        let groups = Dictionary(grouping: log) { entry in
+            SessionIdentity(isNote: entry.isNote, category: entry.category,
+                            start: Int(entry.startDate.timeIntervalSinceReferenceDate.rounded()),
+                            seconds: Int(entry.durationSeconds.rounded()),
+                            notes: entry.isNote ? entry.reflection?.notes : nil)
+        }
+        var ids: Set<UUID> = []
+        for copies in groups.values where copies.count > 1 {
+            let kept = copies.min { a, b in
+                if (a.reflection != nil) != (b.reflection != nil) { return a.reflection != nil }
+                return a.id.uuidString < b.id.uuidString
+            }
+            ids.formUnion(copies.map(\.id).filter { $0 != kept?.id })
+        }
+        return ids
     }
 
     func lifetimeMinutes(for typeId: String) -> Int {
@@ -324,6 +392,9 @@ final class StatsStore {
         }
         let before = allDays
         seed(days: days.sorted { $0.date < $1.date })
+        // A device that never deduplicated, or a tombstone aged out, can send
+        // the copies back; bury them again, and send up the tombstones.
+        let buried = buryDuplicates()
         // What arrived has to reach disk, as the habit and sleep merges do.
         // Held only in memory, the other device's sessions — and the
         // reflections written on them — lasted until the app was next killed,
@@ -331,6 +402,6 @@ final class StatsStore {
         // started from this device's own file and depended on a fresh fetch
         // landing before anything was read.
         if allDays != before { save() }
-        return remoteIsBehind
+        return remoteIsBehind || buried > 0
     }
 }

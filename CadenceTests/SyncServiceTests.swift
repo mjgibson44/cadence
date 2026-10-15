@@ -418,6 +418,69 @@ final class LocalEditPublishingTests: XCTestCase {
         XCTAssertFalse(mac.merge(remoteData: mac.syncPayload()!))
     }
 
+    /// A day holding each session several times over under different ids,
+    /// as some August 2026 days did, plus one session that is merely close.
+    private func duplicatedDay(copies: Int) -> DailyStats {
+        let start = Calendar.current.startOfDay(for: Date()).addingTimeInterval(8 * 3600)
+        var day = DailyStats(date: DayRows.key(for: start))
+        for _ in 0..<copies {
+            day.sessionLog.append(SessionEntry(id: UUID(), category: "move", durationSeconds: 1500,
+                                               startDate: start, endDate: start.addingTimeInterval(1500)))
+            day.sessionLog.append(SessionEntry.note(reflection: SessionReflection(notes: "Lunch"),
+                                                    at: start.addingTimeInterval(3600)))
+        }
+        // Same type and start but a different length: a real, separate session.
+        day.sessionLog.append(SessionEntry(id: UUID(), category: "move", durationSeconds: 600,
+                                           startDate: start, endDate: start.addingTimeInterval(600)))
+        return day
+    }
+
+    func testDuplicateSessionsAreBuriedDownToOne() {
+        let stats = StatsStore(persisted: false)
+        var day = duplicatedDay(copies: 10)
+        day.sessionLog[4].reflection = SessionReflection(notes: "Felt good")
+        stats.seed(days: [day])
+
+        XCTAssertEqual(stats.removeDuplicateSessions(), 18)
+        let log = stats.allDays[0].sessionLog
+        XCTAssertEqual(log.count, 3)
+        XCTAssertEqual(log.filter { $0.category == "move" }.map(\.durationSeconds).sorted(), [600, 1500])
+        XCTAssertEqual(log.first { $0.durationSeconds == 1500 }?.reflection?.notes, "Felt good",
+                       "the copy someone wrote about is the one kept")
+        XCTAssertEqual(stats.removeDuplicateSessions(), 0)
+
+        // The copies leave as tombstones, or the other device's would come back.
+        let records = stats.sessionRecords().sessions
+        XCTAssertEqual(records.values.filter(\.isDeleted).count, 18)
+    }
+
+    func testTwoDevicesDeduplicatingKeepTheSameCopy() {
+        let day = duplicatedDay(copies: 4)
+        let mac = StatsStore(persisted: false)
+        let phone = StatsStore(persisted: false)
+        mac.seed(days: [day])
+        phone.seed(days: [day])
+        mac.removeDuplicateSessions()
+        phone.removeDuplicateSessions()
+
+        mac.merge(remoteData: phone.syncPayload()!)
+        XCTAssertEqual(mac.allDays.first { $0.date == day.date }?.sessionLog.count, 3,
+                       "each device burying a different survivor would have left nothing")
+    }
+
+    func testDuplicatesArrivingBySyncAreBuriedAndSentBack() {
+        let oldPhone = StatsStore(persisted: false)
+        oldPhone.seed(days: [duplicatedDay(copies: 3)])
+        let mac = StatsStore(persisted: false)
+
+        XCTAssertTrue(mac.merge(remoteData: oldPhone.syncPayload()!),
+                      "the tombstones have to go up so the phone drops its copies too")
+        XCTAssertEqual(mac.allDays.first { !$0.sessionLog.isEmpty }?.sessionLog.count, 3)
+
+        oldPhone.merge(remoteData: mac.syncPayload()!)
+        XCTAssertEqual(oldPhone.allDays.first { !$0.sessionLog.isEmpty }?.sessionLog.count, 3)
+    }
+
     func testTheSameSessionsAlwaysEncodeTheSame() {
         // Unsorted, a dictionary's order made every push look like a change.
         let stats = StatsStore(persisted: false)
