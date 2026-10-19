@@ -2322,17 +2322,24 @@ final class AppState {
 
     // MARK: - Quick sessions
 
-    /// The types the + menu offers to start in one tap: every type but
-    /// Meeting, which the calendar starts.
+    /// The types the + menu offers to start in one tap, in this order —
+    /// those still around; a type added later goes through New Session.
+    static let quickSessionTypeIds = ["focus", "break", "eat", "move"]
+
+    /// Fixed lengths for the quick types that don't take theirs from the
+    /// ideal day: a short break, and a proper walk or workout.
+    static let quickSessionMinutes = ["break": 10, "move": 45]
+
     var quickSessionTypes: [SessionTypeConfig] {
-        sessionTypeStore.orderedTypes.filter { $0.id != "meeting" }
+        Self.quickSessionTypeIds.compactMap { sessionTypeStore.config(for: $0) }
     }
 
     /// A type's usual length: the focus block for focus types, the meal's
-    /// length on today's ideal day for the meal type, and the break block for
-    /// any other break.
+    /// length on today's ideal day for the meal type, the quick menu's own
+    /// length for Break and Move, and the break block for any other break.
     func defaultMinutes(for config: SessionTypeConfig) -> Int {
         if config.mode == .focus { return preferences.focusBlockMinutes }
+        if let minutes = Self.quickSessionMinutes[config.id] { return minutes }
         if config.id == mealTypeId,
            let meal = template(for: todayContext.resolvedDayType).anchors
                .first(where: { $0.typeId == config.id }) {

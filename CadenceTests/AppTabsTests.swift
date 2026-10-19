@@ -51,15 +51,26 @@ final class AppTabsTests: XCTestCase {
     // MARK: - +
 
     @MainActor
-    func testPlusOffersQuickSessionsThenTheSameFourThingsEverywhere() {
+    func testPlusOffersQuickSessionsThenTheSameFiveThingsEverywhere() {
         let preferences = PreferencesStore(persisted: false)
         preferences.focusBlockMinutes = 45
         preferences.breakBlockMinutes = 15
-        let groups = AddMenuItem.groups(makeState(preferences))
+        let state = makeState(preferences)
+        state.sessionTypeStore.addType()
+        let groups = AddMenuItem.groups(state)
         XCTAssertEqual(groups.map { $0.map(\.title) },
-                       [["Focus", "Break", "Move", "Eat"],
-                        ["Day Planner", "Last Night's Sleep", "New Session", "New Note"]])
-        XCTAssertEqual(groups[0].map(\.detail), ["45m", "15m", "15m", "45m"])
+                       [["Focus", "Break", "Eat", "Move"],
+                        ["Day Planner", "End My Day", "Last Night's Sleep", "New Session", "New Note"]],
+                       "an added type starts from New Session, not the quick list")
+        XCTAssertEqual(groups[0].map(\.detail), ["45m", "10m", "45m", "45m"])
+    }
+
+    @MainActor
+    func testEndMyDayFromPlusEndsTheDayAndLeavesTheMenu() {
+        let state = makeState()
+        AddMenuItem.all(state).first { $0.title == "End My Day" }?.action()
+        XCTAssertTrue(state.isDayEnded)
+        XCTAssertFalse(AddMenuItem.all(state).map(\.title).contains("End My Day"))
     }
 
     @MainActor
@@ -87,6 +98,7 @@ final class AppTabsTests: XCTestCase {
         let titles = AddMenuItem.all(makeState(preferences)).map(\.title)
         XCTAssertFalse(titles.contains("Last Night's Sleep"))
         XCTAssertFalse(titles.contains("Day Planner"))
+        XCTAssertFalse(titles.contains("End My Day"))
         XCTAssertFalse(titles.contains("New Session"))
         XCTAssertFalse(titles.contains("Focus"), "no quick sessions without sessions")
         XCTAssertEqual(titles, ["New Note"])
@@ -145,11 +157,11 @@ final class AppTabsTests: XCTestCase {
         preferences.breakBlockMinutes = 15
         let state = makeState(preferences)
         let types = state.quickSessionTypes
-        XCTAssertEqual(types.map(\.id), ["focus", "break", "move", "eat"])
+        XCTAssertEqual(types.map(\.id), ["focus", "break", "eat", "move"])
         let minutes = Dictionary(uniqueKeysWithValues: types.map { ($0.id, state.defaultMinutes(for: $0)) })
         XCTAssertEqual(minutes["focus"], 45)
-        XCTAssertEqual(minutes["break"], 15)
-        XCTAssertEqual(minutes["move"], 15)
+        XCTAssertEqual(minutes["break"], 10, "the quick break, whatever the planner's break block")
+        XCTAssertEqual(minutes["move"], 45)
         XCTAssertEqual(minutes["eat"], 45, "the ideal day's lunch")
     }
 
