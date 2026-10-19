@@ -46,7 +46,7 @@ struct AddMenuItem: Identifiable {
         [quickSessions(state), others(state)].filter { !$0.isEmpty }
     }
 
-    /// Focus, Break, Move, Eat — each at its usual length, switching from
+    /// Focus, Break, Eat, Move — each at its usual length, switching from
     /// whatever's running as the New Session panel would.
     static func quickSessions(_ state: AppState) -> [AddMenuItem] {
         guard state.preferences.sessionsEnabled else { return [] }
@@ -70,6 +70,12 @@ struct AddMenuItem: Identifiable {
             items.append(AddMenuItem(title: "Day Planner", icon: "sunrise", color: Theme.accent) {
                 state.openMorningSheet()
             })
+            // Until the day's been ended — then the planner's page resumes it.
+            if !state.isDayEnded {
+                items.append(AddMenuItem(title: "End My Day", icon: "sunset", color: Theme.nightBright) {
+                    state.endDay()
+                })
+            }
         }
         if features.sleepEnabled {
             items.append(AddMenuItem(title: "Last Night's Sleep", icon: "moon", color: Theme.nightBright) {
