@@ -10,8 +10,68 @@ import SwiftUI
 /// `PhoneRootView`.
 struct RootView: View {
     @Bindable var state: AppState
+    @AppStorage(MacNavStyle.key) private var navStyle: MacNavStyle = .sidebar
 
     var body: some View {
+        Group {
+            switch navStyle {
+            case .sidebar:
+                // Too narrow for the sidebar, the window takes the phone's
+                // layout instead.
+                HStack(spacing: 0) {
+                    if showsSidebar {
+                        MacSidebar(state: state, isCompact: false)
+                    }
+                    page
+                }
+            case .toolbar, .capsule, .docked:
+                page
+            }
+        }
+        .background(Theme.background)
+        .background {
+            // The two everywhere-shortcuts.
+            Group {
+                Button("Search") { state.openUtility(.search) }
+                    .keyboardShortcut("f", modifiers: .command)
+                Button("Settings") { state.openUtility(.settings) }
+                    .keyboardShortcut(",", modifiers: .command)
+            }
+            .opacity(0)
+            .accessibilityHidden(true)
+        }
+        // Belt and braces: a child that insists on being too wide should be
+        // clipped, not allowed to drag the whole layout off both edges.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .clipped()
+        // A resizable window needs a floor.
+        .frame(minWidth: Constants.UI.minWindowWidth, minHeight: Constants.UI.minWindowHeight)
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { windowWidth = $0 }
+        .modifier(MacToolbarNav(state: state, isOn: navStyle == .toolbar && !isNarrow))
+        .modifier(AppChrome(state: state))
+    }
+
+    /// Below this the window takes the phone's layout, whichever was picked.
+    static let narrowWidth: CGFloat = 640
+
+    @State private var windowWidth: CGFloat = .greatestFiniteMagnitude
+
+    private var isNarrow: Bool { windowWidth < Self.narrowWidth }
+
+    private var showsSidebar: Bool { navStyle == .sidebar && !isNarrow }
+
+    private var foot: ActiveSessionBar.Foot {
+        if isNarrow { return .phone }
+        switch navStyle {
+        case .sidebar, .toolbar: return .none
+        case .capsule: return .capsule
+        case .docked: return .docked
+        }
+    }
+
+    /// The page, or Search or Settings standing in for it, with whatever
+    /// needs answering floating at its foot.
+    private var page: some View {
         ZStack {
             if let utility = state.utilityPage {
                 VStack(spacing: 0) {
@@ -33,13 +93,19 @@ struct RootView: View {
                         EmptyView()
                     case .habit:
                         WindowTopBar(state: state, title: state.mode.label,
+                                     showsUtilities: !showsSidebar,
                                      onEdit: { state.openUtility(.habits) })
                     case let page where page.isTab:
                         // The tab bar at the foot is the way between these.
-                        WindowTopBar(state: state, title: page.label)
+                        WindowTopBar(state: state, title: page.label, showsUtilities: !showsSidebar)
                     default:
-                        WindowTopBar(state: state, title: state.mode.label) {
-                            state.mode = .home
+                        if showsSidebar {
+                            // The sidebar is the way between these.
+                            WindowTopBar(state: state, title: state.mode.label, showsUtilities: false)
+                        } else {
+                            WindowTopBar(state: state, title: state.mode.label) {
+                                state.mode = .home
+                            }
                         }
                     }
                     ModePage(state: state, mode: state.mode)
@@ -47,29 +113,12 @@ struct RootView: View {
                 // Over the page rather than under it, so the page runs to the
                 // foot of the window behind the glass, as it does on the phone.
                 .safeAreaInset(edge: .bottom, spacing: 0) {
-                    ActiveSessionBar(state: state)
+                    ActiveSessionBar(state: state, foot: foot)
                 }
             }
         }
-        .background(Theme.background)
-        .background {
-            // The two everywhere-shortcuts.
-            Group {
-                Button("Search") { state.openUtility(.search) }
-                    .keyboardShortcut("f", modifiers: .command)
-                Button("Settings") { state.openUtility(.settings) }
-                    .keyboardShortcut(",", modifiers: .command)
-            }
-            .opacity(0)
-            .accessibilityHidden(true)
-        }
-        // Belt and braces: a child that insists on being too wide should be
-        // clipped, not allowed to drag the whole layout off both edges.
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .clipped()
-        // A resizable window needs a floor.
-        .frame(minWidth: Constants.UI.minWindowWidth, minHeight: Constants.UI.minWindowHeight)
-        .modifier(AppChrome(state: state))
+        .background(Theme.background)
     }
 }
 

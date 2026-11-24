@@ -262,10 +262,11 @@ struct ElsewhereRow: View {
 }
 
 /// How far the session has got, round its type's icon.
-private struct ProgressRing: View {
+struct ProgressRing: View {
     let progress: Double
     let color: Color
     let icon: String
+    var size: CGFloat = 32
 
     var body: some View {
         ZStack {
@@ -275,10 +276,10 @@ private struct ProgressRing: View {
                 .trim(from: 0, to: progress)
                 .stroke(color, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                 .rotationEffect(.degrees(-90))
-            TypeIcon(symbol: icon, size: 13)
+            TypeIcon(symbol: icon, size: size * 0.4)
                 .foregroundStyle(color)
         }
-        .frame(width: 32, height: 32)
+        .frame(width: size, height: size)
     }
 }
 
