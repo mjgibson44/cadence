@@ -81,10 +81,28 @@ final class CalendarService {
     )
 
     var hasAccess: Bool {
-        authorizationStatus == .fullAccess
+        #if DEBUG
+        if isDemo { return true }
+        #endif
+        return authorizationStatus == .fullAccess
     }
 
+    #if DEBUG
+    /// Showing `ScreenshotDemo`'s made-up meetings: the real calendar is
+    /// never read.
+    private var isDemo = false
+
+    func useDemoEvents(_ events: [ClassifiedEvent], now: Date = Date()) {
+        isDemo = true
+        eventsToday = events
+        nextEvent = events.first { $0.startDate > now }
+    }
+    #endif
+
     func requestAccess() async {
+        #if DEBUG
+        if isDemo { return }
+        #endif
         do {
             let granted = try await store.requestFullAccessToEvents()
             await MainActor.run {
@@ -100,6 +118,9 @@ final class CalendarService {
     }
 
     func refreshNextEvent() {
+        #if DEBUG
+        if isDemo { return }
+        #endif
         guard hasAccess else { return }
 
         let now = Date()
@@ -196,6 +217,9 @@ final class CalendarService {
     /// Asks the calendar accounts for anything new — a Google event added a
     /// minute ago may not have reached this Mac yet — then reads today again.
     func refreshFromSources() {
+        #if DEBUG
+        if isDemo { return }
+        #endif
         guard hasAccess else { return }
         store.refreshSourcesIfNecessary()
         refreshNextEvent()

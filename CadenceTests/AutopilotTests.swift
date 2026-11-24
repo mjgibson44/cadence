@@ -161,8 +161,8 @@ final class AutopilotTests: XCTestCase {
     }
 
     /// Walking away mid-focus ends the session at the last keystroke, and
-    /// coming back asks what the time was.
-    func testSteppingAwayEndsFocusAtYourLastKeystrokeAndAsksAboutIt() throws {
+    /// coming back doesn't ask what the time was.
+    func testSteppingAwayEndsFocusAtYourLastKeystroke() throws {
         let state = makeState(level: .suggest)
         state.selectedTypeId = "focus"
         state.selectPreset(50)
@@ -176,12 +176,11 @@ final class AutopilotTests: XCTestCase {
         }
         XCTAssertEqual(try XCTUnwrap(ended.first), 0, accuracy: 2)
 
+        // Coming back asks nothing about the time away.
+        let logged = state.statsStore.today.sessionLog.count
         state.pilotTick(now: now.addingTimeInterval(45 * 60), secondsSinceInput: 2)
-        let away = try XCTUnwrap(state.awayReturn)
-        XCTAssertEqual(away.typeIds.first, "move") // the workout hasn't happened yet
-        state.answerAway(typeId: "eat")
-        XCTAssertNil(state.awayReturn)
-        XCTAssertTrue(state.statsStore.today.sessionLog.contains { $0.category == "eat" })
+        XCTAssertNil(state.interruption)
+        XCTAssertEqual(state.statsStore.today.sessionLog.count, logged)
     }
 }
 
@@ -347,24 +346,6 @@ extension AutopilotTests {
     func testAnOldSelfStartingLevelReadsAsPrompting() throws {
         XCTAssertNil(Autopilot.Level(rawValue: "autoStart"))
         XCTAssertEqual(PreferencesStore.Default.autopilotLevel, .guide)
-    }
-}
-
-extension AutopilotTests {
-    /// Time away can be filed as any type, not only the likely ones.
-    func testTimeAwayCanBeAnyType() throws {
-        let state = makeState(level: .suggest)
-        let now = Date()
-        state.pilotTick(now: now, secondsSinceInput: 11 * 60)
-        state.pilotTick(now: now.addingTimeInterval(30 * 60), secondsSinceInput: 2)
-        let away = try XCTUnwrap(state.awayReturn)
-        let others = state.awayOtherTypes(away).map(\.id)
-        let other = try XCTUnwrap(others.first)
-        XCTAssertTrue(Set(others).isDisjoint(with: away.typeIds))
-        XCTAssertEqual(Set(others + away.typeIds), Set(state.sessionTypeStore.orderedTypes.map(\.id)))
-
-        state.answerAway(typeId: other)
-        XCTAssertTrue(state.statsStore.today.sessionLog.contains { $0.category == other })
     }
 }
 

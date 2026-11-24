@@ -375,9 +375,9 @@ private struct BareBar: ViewModifier {
     }
 }
 
-/// The Day page's bar: the day it's showing on the left — and, away from
-/// today, the way back to it — and the calendar beside Search and Settings
-/// on the right.
+/// The Day page's bar: the day it's showing on the left, and on the right
+/// arrows a day back and forward, then the calendar beside Settings. The
+/// arrows, or the Day tab, are the way back to today.
 private struct DayBar: ViewModifier {
     @Bindable var state: AppState
 
@@ -388,11 +388,22 @@ private struct DayBar: ViewModifier {
             // out last-applied first, and the calendar goes before them.
             .phoneUtilityButtons(state)
             .toolbar {
-                if !state.isSelectedDayToday {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button("Today") { state.selectDay(Date()) }
-                            .foregroundStyle(Theme.accent)
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button {
+                        state.stepDay(by: -1)
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .foregroundStyle(Theme.textPrimary)
                     }
+                    .accessibilityLabel("Previous day")
+                    Button {
+                        state.stepDay(by: 1)
+                    } label: {
+                        Image(systemName: "chevron.right")
+                            .foregroundStyle(state.isSelectedDayToday ? Theme.textTertiary : Theme.textPrimary)
+                    }
+                    .disabled(state.isSelectedDayToday)
+                    .accessibilityLabel("Next day")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     DayCalendarButton(state: state)

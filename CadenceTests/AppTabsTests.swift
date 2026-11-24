@@ -233,3 +233,25 @@ final class AppTabsTests: XCTestCase {
                        "an empty search keeps every note")
     }
 }
+
+extension AppTabsTests {
+    /// The Day page's arrows step a day at a time and stop at today; the Day
+    /// tab goes back to today from anywhere.
+    @MainActor
+    func testTheArrowsStepADayAndStopAtToday() {
+        let state = makeState()
+        let today = Calendar.current.startOfDay(for: Date())
+        state.stepDay(by: -1)
+        state.stepDay(by: -1)
+        XCTAssertEqual(state.selectedDay, Calendar.current.date(byAdding: .day, value: -2, to: today))
+        state.stepDay(by: 1)
+        state.stepDay(by: 1)
+        state.stepDay(by: 1)
+        XCTAssertEqual(state.selectedDay, today)
+        XCTAssertTrue(state.isSelectedDayToday)
+
+        state.stepDay(by: -5)
+        state.showTab(.day)
+        XCTAssertTrue(state.isSelectedDayToday)
+    }
+}

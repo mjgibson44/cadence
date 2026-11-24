@@ -14,6 +14,15 @@ import Foundation
 enum HistoryWindow {
     static let days = LockedDays.freeDays
 
+    /// Whether Lantern sells the unlock at all. Off for 1.0, which ships
+    /// free with every day showing: no locked panels, no Unlock buttons, no
+    /// Settings section. The store still starts, so the early-user flags it
+    /// keeps — TestFlight, history older than the download — are already in
+    /// place the day this is switched on.
+    ///
+    /// A `var` so the tests that cover the paywall can turn it on.
+    static var sellsUnlock = false
+
     /// The first day still inside the window — the start of the fourteen days
     /// that end today, as `TrailingRows` counts them.
     static func start(today now: Date = Date()) -> Date {

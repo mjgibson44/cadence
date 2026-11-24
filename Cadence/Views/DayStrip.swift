@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// The Today page's header, as every other page's bar has it: the day being
-/// shown as the page's title — "Sat, Oct 3" — and on the right the calendar,
-/// beside Search and Settings. Away from today, Today follows the title to
-/// return in one click. The page is a tab, so there's no way back to draw.
+/// The Day page's header, as every other page's bar has it: the day being
+/// shown as the page's title — "Sat, Oct 3" — and on the right arrows a day
+/// back and forward, then the calendar beside Settings. The arrows are the
+/// way back to today too, and so is the Day tab. The page is a tab, so
+/// there's no way back to draw.
 ///
 /// It only runs back, never forward: the pages show what happened, and today
 /// is the end of it.
@@ -12,8 +13,7 @@ struct DayStrip: View {
 
     var body: some View {
         // Periodic so the header rolls over to a new today at midnight.
-        TimelineView(.periodic(from: .now, by: 60)) { context in
-            let today = Calendar.current.startOfDay(for: context.date)
+        TimelineView(.periodic(from: .now, by: 60)) { _ in
             HStack(spacing: 8) {
                 // Shrinks rather than running under the buttons when a
                 // long date meets a narrow phone.
@@ -23,24 +23,8 @@ struct DayStrip: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
                     .padding(.leading, 4)
-                // Today, once you've left it, after the title.
-                if state.selectedDay != today {
-                    Button {
-                        state.selectDay(today)
-                    } label: {
-                        Text("Today")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Theme.accent)
-                            .lineLimit(1)
-                            .fixedSize()
-                            .padding(.horizontal, 12)
-                            .frame(height: GlassIconButton.height)
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .glassPill()
-                }
                 Spacer(minLength: 0)
+                DayStepButtons(state: state)
                 UtilityButtons(state: state, showsCalendar: true)
             }
             .padding(.horizontal, 16)
@@ -52,6 +36,23 @@ struct DayStrip: View {
     /// "Sat, Oct 3".
     static func title(_ day: Date) -> String {
         day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())
+    }
+}
+
+/// A day back and a day forward, in one glass pair. Forward rests on today,
+/// the last day there is.
+struct DayStepButtons: View {
+    let state: AppState
+
+    var body: some View {
+        HStack(spacing: 0) {
+            GlassIconButton(symbol: "chevron.left", label: "Previous day") { state.stepDay(by: -1) }
+            GlassIconButton(symbol: "chevron.right", label: "Next day") { state.stepDay(by: 1) }
+                .disabled(state.isSelectedDayToday)
+                .opacity(state.isSelectedDayToday ? 0.35 : 1)
+        }
+        .padding(.horizontal, 4)
+        .glassPill()
     }
 }
 

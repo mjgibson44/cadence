@@ -377,11 +377,17 @@ struct OnboardingStepBody: View {
             }
             #if os(iOS)
             SettingToggle(
-                label: "Run my day on this iPhone",
+                label: "Run my day on this \(DeviceKind.current.name)",
                 detail: "Plan each day, with a nudge before every change and when to stand — "
                     + "as notifications while Lantern is closed. For days away from your Mac, "
                     + "or without one.",
-                isOn: $prefs.runsDayHere
+                // Asked for here, on a first run, this is likely the only
+                // device: it starts the day too.
+                isOn: Binding(get: { prefs.runsDayHere },
+                              set: {
+                                  prefs.runsDayHere = $0
+                                  prefs.startsDayHere = $0
+                              })
             )
             #endif
         }

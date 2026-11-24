@@ -124,12 +124,6 @@ struct PromptPanelView: View {
                     }
                 }
             }
-        case .away(let away):
-            layout(typeId: nil, icon: "figure.walk",
-                   title: "Away \(TimeFormatting.compactRange(from: away.from, to: away.to))",
-                   detail: "Was that…") {
-                AwayChoices(state: state, away: away)
-            }
         case .posture(let phase):
             layout(typeId: nil, color: state.activeColor, icon: phase.icon,
                    title: phase == .stand ? "Time to stand up" : "Time to sit down",

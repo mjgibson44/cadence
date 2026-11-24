@@ -256,6 +256,18 @@ final class MorningTests: XCTestCase {
         XCTAssertEqual(state.activePanel, .morning)
     }
 
+    /// A device the day isn't started on doesn't put the Day Planner up in
+    /// the morning, but can still start the day when asked.
+    func testOnlyTheStartingDeviceOpensTheMorningSheet() {
+        let state = makeState()
+        state.preferences.startsDayHere = false
+        XCTAssertFalse(state.isMorningDue(at: morning))
+        state.presentMorningIfDue(now: morning)
+        XCTAssertNil(state.activePanel)
+        state.startDay(as: .home, now: morning)
+        XCTAssertNotNil(state.todayContext.startedAt)
+    }
+
     func testStartingTheDayMakesThePlanAndStartsItsFirstBlock() throws {
         let state = makeState()
         state.startDay(as: .home, now: Date())
@@ -327,16 +339,3 @@ final class MorningTests: XCTestCase {
     }
 }
 
-extension MorningTests {
-    /// A normal day that barely happened is asked about once, next morning.
-    func testAnOddDayIsNoticedAndAskedAboutOnce() throws {
-        let state = makeState()
-        let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: Date())!
-        let key = DayRows.key(for: yesterday)
-        state.dayContextStore.markStarted(.home, isUnusual: false, at: yesterday, for: key)
-        XCTAssertEqual(state.oddYesterday(), key)
-        state.answerOddDay(key, leaveOut: true)
-        XCTAssertTrue(state.dayContextStore.context(for: key).isUnusual)
-        XCTAssertNil(state.oddYesterday())
-    }
-}

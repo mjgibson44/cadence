@@ -225,8 +225,10 @@ struct HabitTrailGrid: View {
 
     /// Every row's height.
     static let cell: CGFloat = 24
-    static let gap: CGFloat = 3
+    /// Between rows, and between the days: the same both ways, so the grid
+    /// reads as even rather than as stripes.
     static let rowGap: CGFloat = 8
+    static let gap: CGFloat = rowGap
     static let nameWidth: CGFloat = 112
 
     var body: some View {

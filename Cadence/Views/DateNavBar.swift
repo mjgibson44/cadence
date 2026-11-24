@@ -178,6 +178,8 @@ struct AddMenuRow: View {
 /// Messages' does. The phone's + opens `AddMenuPopup` instead.
 struct AddMenuButton: View {
     let state: AppState
+    /// False on the Mac's bar, which is a surface already: a plain circle.
+    var drawsGlass = true
     @State private var isOpen = false
     @State private var isHovered = false
 
@@ -197,7 +199,12 @@ struct AddMenuButton: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .glassPill(in: Circle())
+        .background {
+            if !drawsGlass {
+                Circle().fill(isHovered || isOpen ? Theme.controlHover : Theme.control)
+            }
+        }
+        .modifier(OptionalCircleGlass(isOn: drawsGlass))
         .onHover { isHovered = $0 }
         .help(isOpen ? "Close" : "Add")
         .keyboardShortcut("n", modifiers: .command)
@@ -208,6 +215,14 @@ struct AddMenuButton: View {
             }
             .frame(width: 220)
         }
+    }
+}
+
+private struct OptionalCircleGlass: ViewModifier {
+    let isOn: Bool
+
+    func body(content: Content) -> some View {
+        if isOn { content.glassPill(in: Circle()) } else { content }
     }
 }
 #endif
