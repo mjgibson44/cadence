@@ -3,7 +3,15 @@ import XCTest
 
 final class AutopilotTests: XCTestCase {
 
-    private let calendar = Calendar.current
+    /// The app's half of these tests runs on the real clock, against a day
+    /// that ends at 23:55 — so late in the evening there was no day left to
+    /// plan a break into. Each test runs at about midday instead.
+    override func setUp() {
+        super.setUp()
+        pinLocalHour(12)
+    }
+
+    private var calendar: Calendar { Calendar.current }
     private var today: Date { calendar.startOfDay(for: Date()) }
     private func at(_ hour: Int, _ minute: Int = 0) -> Date {
         calendar.date(bySettingHour: hour, minute: minute, second: 0, of: today)!
