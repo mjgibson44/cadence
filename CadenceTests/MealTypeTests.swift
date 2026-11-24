@@ -41,6 +41,8 @@ final class MealTypeTests: XCTestCase {
 
     /// Eating counts as lunch: once it's logged, lunch is off the plan.
     func testAnEatSessionIsLunch() throws {
+        // Before lunch, so there's a lunch on the plan to take off it.
+        pinLocalHour(9)
         let state = makeState()
         let eat = try XCTUnwrap(eatId(state))
         state.dayContextStore.markStarted(.home, isUnusual: false, at: Date(), for: DayRows.key(for: Date()))
