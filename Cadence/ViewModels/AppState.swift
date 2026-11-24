@@ -178,6 +178,12 @@ final class AppState {
         selectedOn = today
     }
 
+    /// The Day page's arrows: a day back or forward, never past today.
+    func stepDay(by days: Int, now: Date = Date()) {
+        guard let day = Calendar.current.date(byAdding: .day, value: days, to: selectedDay) else { return }
+        selectDay(day, now: now)
+    }
+
     /// Opening the app the next morning — or leaving it open past midnight —
     /// lands on the new today, not on yesterday still labelled "Today".
     /// Nothing observed changes at midnight by itself, so this is asked on
@@ -211,6 +217,7 @@ final class AppState {
     /// The first day shown in full, while anything before it is locked —
     /// see `HistoryWindow`. Nil when nothing is.
     func historyLockedBefore(now: Date = Date()) -> Date? {
+        guard HistoryWindow.sellsUnlock else { return nil }
         let first = firstRecordedDay
         return HistoryWindow.lockedBefore(firstRecordedDay: first,
                                           hasFullHistory: unlockStore.hasFullHistory(firstRecordedDay: first),
@@ -315,6 +322,9 @@ final class AppState {
         if page == tab {
             tabPaths[page] = []
         }
+        // The Day tab always opens on today; the arrows and the calendar
+        // are the way to any other.
+        if page == .day { selectDay(Date()) }
         tab = page
         mode = page
     }
@@ -452,34 +462,6 @@ final class AppState {
     private var pilotQuietUntil: Date?
     private(set) var pilotPausedUntil: Date?
     private var pilotTimer: Timer?
-    /// Back after a stretch away with nothing running: what was it?
-    struct AwaySpan: Equatable {
-        let from: Date
-        let to: Date
-        /// The types it's most likely to have been, likeliest first.
-        let typeIds: [String]
-    }
-    private(set) var awayReturn: AwaySpan? {
-        didSet { updatePromptPanel() }
-    }
-    /// When input stopped, while it's still stopped.
-    private var awaySince: Date?
-
-    // MARK: - Learning state
-    /// Learning reads the whole pilot log, so it's worked out at most every
-    /// few minutes rather than on every view update.
-    @ObservationIgnored private var learningCache: [DayType: (at: Date, learning: Learning)] = [:]
-    /// Your answers to what was learned: values you chose to keep your own
-    /// over, and suggestions put away for a while.
-    struct LearningChoices: Codable {
-        var kept: [String: Int] = [:]
-        var hiddenUntil: [String: Date] = [:]
-    }
-    private(set) var learningChoices: LearningChoices = {
-        guard let data = UserDefaults.standard.data(forKey: "cadence.learningChoices"),
-              let choices = try? JSONDecoder().decode(LearningChoices.self, from: data) else { return LearningChoices() }
-        return choices
-    }()
 
     // MARK: - Breaks state
     #if os(macOS)
@@ -912,6 +894,9 @@ final class AppState {
     // MARK: - Lifecycle
 
     func onAppear() {
+        #if DEBUG && os(macOS)
+        if ScreenshotDemo.isActive { ScreenshotDemo.sizeWindow() }
+        #endif
         statsStore.ensureToday()
         syncService.sync()
         calendarService.refreshNextEvent()
@@ -938,6 +923,8 @@ final class AppState {
     /// session can run until the next meeting, and notifications, so it can
     /// say when one is over.
     func requestSystemPermissions() {
+        // Nothing to ask for on the screenshot demo's made-up data.
+        guard !SyncService.isRunningTests else { return }
         Task { @MainActor in
             await calendarService.requestAccess()
             // Only the phone posts notifications — the sit/stand prompt. The
@@ -1630,7 +1617,6 @@ final class AppState {
         if let data = try? LiveDay.encoder.encode(live) { syncService.adoptLive(data) }
         pilotOffer = nil
         planChange = nil
-        awayReturn = nil
         posturePrompt = nil
         if let session = activeSession {
             let handedOver = session.startDate == live.adoptedStart || session.startDate == live.active?.startDate
@@ -1758,24 +1744,20 @@ final class AppState {
         planChange = nil
     }
 
+    #if DEBUG
+    /// The screenshot demo's "moved" notice, which a real replan would take
+    /// a moving calendar to produce.
+    func showDemoPlanChange(_ change: PlanChange) {
+        planChange = change
+    }
+    #endif
+
     private func planInput(for dayType: DayType, different: Bool, endMinute: Int?,
                            now: Date) -> DayPlanner.Input {
         var template = template(for: dayType)
         if let endMinute { template.endMinute = endMinute }
         let types = sessionTypeStore.orderedTypes
         let focusTypeId = sessionType(for: .focusHold)?.id ?? "focus"
-        // What your days have shown, where you haven't said to keep your own.
-        let learned = preferences.learnsFromDays && !different ? learning(for: dayType, now: now) : nil
-        template.anchors = template.anchors.map { anchor in
-            guard case .at = anchor.timing, let finding = learned?.anchorMinutes[anchor.id],
-                  !isKept(Self.anchorKey(dayType, anchor.id), finding.value) else { return anchor }
-            var adjusted = anchor
-            adjusted.timing = .at(minute: finding.value)
-            return adjusted
-        }
-        let learnedFocus = learned?.focusMinutes.flatMap {
-            isKept(Self.focusKey(dayType), nil) ? nil : $0.value
-        }
         // A different day follows the calendar and nothing else; and an
         // anchor whose session type has been deleted has nothing to run.
         let key = DayRows.key(for: now)
@@ -1834,109 +1816,12 @@ final class AppState {
             precedingFocusUntil: precedingFocusUntil,
             focusTypeId: focusTypeId,
             breakTypeId: types.first { $0.id == "break" }?.id ?? types.first { $0.mode == .break }?.id,
-            focusMinutes: learnedFocus ?? preferences.focusBlockMinutes,
+            focusMinutes: preferences.focusBlockMinutes,
             breakMinutes: preferences.breakBlockMinutes,
             previous: todayPlan,
             fillsGaps: !different,
             pins: pinnedAnchors,
             notBefore: deferredAnchors?.dayKey == key ? deferredAnchors?.notBefore ?? [:] : [:])
-    }
-
-    // MARK: - Learning
-
-    /// What this kind of day has shown so far.
-    func learning(for dayType: DayType, now: Date = Date()) -> Learning {
-        if let cached = learningCache[dayType], now.timeIntervalSince(cached.at) < 10 * 60,
-           Calendar.current.isDate(cached.at, inSameDayAs: now) {
-            return cached.learning
-        }
-        let learning = Learner.learn(Learner.Input(
-            dayType: dayType, template: template(for: dayType),
-            events: pilotLog.events(), contexts: dayContextStore.contexts,
-            days: statsStore.allDays,
-            focusTypeId: sessionType(for: .focusHold)?.id ?? "focus",
-            breakTypeId: nothingBreakTypeId,
-            currentFocusMinutes: preferences.focusBlockMinutes,
-            currentBreakMinutes: preferences.breakBlockMinutes,
-            currentSitMinutes: preferences.sitMinutes,
-            today: now))
-        learningCache[dayType] = (now, learning)
-        return learning
-    }
-
-    static func anchorKey(_ dayType: DayType, _ anchorId: String) -> String { "\(dayType.rawValue).anchor.\(anchorId)" }
-    static func focusKey(_ dayType: DayType) -> String { "\(dayType.rawValue).focus" }
-
-    /// You said to keep your own over this — for anchors, over this learned
-    /// value (a different one later is news again); for focus, altogether.
-    func isKept(_ key: String, _ value: Int?) -> Bool {
-        guard let kept = learningChoices.kept[key] else { return false }
-        guard let value else { return true }
-        return abs(kept - value) < 10
-    }
-
-    func keepMine(_ key: String, over value: Int) {
-        learningChoices.kept[key] = value
-        saveLearningChoices()
-    }
-
-    func stopKeeping(_ key: String) {
-        learningChoices.kept[key] = nil
-        saveLearningChoices()
-    }
-
-    /// Suggestions already acted on or waved away stay out of sight for two
-    /// weeks, so the evidence behind them has time to change.
-    func isHidden(_ key: String, now: Date = Date()) -> Bool {
-        learningChoices.hiddenUntil[key].map { now < $0 } ?? false
-    }
-
-    func hideSuggestion(_ key: String) {
-        learningChoices.hiddenUntil[key] = Date().addingTimeInterval(14 * 24 * 60 * 60)
-        saveLearningChoices()
-    }
-
-    private func saveLearningChoices() {
-        if !SyncService.isRunningTests,
-           let data = try? JSONEncoder().encode(learningChoices) {
-            UserDefaults.standard.set(data, forKey: "cadence.learningChoices")
-        }
-        refreshPlan()
-    }
-
-    // MARK: - Noticing an odd day
-
-    /// Yesterday, if it was started as a normal day but went well off the
-    /// usual path — hardly any focus for the hours it had, or the autopilot
-    /// waved off again and again — and hasn't been asked about. You often only
-    /// know a day was unusual once it's over; this asks so you don't have to
-    /// remember to say.
-    func oddYesterday(now: Date = Date()) -> String? {
-        guard let yesterday = Calendar.current.date(byAdding: .day, value: -1, to: now) else { return nil }
-        let key = DayRows.key(for: yesterday)
-        guard let context = dayContextStore.contexts[key], context.startedAt != nil, !context.isUnusual,
-              !isHidden("unusual.\(key)", now: now) else { return nil }
-        // From when it was really started to when it was meant to finish.
-        let started = context.startedAt.map(TimeFormatting.minutesFromMidnight(of:)) ?? 0
-        let hours = max(60, endMinute(of: context) - started)
-        let focus = statsStore.allDays.first { $0.date == key }?
-            .minutes(for: sessionType(for: .focusHold)?.id ?? "focus") ?? 0
-        let wavedOff = pilotLog.events().filter { event in
-            guard DayRows.key(for: event.at) == key else { return false }
-            switch event.kind {
-            case .pilotSkipped, .pilotPaused: return true
-            default: return false
-            }
-        }.count
-        return focus * 4 < hours || wavedOff >= 3 ? key : nil
-    }
-
-    /// The answer to `oddYesterday`: leave it out of learning, or not — either
-    /// way, not asked again.
-    func answerOddDay(_ dateKey: String, leaveOut: Bool) {
-        if leaveOut { dayContextStore.setUnusual(true, for: dateKey) }
-        learningCache = [:]
-        hideSuggestion("unusual.\(dateKey)")
     }
 
     // MARK: - Words
@@ -1954,7 +1839,7 @@ final class AppState {
     // MARK: - Morning
 
     /// The morning sheet's three answers. "Different" is a day off the usual
-    /// path: planned around the calendar only, and left out of learning.
+    /// path: planned around the calendar only.
     enum MorningChoice: String, CaseIterable, Identifiable {
         case home, office, different
 
@@ -1993,10 +1878,11 @@ final class AppState {
         DayType.allCases.filter { template(for: $0).isPlanned(on: date) }
     }
 
-    /// The morning hasn't been answered, and it's a working day that isn't
-    /// over.
+    /// The morning hasn't been answered, it's a working day that isn't over,
+    /// and this is the device the day is started on.
     func isMorningDue(at now: Date = Date()) -> Bool {
         guard !isOnboarding, activeSession == nil, preferences.pilotLevel != .off,
+              preferences.startsDayHere,
               !dayContextStore.context(for: DayRows.key(for: now)).isMorningHandled else { return false }
         if let until = morningDeferredUntil, now < until { return false }
         if plannedDayTypes(on: now).isEmpty { return false }
@@ -2265,7 +2151,6 @@ final class AppState {
         }
         pilotOffer = nil
         posturePrompt = nil
-        awayReturn = nil
         isIdleNudgeVisible = false
         dayContextStore.markEnded(now, for: DayRows.key(for: now))
         let plannedEnd = TimeOfDay.date(fromMinuteOfDay: endMinute(of: todayContext), on: now)
@@ -2436,7 +2321,6 @@ final class AppState {
     /// One at a time: a stand-up prompt waits behind what's next.
     enum Interruption: Equatable {
         case offer(PilotOffer)
-        case away(AwaySpan)
         case posture(PosturePhase)
 
         /// Stays the same while it's the same question, however its countdown
@@ -2444,7 +2328,6 @@ final class AppState {
         var key: String {
             switch self {
             case .offer(let offer): "offer-\(offer.block.id)"
-            case .away(let away): "away-\(away.from.timeIntervalSince1970)"
             case .posture(let phase): "posture-\(phase.rawValue)"
             }
         }
@@ -2452,7 +2335,6 @@ final class AppState {
 
     var interruption: Interruption? {
         if let pilotOffer { return .offer(pilotOffer) }
-        if let awayReturn { return .away(awayReturn) }
         if let posturePrompt { return .posture(posturePrompt) }
         return nil
     }
@@ -2624,68 +2506,22 @@ final class AppState {
     /// A stretch this long with no input counts as having gone.
     static let awayAfter: TimeInterval = 10 * 60
 
-    /// Notices you leaving and coming back. A focus session doesn't carry on
-    /// without you — it ends at your last keystroke, so an hour away isn't
-    /// logged as an hour's work. Calls are exempt, since you can be on one
-    /// without touching anything, and so are breaks, where being away is the
-    /// point. Back after a while with nothing running, you're asked what the
-    /// time was, so lunch gets logged without logging it.
+    /// Notices you leaving. A focus session doesn't carry on without you —
+    /// it ends at your last keystroke, so an hour away isn't logged as an
+    /// hour's work. Calls are exempt, since you can be on one without
+    /// touching anything, and so are breaks, where being away is the point.
+    /// Coming back asks nothing: the time away just isn't logged.
     private func noteAway(now: Date, secondsSinceInput: TimeInterval) {
-        guard todayContext.startedAt != nil, todayContext.endedAt == nil else {
-            awaySince = nil
-            return
-        }
+        guard todayContext.startedAt != nil, todayContext.endedAt == nil,
+              secondsSinceInput >= Self.awayAfter else { return }
         let lastInput = now.addingTimeInterval(-secondsSinceInput)
-        if secondsSinceInput >= Self.awayAfter {
-            if awaySince == nil { awaySince = lastInput }
-            if let session = activeSession,
-               let config = sessionTypeStore.config(for: session.typeId),
-               config.mode == .focus, session.typeId != sessionType(for: .meeting)?.id {
-                recordSession(session: session, elapsed: max(0, lastInput.timeIntervalSince(session.startDate)),
-                              via: .away)
-                cleanupSession()
-                syncService.push()
-            }
-            return
-        }
-        guard let since = awaySince else { return }
-        awaySince = nil
-        guard activeSession == nil, lastInput.timeIntervalSince(since) >= 15 * 60 else { return }
-        awayReturn = AwaySpan(from: since, to: lastInput, typeIds: awayChoices())
-    }
-
-    /// The anchors still to happen today (lunch, a workout), then a plain
-    /// break — what time away most likely was.
-    private func awayChoices() -> [String] {
-        let template = template(for: todayContext.resolvedDayType)
-        let focusTypeId = sessionType(for: .focusHold)?.id
-        let done = Set(statsStore.today.sessionLog.map(\.category))
-        var ids = template.anchors.map(\.typeId).filter { $0 != focusTypeId && !done.contains($0) }
-        if let breakType = sessionTypeStore.orderedTypes.first(where: { $0.id == "break" })?.id {
-            ids.append(breakType)
-        }
-        var seen = Set<String>()
-        return ids.filter { seen.insert($0).inserted && sessionTypeStore.config(for: $0) != nil }
-    }
-
-    /// Every other type, for when it was none of the likely ones.
-    func awayOtherTypes(_ away: AwaySpan) -> [SessionTypeConfig] {
-        sessionTypeStore.orderedTypes.filter { !away.typeIds.contains($0.id) }
-    }
-
-    /// Files the time away as a session of the chosen type, or as nothing.
-    func answerAway(typeId: String?) {
-        guard let away = awayReturn else { return }
-        awayReturn = nil
-        let minutes = Int(away.to.timeIntervalSince(away.from) / 60)
-        pilotLog.record(.awayAnswered(typeId: typeId, minutes: minutes))
-        guard let typeId, let config = sessionTypeStore.config(for: typeId) else { return }
-        let duration = away.to.timeIntervalSince(away.from)
-        let session = Session(typeId: typeId, mode: config.mode, totalDuration: duration,
-                              startDate: away.from, targetEndDate: away.to)
-        recordSession(session: session, elapsed: duration, via: .away)
+        guard let session = activeSession,
+              let config = sessionTypeStore.config(for: session.typeId),
+              config.mode == .focus, session.typeId != sessionType(for: .meeting)?.id else { return }
+        recordSession(session: session, elapsed: max(0, lastInput.timeIntervalSince(session.startDate)),
+                      via: .away)
+        cleanupSession()
         syncService.push()
-        refreshPlan()
     }
     #endif
 

@@ -184,7 +184,9 @@ enum WidgetBridge {
         // No container means no app-group entitlement, which is the normal
         // case on macOS: the Mac's menu bar popover runs in-process and needs
         // nothing published. Not an error, and not worth a log line.
-        guard let url = SharedContainer.snapshotURL,
+        // Tests and the screenshot demo leave the real widgets alone.
+        guard !SyncService.isRunningTests,
+              let url = SharedContainer.snapshotURL,
               let data = try? JSONEncoder().encode(snapshot) else { return }
         do {
             try data.write(to: url, options: .atomic)

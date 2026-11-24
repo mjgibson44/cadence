@@ -113,6 +113,8 @@ struct SessionRow: View {
 struct SuggestionRow: View {
     let state: AppState
     let suggestion: SessionSuggestion
+    /// False where it already sits on a surface of its own — the Mac's bar.
+    var drawsGlass = true
 
     var body: some View {
         let config = suggestion.config
@@ -144,7 +146,7 @@ struct SuggestionRow: View {
         .padding(.leading, 12)
         .padding(.trailing, 10)
         .frame(height: SessionRow.height)
-        .glassPill()
+        .modifier(OptionalGlass(isOn: drawsGlass))
     }
 }
 
@@ -156,6 +158,8 @@ struct SuggestionRow: View {
 /// shows the day it's part of.
 struct ElsewhereRow: View {
     let state: AppState
+    /// False where it already sits on a surface of its own — the Mac's bar.
+    var drawsGlass = true
 
     var body: some View {
         // Ticks for its clock, and so it goes once the session there is too
@@ -235,7 +239,7 @@ struct ElsewhereRow: View {
         .padding(.leading, 12)
         .padding(.trailing, 10)
         .frame(height: SessionRow.height)
-        .glassPill()
+        .modifier(OptionalGlass(isOn: drawsGlass))
     }
 
     static func progress(of session: Session, at now: Date) -> Double {

@@ -56,7 +56,6 @@ final class PreferencesStore {
         /// its screen keeps time with.
         static let breakSound = BreakSound.breathing
         static let breakPlaylist = ""
-        static let learnsFromDays = true
         /// Everything Lantern does is on until it's switched off.
         static let sessionsEnabled = true
         static let habitsEnabled = true
@@ -67,6 +66,13 @@ final class PreferencesStore {
         static let runsDayHere = true
         #else
         static let runsDayHere = false
+        #endif
+        /// The day starts on the Mac: a phone opened in the morning to tick
+        /// a habit shouldn't put the Day Planner in the way.
+        #if os(macOS)
+        static let startsDayHere = true
+        #else
+        static let startsDayHere = false
         #endif
         /// The running session on the Lock Screen and in StandBy (iPhone).
         static let liveActivityEnabled = true
@@ -158,6 +164,14 @@ final class PreferencesStore {
         didSet { save() }
     }
 
+    /// The device the day is started on: it opens the Day Planner the first
+    /// time it's used on a working morning. Another device that runs the day
+    /// still can — from its Day Planner, by starting a session, or with Take
+    /// over — it just doesn't ask.
+    var startsDayHere: Bool {
+        didSet { save() }
+    }
+
     /// The running session as a Live Activity, on the Lock Screen and in
     /// StandBy. iPhone only.
     var liveActivityEnabled: Bool {
@@ -182,14 +196,6 @@ final class PreferencesStore {
     }
     /// For `BreakSound.playlist`; empty plays whatever's queued in Music.
     var breakPlaylist: String {
-        didSet { save() }
-    }
-
-    // MARK: - Learning
-
-    /// The plan adjusts itself to what your days show — focus length, when
-    /// anchors really happen — each change with its reason and a way back.
-    var learnsFromDays: Bool {
         didSet { save() }
     }
 
@@ -257,11 +263,11 @@ final class PreferencesStore {
         breakCoversScreen = stored.breakCoversScreen
         breakSound = stored.breakSound
         breakPlaylist = stored.breakPlaylist
-        learnsFromDays = stored.learnsFromDays
         sessionsEnabled = stored.sessionsEnabled
         habitsEnabled = stored.habitsEnabled
         sleepEnabled = stored.sleepEnabled
         runsDayHere = stored.runsDayHere
+        startsDayHere = stored.startsDayHere
         liveActivityEnabled = stored.liveActivityEnabled
         hasCompletedOnboarding = stored.hasCompletedOnboarding
     }
@@ -286,11 +292,11 @@ final class PreferencesStore {
         breakCoversScreen = fresh.breakCoversScreen
         breakSound = fresh.breakSound
         breakPlaylist = fresh.breakPlaylist
-        learnsFromDays = fresh.learnsFromDays
         sessionsEnabled = fresh.sessionsEnabled
         habitsEnabled = fresh.habitsEnabled
         sleepEnabled = fresh.sleepEnabled
         runsDayHere = fresh.runsDayHere
+        startsDayHere = fresh.startsDayHere
         liveActivityEnabled = fresh.liveActivityEnabled
         hasCompletedOnboarding = fresh.hasCompletedOnboarding
     }
@@ -340,11 +346,11 @@ final class PreferencesStore {
         /// only, so music switched off stays off. Never written.
         var breakPlaysMusic: Bool?
         var breakPlaylist = Default.breakPlaylist
-        var learnsFromDays = Default.learnsFromDays
         var sessionsEnabled = Default.sessionsEnabled
         var habitsEnabled = Default.habitsEnabled
         var sleepEnabled = Default.sleepEnabled
         var runsDayHere = Default.runsDayHere
+        var startsDayHere = Default.startsDayHere
         var liveActivityEnabled = Default.liveActivityEnabled
         var hasCompletedOnboarding = false
         /// Which default break length this file has been brought up to. The
@@ -379,11 +385,11 @@ final class PreferencesStore {
             // it's what a break is now. Ones that were kept quiet stay quiet.
             breakSound = value(.breakSound, breakPlaysMusic == false ? .silence : Default.breakSound)
             breakPlaylist = value(.breakPlaylist, Default.breakPlaylist)
-            learnsFromDays = value(.learnsFromDays, Default.learnsFromDays)
             sessionsEnabled = value(.sessionsEnabled, Default.sessionsEnabled)
             habitsEnabled = value(.habitsEnabled, Default.habitsEnabled)
             sleepEnabled = value(.sleepEnabled, Default.sleepEnabled)
             runsDayHere = value(.runsDayHere, Default.runsDayHere)
+            startsDayHere = value(.startsDayHere, Default.startsDayHere)
             liveActivityEnabled = value(.liveActivityEnabled, Default.liveActivityEnabled)
             hasCompletedOnboarding = value(.hasCompletedOnboarding, false)
             breakDefaultRevision = value(.breakDefaultRevision, 0)
@@ -410,11 +416,11 @@ final class PreferencesStore {
         stored.breakCoversScreen = breakCoversScreen
         stored.breakSound = breakSound
         stored.breakPlaylist = breakPlaylist
-        stored.learnsFromDays = learnsFromDays
         stored.sessionsEnabled = sessionsEnabled
         stored.habitsEnabled = habitsEnabled
         stored.sleepEnabled = sleepEnabled
         stored.runsDayHere = runsDayHere
+        stored.startsDayHere = startsDayHere
         stored.liveActivityEnabled = liveActivityEnabled
         stored.hasCompletedOnboarding = hasCompletedOnboarding
         stored.breakDefaultRevision = 1

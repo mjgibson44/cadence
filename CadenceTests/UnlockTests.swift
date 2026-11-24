@@ -8,6 +8,17 @@ import XCTest
 /// and the purchase itself, sold by StoreKitTest from `Lantern.storekit`.
 final class UnlockTests: XCTestCase {
 
+    // The paywall, switched on for what's tested here.
+    override func setUp() {
+        super.setUp()
+        HistoryWindow.sellsUnlock = true
+    }
+
+    override func tearDown() {
+        HistoryWindow.sellsUnlock = false
+        super.tearDown()
+    }
+
     private let calendar = Calendar.current
     private let now = Calendar.current.date(from: DateComponents(year: 2026, month: 10, day: 12, hour: 15))!
 
@@ -150,6 +161,26 @@ final class UnlockTests: XCTestCase {
 
         unlock.markEarly()
         XCTAssertNil(state.historyLockedBefore())
+    }
+
+    /// While the unlock isn't on sale, a new customer with months behind
+    /// them sees every day of it.
+    func testNothingLocksWhileTheUnlockIsNotSold() {
+        HistoryWindow.sellsUnlock = false
+        let unlock = UnlockStore(defaults: freshDefaults(), usesCloud: false, build: .appStore,
+                                 firstDownload: Date().addingTimeInterval(-90 * 86400))
+        let habits = HabitStore(persisted: false)
+        habits.add(name: "Read")
+        let old = calendar.date(byAdding: .day, value: -80, to: calendar.startOfDay(for: Date()))!
+        habits.setCompleted(true, habitId: habits.habits[0].id, on: DayRows.key(for: old))
+        let state = AppState(statsStore: StatsStore(persisted: false), habitStore: habits,
+                             sleepStore: SleepStore(persisted: false),
+                             sessionTypeStore: SessionTypeStore(persisted: false),
+                             preferences: PreferencesStore(persisted: false), unlockStore: unlock)
+
+        XCTAssertFalse(state.hasFullHistory)
+        XCTAssertNil(state.historyLockedBefore())
+        XCTAssertFalse(state.isHistoryLocked(from: old))
     }
 
     // MARK: - Buying

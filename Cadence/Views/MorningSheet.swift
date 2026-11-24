@@ -146,32 +146,7 @@ struct MorningSheet: View {
             }
             .padding(.bottom, 14)
             finishRow
-                .padding(.bottom, learnedLine == nil ? 24 : 14)
-            if !isStarted, let oddDay = state.oddYesterday() {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Yesterday looked different from usual. Leave it out of what Lantern learns?")
-                        .font(.system(size: 15))
-                        .foregroundStyle(Theme.textSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 8) {
-                        ChipButton(label: "Leave it out") { state.answerOddDay(oddDay, leaveOut: true) }
-                        ChipButton(label: "It was normal") { state.answerOddDay(oddDay, leaveOut: false) }
-                    }
-                }
-                .padding(12)
-                .background(Theme.control)
-                .clipShape(RoundedRectangle(cornerRadius: 18))
-                .padding(.bottom, 20)
-            }
-
-            if let learnedLine {
-                Label(learnedLine, systemImage: "sparkles")
-                    .font(.system(size: 15))
-                    .foregroundStyle(Theme.textTertiary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.bottom, 24)
-            }
-
+                .padding(.bottom, 24)
             ForEach(plan.notes) { note in
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -283,15 +258,6 @@ struct MorningSheet: View {
             }
             .padding(.bottom, 20)
         }
-    }
-
-    /// Today's focus length, when it's been learned rather than set.
-    private var learnedLine: String? {
-        guard choice != .different, state.preferences.learnsFromDays,
-              !state.isKept(AppState.focusKey(choice.dayType), nil),
-              let focus = state.learning(for: choice.dayType).focusMinutes,
-              focus.value != state.preferences.focusBlockMinutes else { return nil }
-        return focus.because + "."
     }
 
     private func choiceChip(_ option: AppState.MorningChoice) -> some View {

@@ -1,52 +1,30 @@
 import SwiftUI
 
-/// The foot of the Mac's window, after the phone's: anything that needs an
-/// answer — the plan's prompt, coming back from time away, a paused
-/// autopilot, a moved plan, the idle reminder — as a card, the running
-/// session as the phone's row, and + on its own — the session beside it when
-/// the window is wide enough. Nothing running and nothing to answer, it's only the
-/// buttons and what to start next.
+/// The foot of the Mac's window: one glass capsule, centred and about as wide
+/// as the pages' own column — the tabs and + on the left, then the running
+/// session on the right — and anything that needs an answer — the plan's
+/// prompt, a paused autopilot, a moved plan, the idle reminder — as cards the
+/// capsule's width right above it. Nothing running and nothing to answer, the
+/// session's place says what to start next; nothing to say there either, the
+/// capsule is just the tabs and +.
 ///
 /// The session's own controls are a click away, on its page.
 struct ActiveSessionBar: View {
     @Bindable var state: AppState
 
+    /// The capsule's widest, and the cards' above it: about the pages' own
+    /// column. The phone's cards keep to the session row's narrower measure.
+    #if os(macOS)
+    static let contentWidth: CGFloat = 700
+    #else
+    static let contentWidth: CGFloat = 540
+    #endif
+
     var body: some View {
         VStack(spacing: 10) {
-            DayPromptBanners(state: state)
-
-            if state.isIdleNudgeVisible, state.activeSession == nil {
-                promptBanner(icon: "bell.badge", message: "You're working without a session") {
-                    ChipButton(label: "Start Session", prominent: true) {
-                        state.dismissIdleNudge(startingSession: true)
-                        state.activePanel = .newSession
-                    }
-                    ChipButton(label: "Dismiss") { state.dismissIdleNudge() }
-                }
-            }
-
+            prompts
             #if os(macOS)
-            // The session — or with none running, what to start next — and +
-            // share a row where there's room for both, and a narrow window
-            // stacks the row above.
-            // The tabs lead the row.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    AppTabBar(state: state)
-                    current
-                        .frame(minWidth: 380, maxWidth: 520)
-                    Spacer(minLength: 0)
-                    AddMenuButton(state: state)
-                }
-                VStack(spacing: 10) {
-                    current
-                    HStack {
-                        AppTabBar(state: state)
-                        Spacer(minLength: 0)
-                        AddMenuButton(state: state)
-                    }
-                }
-            }
+            capsule
             #else
             if state.activeSession != nil {
                 SessionRow(state: state)
@@ -58,42 +36,89 @@ struct ActiveSessionBar: View {
         .padding(.bottom, 14)
     }
 
+    @ViewBuilder private var prompts: some View {
+        DayPromptBanners(state: state)
+            .frame(maxWidth: Self.contentWidth)
+
+        if state.isIdleNudgeVisible, state.activeSession == nil {
+            promptBanner(icon: "bell.badge", message: "You're working without a session") {
+                ChipButton(label: "Start Session", prominent: true) {
+                    state.dismissIdleNudge(startingSession: true)
+                    state.activePanel = .newSession
+                }
+                ChipButton(label: "Dismiss") { state.dismissIdleNudge() }
+            }
+            .frame(maxWidth: Self.contentWidth)
+        }
+    }
+
     #if os(macOS)
+    /// The tabs and + on the left, the session taking whatever they leave on
+    /// the right. A window too narrow for it floats the session on its own
+    /// above the tabs.
+    private var capsule: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) {
+                AppTabBar(state: state, drawsGlass: false)
+                AddMenuButton(state: state, drawsGlass: false)
+                    .scaleEffect(0.84)
+                    .frame(width: AddMenuButton.size * 0.84, height: AddMenuButton.size * 0.84)
+                if hasCurrent {
+                    // As far from + as the session's ring is on the other
+                    // side, the row's own inset included.
+                    Rectangle().fill(Theme.divider).frame(width: 1, height: 30)
+                        .padding(.leading, 10)
+                    current(glass: false)
+                        .frame(minWidth: 330, maxWidth: .infinity)
+                }
+            }
+            .padding(.leading, 6)
+            .padding(.trailing, hasCurrent ? 0 : 6)
+            .padding(.vertical, 2)
+            .frame(maxWidth: hasCurrent ? Self.contentWidth : nil)
+            .glassPill()
+            VStack(spacing: 10) {
+                current(glass: true)
+                    .frame(maxWidth: Self.contentWidth)
+                HStack(spacing: 10) {
+                    AppTabBar(state: state)
+                    AddMenuButton(state: state)
+                }
+            }
+        }
+    }
+
+    /// Whether the session's place has anything in it.
+    private var hasCurrent: Bool {
+        state.activeSession != nil || state.dayRunElsewhere() != nil
+            || (state.pilotOffer == nil && !state.isDayEnded && state.suggestedNextSession() != nil)
+    }
+
     /// The running session; or the one running on another device, with the
     /// way to take it over; or, with nothing running and nothing being asked,
     /// what to start next — so the foot of the window is never without it.
     /// A meeting ended early is the case this is for: the plan gives its time
     /// back, and this says what to do with it. Once the day has been ended
-    /// there's nothing left to suggest, so the foot is only +.
-    @ViewBuilder private var current: some View {
+    /// there's nothing left to suggest, so the foot is only the tabs and +.
+    @ViewBuilder private func current(glass: Bool) -> some View {
         if state.activeSession != nil {
-            SessionRow(state: state)
+            SessionRow(state: state, drawsGlass: glass)
         } else if state.dayRunElsewhere() != nil {
-            ElsewhereRow(state: state)
-        } else if state.pilotOffer == nil, state.awayReturn == nil, !state.isDayEnded,
+            ElsewhereRow(state: state, drawsGlass: glass)
+        } else if state.pilotOffer == nil, !state.isDayEnded,
                   let suggestion = state.suggestedNextSession() {
-            SuggestionRow(state: state, suggestion: suggestion)
+            SuggestionRow(state: state, suggestion: suggestion, drawsGlass: glass)
         }
     }
     #endif
 }
 
 /// Anything about the day that needs an answer, as cards: the plan's prompt,
-/// a paused autopilot, a moved plan — and on the Mac, coming back from time
-/// away. Shared by the Mac's foot and the phone's.
+/// a paused autopilot, a moved plan. Shared by the Mac's foot and the phone's.
 struct DayPromptBanners: View {
     @Bindable var state: AppState
 
     var body: some View {
-        #if os(macOS)
-        if let away = state.awayReturn {
-            promptBanner(icon: "figure.walk",
-                         message: "Away \(TimeFormatting.compactRange(from: away.from, to: away.to)). Was that…") {
-                AwayChoices(state: state, away: away)
-            }
-        }
-        #endif
-
         if let offer = state.pilotOffer {
             pilotBanner(offer)
         } else if state.isPilotPaused(), state.holdsDay(), let until = state.pilotPausedUntil {
@@ -261,6 +286,8 @@ struct AppTabBar: View {
     let state: AppState
     /// The phone's: the capsule takes the row, its tabs sharing it out.
     var fillsRow = false
+    /// False where it already sits on a surface of its own — the Mac's bar.
+    var drawsGlass = true
 
     /// The phone's row: the capsule's height, and the + circle's beside it.
     static let rowHeight: CGFloat = 62
@@ -279,7 +306,7 @@ struct AppTabBar: View {
         }
         .padding(fillsRow ? 5 : 4)
         .frame(maxWidth: fillsRow ? .infinity : nil)
-        .glassPill()
+        .modifier(OptionalGlassPill(isOn: drawsGlass))
     }
 
     private var selected: AppMode {
@@ -334,5 +361,14 @@ private struct AppTabButton: View {
     /// bar has it.
     private var pill: Color {
         fillsRow ? Color.black.opacity(0.3) : Theme.controlHover
+    }
+}
+
+/// Glass, or nothing where the view already sits on a surface of its own.
+struct OptionalGlassPill: ViewModifier {
+    let isOn: Bool
+
+    func body(content: Content) -> some View {
+        if isOn { content.glassPill() } else { content }
     }
 }

@@ -503,8 +503,14 @@ extension SyncService {
     /// and iCloud identity, so a test that reaches the real transport uploads
     /// its fixtures to the user's account — which is exactly how ~70 fake
     /// habits once appeared on real devices. Never sync from tests.
+    ///
+    /// The screenshot demo counts as one too: it runs on made-up data and
+    /// must leave the real account, settings and files alone just the same.
     static var isRunningTests: Bool {
-        NSClassFromString("XCTestCase") != nil
+        #if DEBUG
+        if ScreenshotDemo.isActive { return true }
+        #endif
+        return NSClassFromString("XCTestCase") != nil
             || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
     }
 

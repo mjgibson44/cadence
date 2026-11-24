@@ -154,6 +154,9 @@ extension AppState {
         // Under tests, before anything reads a setting: a test run mustn't
         // touch the real app's settings or data — see `TestIsolation`.
         TestIsolation.isolateDefaults()
+        #if DEBUG
+        if ScreenshotDemo.isActive { return ScreenshotDemo.makeState() }
+        #endif
         if SyncService.isRunningTests {
             return AppState(statsStore: StatsStore(persisted: false),
                             habitStore: HabitStore(persisted: false),

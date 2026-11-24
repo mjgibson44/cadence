@@ -5,9 +5,7 @@ import SwiftUI
 /// day. No start: the day starts whenever you start it.
 /// Shared by Settings and the first-run flow.
 ///
-/// A list rather than free text because the planner needs exact values, and
-/// because it gives learning somewhere to land later: a row can say "you
-/// usually go at 11:20" where a sentence would have to be rewritten.
+/// A list rather than free text because the planner needs exact values.
 struct IdealDayEditor: View {
     @Bindable var state: AppState
     @State private var dayType: DayType = .home
@@ -24,8 +22,7 @@ struct IdealDayEditor: View {
     /// lengths already.
     var showsBlockLengths = true
     /// The first-run flow's cut: the day itself, without the stand-up switch
-    /// (its Your rhythm step has sit/stand) or the learning, which only has
-    /// something to say once there are days to learn from.
+    /// (its Your rhythm step has sit/stand).
     var isFirstRun = false
 
     var body: some View {
@@ -89,8 +86,6 @@ struct IdealDayEditor: View {
                         )
                     }
                 }
-
-                learnedSection
             }
         }
     }
@@ -296,85 +291,6 @@ struct IdealDayEditor: View {
         }
     }
 
-    // MARK: - Learned
-
-    private var learning: Learning {
-        state.preferences.learnsFromDays ? state.learning(for: dayType) : .empty
-    }
-
-    private func learnedAnchor(_ anchor: DayAnchor) -> Finding<Int>? {
-        guard case .at = anchor.timing, let finding = learning.anchorMinutes[anchor.id],
-              !state.isKept(AppState.anchorKey(dayType, anchor.id), finding.value) else { return nil }
-        return finding
-    }
-
-    /// What your days of this kind have shown: what the plan already does
-    /// about it, each with a way back, and what it suggests you change.
-    @ViewBuilder
-    private var learnedSection: some View {
-        let learning = learning
-        VStack(alignment: .leading, spacing: SettingsLayout.rowSpacing) {
-            SettingToggle(label: "Learn from my days",
-                          help: "The plan adjusts to what you actually do on normal days of this kind — "
-                              + "never from a “different” day.",
-                          isOn: Binding(get: { state.preferences.learnsFromDays },
-                                        set: { state.preferences.learnsFromDays = $0 }))
-
-            let focusKey = AppState.focusKey(dayType)
-            if let focus = learning.focusMinutes {
-                if state.isKept(focusKey, nil) {
-                    learnedNote("Using your own focus length, not the learned one.") {
-                        ChipButton(label: "Learn it") { state.stopKeeping(focusKey) }
-                    }
-                } else {
-                    learnedNote(focus.because + ".") {
-                        ChipButton(label: "Keep mine") { state.keepMine(focusKey, over: focus.value) }
-                    }
-                }
-            }
-
-            if let sit = learning.sitAdjustment, !state.isHidden("posture") {
-                let minutes = min(PreferencesStore.Limits.phaseMinutes.upperBound,
-                                  max(PreferencesStore.Limits.phaseMinutes.lowerBound,
-                                      state.preferences.sitMinutes + sit.value))
-                learnedNote(sit.because + ".") {
-                    ChipButton(label: "Sit \(minutes)m") {
-                        state.preferences.sitMinutes = minutes
-                        state.hideSuggestion("posture")
-                    }
-                    ChipButton(label: "Not now") { state.hideSuggestion("posture") }
-                }
-            }
-
-            if let rest = learning.breakMinutes, !state.isHidden("breaks") {
-                learnedNote(rest.because + ".") {
-                    ChipButton(label: "\(rest.value)m breaks") {
-                        state.preferences.breakBlockMinutes = rest.value
-                        state.hideSuggestion("breaks")
-                    }
-                    ChipButton(label: "Not now") { state.hideSuggestion("breaks") }
-                }
-            }
-        }
-    }
-
-    private func learnedNote<Buttons: View>(_ text: String,
-                                            @ViewBuilder buttons: () -> Buttons) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: "sparkles")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.accent)
-                Text(text)
-                    .font(SettingsFont.detail)
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            FlowLayout(spacing: 8) { buttons() }
-                .padding(.leading, 21)
-        }
-    }
-
     // MARK: - Rows
 
     private func dayTypeChip(_ type: DayType) -> some View {
@@ -417,14 +333,6 @@ struct IdealDayEditor: View {
                     FlowLayout(spacing: 8) { anchorControls(anchor, in: template) }
                         .padding(.leading, 28)
                 }
-            }
-            if let finding = learnedAnchor(anchor) {
-                learnedNote(finding.because + " — planning for \(TimeFormatting.compactClock(minutesFromMidnight: finding.value)).") {
-                    ChipButton(label: "Keep mine") {
-                        state.keepMine(AppState.anchorKey(dayType, anchor.id), over: finding.value)
-                    }
-                }
-                .padding(.leading, 28)
             }
         }
     }

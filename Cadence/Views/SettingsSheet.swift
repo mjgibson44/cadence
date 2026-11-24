@@ -269,14 +269,14 @@ struct SettingsContent: View {
     private var phoneDaySection: some View {
         VStack(alignment: .leading, spacing: 0) {
             SettingsSectionTitle(
-                title: "On this iPhone",
+                title: "On this \(DeviceKind.current.name)",
                 detail: "Plan the day, prompt through it and keep sit/stand here — for days away "
                     + "from your Mac, or without one. One device runs the day at a time: Take over "
                     + "moves it, session and all."
             )
             SettingsGroup {
                 SettingToggle(
-                    label: "Run my day on this iPhone",
+                    label: "Run my day on this \(DeviceKind.current.name)",
                     detail: "Prompts arrive as Time Sensitive notifications while Lantern is closed.",
                     isOn: Binding(get: { state.preferences.runsDayHere },
                                   set: { state.preferences.runsDayHere = $0 }))
@@ -324,8 +324,10 @@ struct SettingsContent: View {
         startupSection.settingsSection()
         sectionDivider
         #endif
-        UnlockSettingsSection(state: state).settingsSection()
-        sectionDivider
+        if HistoryWindow.sellsUnlock {
+            UnlockSettingsSection(state: state).settingsSection()
+            sectionDivider
+        }
         syncSection.settingsSection()
         sectionDivider
         resetSection.settingsSection()
@@ -1155,6 +1157,13 @@ struct SettingsContent: View {
                     .font(SettingsFont.body)
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
+                SettingToggle(
+                    label: "Start my day on this \(DeviceKind.current.name)",
+                    detail: "Opens the Day Planner the first time you use Lantern on a working morning. "
+                        + "Off, you can still start the day here from the Day Planner, and a session "
+                        + "started here moves the day over.",
+                    isOn: Binding(get: { state.preferences.startsDayHere },
+                                  set: { state.preferences.startsDayHere = $0 }))
             }
         }
     }

@@ -171,6 +171,8 @@ final class SnapshotRenderTests: XCTestCase {
     /// replaced by the card; then Settings for a new customer, an early
     /// user, and a test build previewing.
     func testRenderUnlock() {
+        HistoryWindow.sellsUnlock = true
+        defer { HistoryWindow.sellsUnlock = false }
         func lockedState(build: EarlyAccess.Build, preview: Bool = false) -> AppState {
             let state = seededState()
             let unlock = UnlockStore(defaults: UserDefaults(suiteName: "unlock-snapshots-\(UUID())")!,
