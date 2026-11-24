@@ -253,8 +253,6 @@ struct SettingsContent: View {
             weekSection.settingsSection()
         }
         #else
-        MacNavStylePicker().settingsSection()
-        sectionDivider
         idealDaySection.settingsSection()
         sectionDivider
         autopilotSection.settingsSection()
