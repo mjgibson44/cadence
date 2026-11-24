@@ -1,34 +1,29 @@
 import SwiftUI
 
-/// The foot of the Mac's window: one glass capsule, centred and about as wide
-/// as the pages' own column — the tabs and + on the left, then the running
-/// session on the right — and anything that needs an answer — the plan's
-/// prompt, a paused autopilot, a moved plan, the idle reminder — as cards the
-/// capsule's width right above it. Nothing running and nothing to answer, the
-/// session's place says what to start next; nothing to say there either, the
-/// capsule is just the tabs and +.
+/// The foot of the Mac's window: a bar across its whole width — the tabs on
+/// the left, the running session in the middle, + on the far right — and
+/// anything that needs an answer — the plan's prompt, a paused autopilot, a
+/// moved plan, the idle reminder — as cards floating right above it. Nothing
+/// running and nothing to answer, the session's place says what to start
+/// next; nothing to say there either, the bar is just the tabs and +.
 ///
 /// The session's own controls are a click away, on its page.
 struct ActiveSessionBar: View {
     @Bindable var state: AppState
-    /// What sits along the window's foot under the cards (the Mac's; the
-    /// phone draws its own foot).
-    var foot: Foot = .capsule
+    /// The Mac's bar along the window's foot, or the phone's in a narrow
+    /// window. The phone draws its own foot.
+    var foot: Foot = .docked
 
     enum Foot {
-        /// Nothing: the tabs and session live in the sidebar or toolbar.
-        case none
-        /// One glass capsule floating over the page.
-        case capsule
         /// A bar along the window's whole foot.
         case docked
         /// The phone's: the session above, the tabs filling the row with +
-        /// beside them — for a window too narrow for the others.
+        /// beside them — for a window too narrow for the bar.
         case phone
     }
 
-    /// The capsule's widest, and the cards' above it: about the pages' own
-    /// column. The phone's cards keep to the session row's narrower measure.
+    /// The cards' widest: about the pages' own column. The phone's cards keep
+    /// to the session row's narrower measure.
     #if os(macOS)
     static let contentWidth: CGFloat = 700
     #else
@@ -40,10 +35,8 @@ struct ActiveSessionBar: View {
             VStack(spacing: 10) {
                 prompts
                 #if os(macOS)
-                switch foot {
-                case .capsule: capsule
-                case .phone: phoneFoot
-                case .none, .docked: EmptyView()
+                if foot == .phone {
+                    phoneFoot
                 }
                 #else
                 if state.activeSession != nil {
@@ -79,34 +72,6 @@ struct ActiveSessionBar: View {
     }
 
     #if os(macOS)
-    /// The tabs and + on the left, the session taking whatever they leave on
-    /// the right. A window too narrow for it floats the session on its own
-    /// above the tabs.
-    private var capsule: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                AppTabBar(state: state, drawsGlass: false)
-                AddMenuButton(state: state, drawsGlass: false)
-                    .scaleEffect(0.84)
-                    .frame(width: AddMenuButton.size * 0.84, height: AddMenuButton.size * 0.84)
-                if hasCurrent {
-                    // As far from + as the session's ring is on the other
-                    // side, the row's own inset included.
-                    Rectangle().fill(Theme.divider).frame(width: 1, height: 30)
-                        .padding(.leading, 10)
-                    current(glass: false)
-                        .frame(minWidth: 330, maxWidth: .infinity)
-                }
-            }
-            .padding(.leading, 6)
-            .padding(.trailing, hasCurrent ? 0 : 6)
-            .padding(.vertical, 2)
-            .frame(maxWidth: hasCurrent ? Self.contentWidth : nil)
-            .glassPill()
-            phoneFoot
-        }
-    }
-
     /// The phone's foot: the session in its own glass row, and under it the
     /// tabs as one capsule across the row with + in a circle beside them.
     private var phoneFoot: some View {
@@ -127,36 +92,27 @@ struct ActiveSessionBar: View {
     /// The full-width foot: the tabs at the left, + at the far right, and
     /// the session — or what to start next — in the middle, straight on the
     /// bar, which runs edge to edge with a rule along its top. Too narrow for
-    /// one row, it's the phone's foot instead.
+    /// one row, `RootView` asks for the phone's foot instead.
     private var dockedBar: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 16) {
-                AppTabBar(state: state, drawsGlass: false)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if hasCurrent {
-                    current(glass: false)
-                        .frame(minWidth: 360, maxWidth: 520)
-                }
-                dockedAdd
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+        HStack(spacing: 16) {
+            AppTabBar(state: state, drawsGlass: false)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if hasCurrent {
+                current(glass: false)
+                    .frame(minWidth: 360, maxWidth: 520)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity)
-            .background(Color(white: 0.11))
-            .overlay(alignment: .top) {
-                Rectangle().fill(Theme.divider).frame(height: 1)
-            }
-            phoneFoot
-                .padding(.horizontal, 16)
-                .padding(.bottom, 14)
+            AddMenuButton(state: state, drawsGlass: false)
+                .scaleEffect(0.84)
+                .frame(width: AddMenuButton.size * 0.84, height: AddMenuButton.size * 0.84)
+                .frame(maxWidth: .infinity, alignment: .trailing)
         }
-    }
-
-    private var dockedAdd: some View {
-        AddMenuButton(state: state, drawsGlass: false)
-            .scaleEffect(0.84)
-            .frame(width: AddMenuButton.size * 0.84, height: AddMenuButton.size * 0.84)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
+        .background(Color(white: 0.11))
+        .overlay(alignment: .top) {
+            Rectangle().fill(Theme.divider).frame(height: 1)
+        }
     }
 
     /// Whether the session's place has anything in it.

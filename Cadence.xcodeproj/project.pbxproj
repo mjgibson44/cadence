@@ -131,7 +131,6 @@
 		60F6378649CFDC321874E4D3 /* Intents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 42FF3F92EDA3B09E43EDBB43 /* Intents.swift */; };
 		6153F1CFAF99B3617CC198F7 /* HabitEntrySheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDD63EFD9D165010740E22C7 /* HabitEntrySheet.swift */; };
 		61CAFA58E5A5D49E21BBDBCD /* PreferencesStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F769F7682DD84DDFF59AEF64 /* PreferencesStore.swift */; };
-		61EEF690D709963D14887AE0 /* MacNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = E53D3DE8088AB72E8AA01AFC /* MacNavigation.swift */; };
 		61FB3A71204F789E6F8525BC /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 976D6A4E28BD78162EED5EFB /* Theme.swift */; };
 		639465D62676C1FF44C10354 /* WrapUpSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAF81B1F88952A7716FA1220 /* WrapUpSheet.swift */; };
 		6468271D80A1A6EB567AD591 /* DayStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE53EEBD2A3FABEB57514C36 /* DayStrip.swift */; };
@@ -163,7 +162,6 @@
 		814FEE99F0E70F4CDF2E5107 /* HabitAndSleepTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2B81BA107E84545E52CA9B9 /* HabitAndSleepTests.swift */; };
 		815BBA076B833471C05C68DD /* WidgetSnapshotTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E234DD82BB108EE4A1A86E74 /* WidgetSnapshotTests.swift */; };
 		8183010A371DBF4B44AF3702 /* UnlockStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2EDFCAEB1D31BCA864BDF525 /* UnlockStore.swift */; };
-		834B27E623A9EEC9FD151067 /* MacNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = E53D3DE8088AB72E8AA01AFC /* MacNavigation.swift */; };
 		83A076696061BBE47264F989 /* SessionActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = C994641FBC2323CF863854C1 /* SessionActivity.swift */; };
 		849A82D2783D9E2E80508C7D /* StoreKitTest.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 30A3AB5C0B8EB50386AE1D2A /* StoreKitTest.framework */; };
 		8691CF249A714C73B178ED28 /* DayPlannerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6885DCB6CE484B6BF2927C61 /* DayPlannerTests.swift */; };
@@ -542,7 +540,6 @@
 		E234DD82BB108EE4A1A86E74 /* WidgetSnapshotTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetSnapshotTests.swift; sourceTree = "<group>"; };
 		E2F74E02B3D74F0CFDB756D5 /* SitStandPhase.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SitStandPhase.swift; sourceTree = "<group>"; };
 		E4822CB34CE597DFA1824E5D /* DayStartDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayStartDetector.swift; sourceTree = "<group>"; };
-		E53D3DE8088AB72E8AA01AFC /* MacNavigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacNavigation.swift; sourceTree = "<group>"; };
 		E717FC73079DB0378C03408F /* WidgetBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetBridge.swift; sourceTree = "<group>"; };
 		E7874021EA916F30E22466EC /* DayTemplate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayTemplate.swift; sourceTree = "<group>"; };
 		E81ACE580203EBF2CC2B2155 /* HabitKeptChart.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HabitKeptChart.swift; sourceTree = "<group>"; };
@@ -779,7 +776,6 @@
 				B0E5E1BBC622FCD28533A6E0 /* HomeView.swift */,
 				F10F27B73B21E2A7035D5B0A /* IdealDayEditor.swift */,
 				630CCCA247FCBDC27AA8249C /* LaunchAtLoginToggle.swift */,
-				E53D3DE8088AB72E8AA01AFC /* MacNavigation.swift */,
 				BD69CCCDC37992E1AB0BF907 /* MenuBarPopover.swift */,
 				AC9BC9166DA12D4DE9B12548 /* MorningSheet.swift */,
 				481C67F7A614A46EDA138DDA /* NewSessionSheet.swift */,
@@ -1150,7 +1146,6 @@
 				023DDAABB6CC6E7C53D1EEA8 /* LegacyDefaults.swift in Sources */,
 				86C648F5F78FC18AD226DDA6 /* LiveDay.swift in Sources */,
 				9CEBD83D79625A107F9E7CFF /* LockedDays.swift in Sources */,
-				61EEF690D709963D14887AE0 /* MacNavigation.swift in Sources */,
 				D6B1AC8A0B0317BCFF293353 /* MenuBarPopover.swift in Sources */,
 				3839CC725EFE46B3DE8E0C79 /* Mergeable.swift in Sources */,
 				F6BFA68989CE85494F044CEB /* MorningSheet.swift in Sources */,
@@ -1275,7 +1270,6 @@
 				F6EFD6E26E66CE785BFCFEC8 /* LegacyDefaults.swift in Sources */,
 				805C562911BEE8C16BE6E9D7 /* LiveDay.swift in Sources */,
 				1B177841CD87A315ECD4E491 /* LockedDays.swift in Sources */,
-				834B27E623A9EEC9FD151067 /* MacNavigation.swift in Sources */,
 				3C02BEA0756D7546BDD0BDAC /* MenuBarPopover.swift in Sources */,
 				B9E287F720909BA86F862947 /* Mergeable.swift in Sources */,
 				AD1F2ECCE2DEFE6A723545B7 /* MorningSheet.swift in Sources */,
