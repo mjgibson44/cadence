@@ -22,7 +22,6 @@ final class MealTypeTests: XCTestCase {
                         sessionTypeStore: types,
                         preferences: preferences,
                         dayContextStore: DayContextStore(persisted: false),
-                        pilotLog: PilotLog(fileURL: nil),
                         dayTemplateStore: DayTemplateStore(persisted: false))
     }
 

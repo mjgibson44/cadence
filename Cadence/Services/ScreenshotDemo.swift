@@ -238,7 +238,7 @@ enum ScreenshotDemo {
         state.refreshPlan(now: now)
         state.selectedTypeId = "focus"
         state.selectPreset(50)
-        state.startSession(via: .newSession, asksAboutOutgoing: false,
+        state.startSession(asksAboutOutgoing: false,
                            startingAt: now.addingTimeInterval(-18 * 60))
         // Starting the session replans the day around it, and depending on
         // the hour that can bump an anchor and say so. Not in a screenshot,

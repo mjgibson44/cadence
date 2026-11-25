@@ -9,12 +9,6 @@ import SwiftUI
 struct IdealDayEditor: View {
     @Bindable var state: AppState
     @State private var dayType: DayType = .home
-    @State private var isDescribing = false
-    @State private var description = ""
-    @State private var isReading = false
-    /// The last fill-in: what it replaced, for Undo, and what it couldn't use.
-    @State private var lastFill: (previous: DayTemplate, unused: [String])?
-    @State private var readError: String?
 
     private static let lengths = [10, 15, 20, 30, 45, 60, 75, 90, 120]
 
@@ -29,20 +23,7 @@ struct IdealDayEditor: View {
         let template = state.template(for: dayType)
         VStack(alignment: .leading, spacing: SettingsLayout.groupSpacing) {
             SettingsGroup {
-                // The day kinds and "Describe it instead…" on one line where
-                // there's room, the button under them where there isn't.
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) {
-                        dayTypeChips
-                        Spacer(minLength: 8)
-                        describeButton
-                    }
-                    VStack(alignment: .leading, spacing: SettingsLayout.rowSpacing) {
-                        dayTypeChips
-                        describeButton
-                    }
-                }
-                describePanel
+                dayTypeChips
                 weekdayLine(template)
             }
 
@@ -205,90 +186,6 @@ struct IdealDayEditor: View {
             template.anchors[index].timing = .at(minute: 12 * 60)
         }
         state.updateTemplate(template)
-    }
-
-    // MARK: - Describe it
-
-    /// "Describe it instead…": a sentence in, the list filled in from it, on
-    /// this device. The list is still what's saved — this only fills it — and
-    /// anything the sentence said that the list can't hold is said back.
-    @ViewBuilder
-    private var describeButton: some View {
-        if OnDeviceLanguage.isAvailable && !isDescribing {
-            ChipButton(label: "Describe it instead…") {
-                isDescribing = true
-                readError = nil
-            }
-        }
-    }
-
-    /// The sentence being written, and what came of the last one.
-    @ViewBuilder
-    private var describePanel: some View {
-        if OnDeviceLanguage.isAvailable {
-            if isDescribing {
-                TextEditor(text: $description)
-                    .font(.system(size: 16))
-                    .scrollContentBackground(.hidden)
-                    .padding(8)
-                    .frame(minHeight: 90)
-                    .background(Theme.control)
-                    .clipShape(RoundedRectangle(cornerRadius: 14))
-                    .accessibilityLabel("Describe your \(dayType.label.lowercased())")
-                Text("Like: “I work out around 11, lunch after, and wrap up by 4:30.”")
-                    .font(SettingsFont.detail)
-                    .foregroundStyle(Theme.textTertiary)
-                HStack(spacing: 8) {
-                    ChipButton(label: isReading ? "Reading…" : "Fill in", prominent: true) { fill() }
-                        .disabled(isReading || description.trimmingCharacters(in: .whitespaces).isEmpty)
-                    ChipButton(label: "Cancel") { isDescribing = false }
-                }
-            }
-            if let lastFill {
-                Text("Filled in from your description."
-                     + (lastFill.unused.isEmpty ? "" : " Couldn’t use: " + lastFill.unused.joined(separator: "; ") + "."))
-                    .font(SettingsFont.detail)
-                    .foregroundStyle(Theme.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                ChipButton(label: "Undo") {
-                    state.updateTemplate(lastFill.previous)
-                    self.lastFill = nil
-                }
-            }
-            if let readError {
-                Text(readError)
-                    .font(SettingsFont.detail)
-                    .foregroundStyle(Theme.statusWarn)
-            }
-        }
-    }
-
-    private func fill() {
-        isReading = true
-        readError = nil
-        let text = description
-        let type = dayType
-        Task { @MainActor in
-            defer { isReading = false }
-            do {
-                let draft = try await OnDeviceLanguage.draft(from: text)
-                let base = state.template(for: type)
-                let result = draft.applied(to: base) { kind in
-                    switch kind {
-                    case .workout: state.sessionType(for: .workout)?.id
-                    case .meal: state.sessionType(for: .meal)?.id
-                    case .focus: state.sessionType(for: .focusHold)?.id
-                    case .rest: state.nothingBreakTypeId
-                    case .other: nil
-                    }
-                }
-                state.updateTemplate(result.template)
-                lastFill = (base, result.unused)
-                isDescribing = false
-            } catch {
-                readError = "Couldn’t read that: \(error.localizedDescription)"
-            }
-        }
     }
 
     // MARK: - Rows
