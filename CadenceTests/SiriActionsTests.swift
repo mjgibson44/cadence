@@ -23,8 +23,7 @@ final class SiriActionsTests: XCTestCase {
                  sleepStore: SleepStore(persisted: false),
                  sessionTypeStore: SessionTypeStore(persisted: false),
                  preferences: PreferencesStore(persisted: false),
-                 dayContextStore: DayContextStore(persisted: false),
-                 pilotLog: PilotLog(fileURL: nil))
+                 dayContextStore: DayContextStore(persisted: false))
     }
 
     private func time(_ hour: Int, _ minute: Int, on day: Date = Date()) -> Date {

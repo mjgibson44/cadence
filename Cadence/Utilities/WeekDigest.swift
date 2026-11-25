@@ -1,24 +1,11 @@
 import Foundation
 
-/// The last seven days in facts: worked out in code, shown as they are, and —
-/// where the on-device model is available — handed to it to write up. The
-/// model is never asked to count anything; it's told.
+/// The last seven days in facts, worked out in code and shown as they are.
 struct WeekDigest: Equatable {
     var facts: [String]
-    /// What you wrote this week, trimmed to fit the model's small window.
-    var notes: [String]
 
-    /// Facts first, then notes, as one prompt.
-    var prompt: String {
-        var text = "Facts about the week:\n" + facts.map { "- \($0)" }.joined(separator: "\n")
-        if !notes.isEmpty {
-            text += "\n\nWhat they wrote during the week:\n" + notes.map { "- \($0)" }.joined(separator: "\n")
-        }
-        return text
-    }
-
-    static func make(days: [DailyStats], contexts: [String: DayContext], events: [PilotEvent],
-                     focusTypeId: String, breakTypeId: String?, workoutTypeId: String?,
+    static func make(days: [DailyStats], contexts: [String: DayContext],
+                     focusTypeId: String, workoutTypeId: String?,
                      today: Date, calendar: Calendar = .current) -> WeekDigest {
         let keys = (0..<7).compactMap { offset in
             calendar.date(byAdding: .day, value: -offset, to: calendar.startOfDay(for: today)).map(DayRows.key(for:))
@@ -53,36 +40,6 @@ struct WeekDigest: Equatable {
             facts.append("Worked out on \(workoutDays) day\(workoutDays == 1 ? "" : "s").")
         }
 
-        let weekEvents = events.filter { week.contains(DayRows.key(for: $0.at)) }
-        var breaks = 0, missed = 0, prompts = 0, stood = 0, undone = 0
-        for event in weekEvents {
-            switch event.kind {
-            case .sessionStarted(let typeId, _, _, _, _) where typeId == breakTypeId: breaks += 1
-            case .breakInterrupted: missed += 1
-            case .pilotSkipped(let typeId, _) where typeId == breakTypeId: missed += 1
-            case .posturePrompted(to: .stand): prompts += 1
-            case .postureSwitched(to: .stand, prompted: true): stood += 1
-            case .planChangeUndone: undone += 1
-            default: continue
-            }
-        }
-        if breaks + missed > 0 {
-            facts.append("Breaks: \(breaks) taken, \(missed) skipped or typed through.")
-        }
-        if prompts > 0 {
-            facts.append("Stood up for \(stood) of \(prompts) stand-up prompts.")
-        }
-        if undone > 0 {
-            facts.append("Put \(undone) plan change\(undone == 1 ? "" : "s") back the way it was.")
-        }
-
-        let notes = weekDays
-            .flatMap(\.sessionLog)
-            .sorted { $0.startDate < $1.startDate }
-            .compactMap { $0.reflection?.trimmedNotes }
-            .filter { !$0.isEmpty }
-            .suffix(12)
-            .map { $0.count > 160 ? String($0.prefix(157)) + "…" : $0 }
-        return WeekDigest(facts: facts, notes: Array(notes))
+        return WeekDigest(facts: facts)
     }
 }

@@ -398,8 +398,6 @@ final class AppState {
     let syncService: SyncService
     /// What each day was — home or office, usual or not.
     let dayContextStore: DayContextStore
-    /// What Cadence offered and what you did about it, for learning from.
-    let pilotLog: PilotLog
     /// The ideal day, one per day type.
     let dayTemplateStore: DayTemplateStore
     /// The one purchase, and who doesn't need it.
@@ -529,14 +527,12 @@ final class AppState {
         // In memory under tests, like sync: a test that reached these would
         // write its fixtures into the real files.
         dayContextStore: DayContextStore = DayContextStore(persisted: !SyncService.isRunningTests),
-        pilotLog: PilotLog = PilotLog(fileURL: SyncService.isRunningTests ? nil : PilotLog.defaultURL),
         dayTemplateStore: DayTemplateStore = DayTemplateStore(persisted: !SyncService.isRunningTests),
         unlockStore: UnlockStore = UnlockStore()
     ) {
         self.preferences = preferences
         self.unlockStore = unlockStore
         self.dayContextStore = dayContextStore
-        self.pilotLog = pilotLog
         self.dayTemplateStore = dayTemplateStore
         self.statsStore = statsStore
         self.habitStore = habitStore
@@ -573,6 +569,7 @@ final class AppState {
             #else
             self.syncService.startPolling(every: 5 * 60, quickly: runningDay)
             #endif
+            Self.removeRetiredFiles()
         }
         setupCallbacks()
         observeStoresForWidgets()
@@ -808,7 +805,7 @@ final class AppState {
             if !handedOver {
                 let end = min(session.targetEndDate, max(session.startDate, live.claimedAt ?? now))
                 recordSession(session: Session(retiming: session, newEnd: end),
-                              elapsed: end.timeIntervalSince(session.startDate), via: .switched)
+                              elapsed: end.timeIntervalSince(session.startDate))
             }
             return
         }
@@ -816,7 +813,7 @@ final class AppState {
         // up to its planned end and start fresh.
         if now > session.targetEndDate.addingTimeInterval(Self.restoreGrace) {
             let planned = Session(retiming: session, newEnd: session.targetEndDate)
-            recordSession(session: planned, elapsed: planned.totalDuration, via: .expiredWhileClosed)
+            recordSession(session: planned, elapsed: planned.totalDuration)
             return
         }
 
@@ -961,17 +958,13 @@ final class AppState {
 
     /// Starts a session from the New Session panel. When a session is already
     /// running this acts as a switch: the current session is recorded first.
-    func startSession(via source: PilotEvent.StartSource = .newSession, asksAboutOutgoing: Bool = true,
-                      startingAt start: Date? = nil) {
+    func startSession(asksAboutOutgoing: Bool = true, startingAt start: Date? = nil) {
         let duration = resolvedDuration()
         guard duration > 0 else { return }
         guard let config = sessionTypeStore.config(for: selectedTypeId) else { return }
         // Started here, the day runs here — the session running elsewhere
         // taken over first, so it's logged as switched out of like any other.
         holdDay()
-        // What was being recommended at the moment of choosing, before the
-        // choice changes it — so the log says whether it was taken.
-        let suggestion = suggestedNextSession()
 
         // Switching ends the outgoing session as surely as End does, so it
         // gets the same prompt — otherwise sessions you switch away from
@@ -980,8 +973,7 @@ final class AppState {
             // Backdated, the outgoing session ends where the new one begins.
             let endedAt = start ?? Date()
             let entry = recordSession(session: session,
-                                      elapsed: max(0, endedAt.timeIntervalSince(session.startDate)),
-                                      via: .switched)
+                                      elapsed: max(0, endedAt.timeIntervalSince(session.startDate)))
             _ = sitStandManager.stop()
             timerEngine.stop()
             // Not when the autopilot moves you on: a prompt at every block
@@ -1019,9 +1011,6 @@ final class AppState {
         activePanel = nil
         #endif
         updateMenuBarTitle()
-        pilotLog.record(.sessionStarted(typeId: config.id, plannedSeconds: Int(duration), via: source,
-                                        suggestedTypeId: suggestion?.config.id,
-                                        suggestedSeconds: suggestion.map { $0.minutes * 60 }))
         refreshPlan()
     }
 
@@ -1041,7 +1030,7 @@ final class AppState {
     /// away — after the write-up, if this type asks for one.
     func endSession() {
         if let session = activeSession,
-           let entry = recordSession(session: session, elapsed: session.elapsed, via: .end) {
+           let entry = recordSession(session: session, elapsed: session.elapsed) {
             promptForReflection(entry)
         }
         cleanupSession()
@@ -1052,7 +1041,6 @@ final class AppState {
     func addFiveMinutes() {
         guard let session = activeSession else { return }
         let newSession = Session(extending: session, additionalSeconds: 5 * 60)
-        pilotLog.record(.sessionRetimed(typeId: session.typeId, bySeconds: 5 * 60))
         activeSession = newSession
         isInOvertime = false
         stopOvertime()
@@ -1074,7 +1062,6 @@ final class AppState {
             return
         }
         let newSession = Session(retiming: session, newEnd: newEnd)
-        pilotLog.record(.sessionRetimed(typeId: session.typeId, bySeconds: -5 * 60))
         activeSession = newSession
         timerEngine.start(until: newEnd)
         persistActiveSession()
@@ -1096,7 +1083,7 @@ final class AppState {
     /// somewhere else — and opens the New Session screen.
     func beginSessionFromMenu() {
         if let session = activeSession {
-            recordSession(session: session, elapsed: session.elapsed, via: .menu)
+            recordSession(session: session, elapsed: session.elapsed)
             cleanupSession()
             syncService.push()
         }
@@ -1368,7 +1355,7 @@ final class AppState {
         guard let suggestion = suggestedNextSession() else { return }
         selectedTypeId = suggestion.config.id
         selectPreset(suggestion.minutes)
-        startSession(via: .suggestion)
+        startSession()
     }
 
     // MARK: - The ideal day and its plan
@@ -1485,9 +1472,6 @@ final class AppState {
            let change = DayPlanner.change(from: previous, to: plan, now: now,
                                                 busyUntil: input.busyUntil, satisfied: input.satisfied) {
             planChange = change
-            pilotLog.record(.planChanged(anchorId: change.anchorId,
-                                         fromMinute: TimeFormatting.minutesFromMidnight(of: change.from),
-                                         toMinute: change.to.map(TimeFormatting.minutesFromMidnight(of:))))
         }
         if plan != todayPlan { todayPlan = plan }
         todayPlanDayKey = key
@@ -1539,7 +1523,6 @@ final class AppState {
         claimDay(now: now, adopting: adopted)
         // Taking the other device's plan over isn't the plan moving.
         planChange = nil
-        if live != nil { pilotLog.record(.dayTakenOver) }
     }
 
     /// Anything that runs the day — a session started, the day started or
@@ -1622,13 +1605,12 @@ final class AppState {
             let handedOver = session.startDate == live.adoptedStart || session.startDate == live.active?.startDate
             if !handedOver {
                 let end = min(now, max(session.startDate, live.claimedAt ?? now))
-                recordSession(session: session, elapsed: end.timeIntervalSince(session.startDate), via: .switched)
+                recordSession(session: session, elapsed: end.timeIntervalSince(session.startDate))
                 syncService.push()
             }
             cleanupSession()
         }
         if activePanel == .morning { activePanel = nil }
-        pilotLog.record(.dayHandedOver(to: live.deviceKind.rawValue))
     }
 
     /// Hands the day back when this device stops running days — the phone's
@@ -1736,7 +1718,6 @@ final class AppState {
         guard let change = planChange else { return }
         pinnedAnchors[change.anchorId] = change.from
         planChange = nil
-        pilotLog.record(.planChangeUndone(anchorId: change.anchorId))
         refreshPlan()
     }
 
@@ -1830,9 +1811,8 @@ final class AppState {
     func weekDigest(now: Date = Date()) -> WeekDigest {
         let today = statsStore.today
         let days = (statsStore.allDays.filter { $0.date != today.date } + [today]).map(sessionTypeStore.shown)
-        return WeekDigest.make(days: days, contexts: dayContextStore.contexts, events: pilotLog.events(),
+        return WeekDigest.make(days: days, contexts: dayContextStore.contexts,
                                focusTypeId: sessionType(for: .focusHold)?.id ?? "focus",
-                               breakTypeId: nothingBreakTypeId,
                                workoutTypeId: sessionType(for: .workout)?.id, today: now)
     }
 
@@ -1899,7 +1879,6 @@ final class AppState {
               dayRunElsewhere(now: now) == nil else { return }
         activePanel = .morning
         bringWindowToFront?()
-        pilotLog.record(.morningShown)
     }
 
     /// Opens the sheet on demand — to look at the plan, or change the day.
@@ -1912,14 +1891,12 @@ final class AppState {
     /// and its first block starts if it's due.
     func startDay(as choice: MorningChoice, endMinute: Int? = nil, now: Date = Date()) {
         holdDay(now: now)
-        let guess = dayTypeGuess(now: now)
         dayContextStore.markStarted(choice.dayType, isUnusual: choice == .different,
                                     endMinute: endMinute, at: now, for: DayRows.key(for: now))
         // A new kind of day is a new plan, not a replan of the old one.
         todayPlan = nil
         pinnedAnchors = [:]
         planChange = nil
-        pilotLog.record(.morningAnswered(guessed: guess.dayType.rawValue, answer: choice.rawValue))
         activePanel = nil
         refreshPlan(now: now)
         startPlannedBlockIfDue(now: now)
@@ -1928,8 +1905,6 @@ final class AppState {
     /// "Not today": no plan, and no asking again until tomorrow.
     func skipMorning(now: Date = Date()) {
         dayContextStore.markMorningSkipped(for: DayRows.key(for: now))
-        pilotLog.record(.morningAnswered(guessed: dayTypeGuess(now: now).dayType.rawValue,
-                                         answer: "skipped"))
         activePanel = nil
     }
 
@@ -1947,7 +1922,7 @@ final class AppState {
         guard minutes >= 5 else { return }
         selectedTypeId = typeId
         selectPreset(minutes)
-        startSession(via: .plan)
+        startSession()
     }
 
     // MARK: - Autopilot
@@ -2012,7 +1987,6 @@ final class AppState {
         // the plan would say.
         if now >= dayEnd {
             pilotOffer = PilotOffer(action: .end, block: Self.dayEndBlock(at: dayEnd), dueAt: dayEnd)
-            pilotLog.record(.pilotOffered(typeId: ""))
             return
         }
 
@@ -2026,7 +2000,6 @@ final class AppState {
             }
             let block = leaving ?? Self.dayEndBlock(at: dayEnd)
             pilotOffer = PilotOffer(action: .end, block: block, dueAt: now)
-            pilotLog.record(.pilotOffered(typeId: ""))
         case .start(let block), .switchTo(let block):
             guard let typeId = block.typeId, sessionTypeStore.config(for: typeId) != nil else { return }
             // Counting down to when it's time: a calendar event's start, your
@@ -2039,7 +2012,6 @@ final class AppState {
                 dueAt = activeSession?.targetEndDate ?? block.start
             }
             pilotOffer = PilotOffer(action: decision, block: block, dueAt: dueAt)
-            pilotLog.record(.pilotOffered(typeId: typeId))
         }
     }
 
@@ -2115,14 +2087,14 @@ final class AppState {
             guard let typeId = block.typeId, sessionTypeStore.config(for: typeId) != nil else { return }
             selectedTypeId = typeId
             selectPreset(max(5, Int((block.end.timeIntervalSince(now) / 60).rounded())))
-            startSession(via: .autopilot, asksAboutOutgoing: false)
+            startSession(asksAboutOutgoing: false)
         case .end:
             if offer.block.id == Self.dayEndId {
                 endDay(now: now)
                 return
             }
             guard let session = activeSession else { return }
-            recordSession(session: session, elapsed: session.elapsed, via: .autopilot)
+            recordSession(session: session, elapsed: session.elapsed)
             cleanupSession()
             syncService.push()
         }
@@ -2145,7 +2117,7 @@ final class AppState {
     func endDay(now: Date = Date()) {
         holdDay(now: now)
         if let session = activeSession {
-            recordSession(session: session, elapsed: session.elapsed, via: .end)
+            recordSession(session: session, elapsed: session.elapsed)
             cleanupSession()
             syncService.push()
         }
@@ -2153,8 +2125,6 @@ final class AppState {
         posturePrompt = nil
         isIdleNudgeVisible = false
         dayContextStore.markEnded(now, for: DayRows.key(for: now))
-        let plannedEnd = TimeOfDay.date(fromMinuteOfDay: endMinute(of: todayContext), on: now)
-        pilotLog.record(.dayEnded(minutesEarly: Int(plannedEnd.timeIntervalSince(now) / 60)))
         refreshPlan(now: now)
         activePanel = .wrapUp
         bringWindowToFront?()
@@ -2165,7 +2135,6 @@ final class AppState {
         holdDay(now: now)
         dayContextStore.markEnded(nil, for: DayRows.key(for: now))
         pilotQuietUntil = nil
-        pilotLog.record(.dayResumed)
         if activePanel == .wrapUp { activePanel = nil }
         refreshPlan(now: now)
     }
@@ -2200,7 +2169,6 @@ final class AppState {
         if isDayEnded {
             dayContextStore.markEnded(nil, for: DayRows.key(for: now))
             pilotQuietUntil = nil
-            pilotLog.record(.dayResumed)
         }
         startDay(as: choice, endMinute: endMinute, now: now)
     }
@@ -2275,7 +2243,6 @@ final class AppState {
         guard let offer = pilotOffer, offersNotToday(for: offer) else { return }
         pilotOffer = nil
         offer.block.anchorId.map { dropAnchor($0, now: now) }
-        pilotLog.record(.pilotSkipped(typeId: offer.block.typeId ?? "", snoozed: false))
     }
 
     /// Skip on an anchor: tried again from an hour on.
@@ -2311,7 +2278,6 @@ final class AppState {
         } else {
             pilotQuietUntil = max(offer.block.end, now.addingTimeInterval(60))
         }
-        pilotLog.record(.pilotSkipped(typeId: offer.block.typeId ?? "", snoozed: snooze))
         updateReminders()
     }
 
@@ -2357,7 +2323,6 @@ final class AppState {
     func pausePilot(until date: Date) {
         pilotPausedUntil = date
         pilotOffer = nil
-        pilotLog.record(.pilotPaused(untilMinute: TimeFormatting.minutesFromMidnight(of: date)))
     }
 
     func resumePilot() {
@@ -2484,7 +2449,7 @@ final class AppState {
     /// break cut short is its own answer.
     func endBreakEarly() {
         guard let session = activeSession, isOnNothingBreak else { return }
-        recordSession(session: session, elapsed: session.elapsed, via: .end)
+        recordSession(session: session, elapsed: session.elapsed)
         cleanupSession()
         syncService.push()
         promptWhatsNext()
@@ -2497,7 +2462,6 @@ final class AppState {
               let session = activeSession, now.timeIntervalSince(session.startDate) > 20,
               secondsSinceInput < 3 else { return }
         breakInterrupted = true
-        pilotLog.record(.breakInterrupted)
     }
 
     // MARK: - Away
@@ -2518,8 +2482,7 @@ final class AppState {
         guard let session = activeSession,
               let config = sessionTypeStore.config(for: session.typeId),
               config.mode == .focus, session.typeId != sessionType(for: .meeting)?.id else { return }
-        recordSession(session: session, elapsed: max(0, lastInput.timeIntervalSince(session.startDate)),
-                      via: .away)
+        recordSession(session: session, elapsed: max(0, lastInput.timeIntervalSince(session.startDate)))
         cleanupSession()
         syncService.push()
     }
@@ -2530,14 +2493,11 @@ final class AppState {
     /// Switches posture — answering the prompt, or from the session bar's
     /// own Stand up / Sit down before one was due.
     func acceptPostureSwitch() {
-        let prompted = posturePrompt != nil
         sitStandManager.toggle()
         posturePrompt = nil
-        pilotLog.record(.postureSwitched(to: sitStandManager.currentPhase, prompted: prompted))
     }
 
     func dismissPosturePrompt() {
-        pilotLog.record(.postureSnoozed(phase: sitStandManager.currentPhase))
         sitStandManager.dismissPrompt()
         posturePrompt = nil
     }
@@ -2587,7 +2547,6 @@ final class AppState {
             case .plan:
                 pilotOffer = nil
                 pilotQuietUntil = now.addingTimeInterval(10 * 60)
-                pilotLog.record(.pilotSkipped(typeId: info["typeId"] as? String ?? "", snoozed: true))
             case .dayEnd:
                 // "Keep going": not asked again today.
                 pilotOffer = nil
@@ -2606,7 +2565,6 @@ final class AppState {
             } else {
                 deferAnchor(anchorId, now: now)
             }
-            pilotLog.record(.pilotSkipped(typeId: info["typeId"] as? String ?? "", snoozed: false))
             return
         }
         if info["extend"] as? Bool == true {
@@ -2626,14 +2584,14 @@ final class AppState {
             pilotOffer = nil
             selectedTypeId = typeId
             selectPreset(max(5, Int((end.timeIntervalSince(now) / 60).rounded())))
-            startSession(via: .autopilot, asksAboutOutgoing: false)
+            startSession(asksAboutOutgoing: false)
         case .end:
             guard let session = activeSession else { return }
             if kind == .sessionEnd {
                 if isOnNothingBreak { endBreakEarly() } else { endSession() }
             } else {
                 pilotOffer = nil
-                recordSession(session: session, elapsed: session.elapsed, via: .autopilot)
+                recordSession(session: session, elapsed: session.elapsed)
                 cleanupSession()
                 syncService.push()
             }
@@ -2710,15 +2668,9 @@ final class AppState {
         mode = .day
         isIdleNudgeVisible = true
         bringWindowToFront?()
-        pilotLog.record(.idleNudgeShown)
     }
 
-    /// `startingSession` when it's closed by its own Start Session button,
-    /// which is the nudge working rather than being waved away.
-    func dismissIdleNudge(startingSession: Bool = false) {
-        if isIdleNudgeVisible {
-            pilotLog.record(.idleNudgeClosed(startingSession: startingSession))
-        }
+    func dismissIdleNudge() {
         isIdleNudgeVisible = false
         idleNudger.noteSessionActivity()
     }
@@ -2728,7 +2680,6 @@ final class AppState {
     #if os(macOS)
     /// Called by IdleNudger the first time a day's sustained use is seen.
     func noteDayStarted(_ start: DayStartDetector.DayStart) {
-        pilotLog.record(.dayStarted(restObserved: start.restObserved), at: start.at)
         presentMorningIfDue()
     }
     #endif
@@ -2759,7 +2710,6 @@ final class AppState {
             // Switching sessions re-arms the clock while its prompt is still
             // on screen; that's the same question, not a second one.
             guard self.posturePrompt != suggestedPhase else { return }
-            self.pilotLog.record(.posturePrompted(to: suggestedPhase))
             self.posturePrompt = suggestedPhase
             // The Mac's prompt panel puts it in front of whatever you're
             // working in; the phone's foot shows it while the app is open,
@@ -2792,18 +2742,23 @@ final class AppState {
         overtimeTimer = nil
     }
 
+    /// Files earlier builds kept that nothing reads any more: the Mac's log
+    /// of what it offered and what you did about it, kept for a smarter
+    /// planner that was never built.
+    private static func removeRetiredFiles() {
+        guard let appSupport = FileManager.default.urls(for: .applicationSupportDirectory,
+                                                        in: .userDomainMask).first else { return }
+        let log = appSupport.appendingPathComponent("Cadence", isDirectory: true)
+            .appendingPathComponent("pilot-log.jsonl")
+        try? FileManager.default.removeItem(at: log)
+    }
+
     /// Logs the session and returns its entry, or nil when it was too short
     /// to keep — which is also the signal not to ask how it went.
     @discardableResult
-    private func recordSession(session: Session, elapsed: TimeInterval,
-                               via source: PilotEvent.EndSource) -> SessionEntry? {
-        // Every end goes in the pilot log, the ones too short to keep
-        // included: a session abandoned in its first minute says something.
-        let kept = elapsed > 120
-        pilotLog.record(.sessionEnded(typeId: session.typeId, plannedSeconds: Int(session.totalDuration),
-                                      elapsedSeconds: Int(elapsed), via: source, kept: kept))
+    private func recordSession(session: Session, elapsed: TimeInterval) -> SessionEntry? {
         // Drop trivially short sessions so they don't clutter the day's log.
-        guard kept else { return nil }
+        guard elapsed > 120 else { return nil }
         // Already logged — by another device that held the day, synced here
         // before this one heard it had let go.
         if statsStore.today.sessionLog.contains(where: {

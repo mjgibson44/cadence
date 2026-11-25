@@ -856,6 +856,12 @@ Each phase is useful on its own, and each one feeds the next.
 | **4. Learn (stats)** ✅ *built* | `Learner` (pure) per day type over normal days only: focus length by Thompson sampling (seeded per day), anchor drift, usual start, stand-up and break suggestions; every finding has its reason, "Keep mine", or Apply / Not now; an odd day is noticed and asked about the next morning | Parameters move from defaults, with an explanation you agree with |
 | **5. Optional: language** ✅ *built, on-device only* | "Describe it instead…" fills the list (Apple's on-device model, structured output, parsed and checked in code, "Couldn't use" said back, Undo); morning note on the morning sheet; "Your week" counted in code, written up on request. Weak-linked, hidden where the model isn't available | Keep each one only if you actually use it or accept its suggestions; otherwise delete it |
 
+**Since removed.** The `Learner` (phase 4) went before the first App Store
+release, and the on-device language features (phase 5) and the `PilotEvent`
+log (phase 0) followed in November 2026: none had proved useful, and without
+them Lantern uses no AI at all. `DayContext`, the day-start detection and the
+day-type guess remain.
+
 Phase 0 is small and should start now: every week it's delayed is a week of
 learning data that doesn't exist.
 

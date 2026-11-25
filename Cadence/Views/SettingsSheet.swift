@@ -148,9 +148,7 @@ struct SettingsContent: View {
     @State private var newSiteText = ""
     @State private var isAddingSite = false
     @State private var newBreakSiteText = ""
-    @State private var weekReview: String?
     @State private var musicPlaylists: [String] = []
-    @State private var isWritingReview = false
     @State private var isAddingBreakSite = false
     @FocusState private var focusedHabitId: String?
     @State private var pendingDeletion: PendingDeletion?
@@ -1077,8 +1075,7 @@ struct SettingsContent: View {
 
     // MARK: - Your week
 
-    /// The last seven days, counted — and, where Apple's on-device model is
-    /// here, written up from those counts and what you wrote.
+    /// The last seven days, counted.
     private var weekSection: some View {
         let digest = state.weekDigest()
         return VStack(alignment: .leading, spacing: 0) {
@@ -1094,25 +1091,6 @@ struct SettingsContent: View {
                         .font(.system(size: 16))
                         .foregroundStyle(Theme.textPrimary)
                         .fixedSize(horizontal: false, vertical: true)
-                }
-                if OnDeviceLanguage.isAvailable {
-                    if let weekReview {
-                        Text(weekReview)
-                            .font(.system(size: 16))
-                            .foregroundStyle(Theme.textSecondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .padding(.top, 4)
-                    }
-                    if !digest.facts.isEmpty {
-                        ChipButton(label: isWritingReview ? "Writing…" : "Write it up") {
-                            isWritingReview = true
-                            Task { @MainActor in
-                                weekReview = try? await OnDeviceLanguage.weekReview(digest: digest.prompt)
-                                isWritingReview = false
-                            }
-                        }
-                        .disabled(isWritingReview)
-                    }
                 }
             }
         }

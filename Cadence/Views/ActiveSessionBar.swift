@@ -62,7 +62,7 @@ struct ActiveSessionBar: View {
         if state.isIdleNudgeVisible, state.activeSession == nil {
             promptBanner(icon: "bell.badge", message: "You're working without a session") {
                 ChipButton(label: "Start Session", prominent: true) {
-                    state.dismissIdleNudge(startingSession: true)
+                    state.dismissIdleNudge()
                     state.activePanel = .newSession
                 }
                 ChipButton(label: "Dismiss") { state.dismissIdleNudge() }

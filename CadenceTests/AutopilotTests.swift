@@ -78,7 +78,6 @@ final class AutopilotTests: XCTestCase {
                              sessionTypeStore: SessionTypeStore(persisted: false),
                              preferences: preferences,
                              dayContextStore: DayContextStore(persisted: false),
-                             pilotLog: PilotLog(fileURL: nil),
                              dayTemplateStore: DayTemplateStore(persisted: false))
         // Started without the morning sheet's own first-block start, so the
         // autopilot is the one to start it.
@@ -178,11 +177,8 @@ final class AutopilotTests: XCTestCase {
         let now = Date()
         state.pilotTick(now: now.addingTimeInterval(11 * 60), secondsSinceInput: 11 * 60)
         XCTAssertNil(state.activeSession)
-        let ended = state.pilotLog.events().compactMap { event -> Int? in
-            if case let .sessionEnded(_, _, elapsed, .away, _) = event.kind { return elapsed }
-            return nil
-        }
-        XCTAssertEqual(try XCTUnwrap(ended.first), 0, accuracy: 2)
+        // Ended at the last keystroke, right after it started: too short to keep.
+        XCTAssertFalse(state.statsStore.today.sessionLog.contains { $0.category == "focus" })
 
         // Coming back asks nothing about the time away.
         let logged = state.statsStore.today.sessionLog.count
@@ -218,7 +214,6 @@ extension AutopilotTests {
         state.pilotTick(now: start.addingTimeInterval(40), secondsSinceInput: 1)
         state.pilotTick(now: start.addingTimeInterval(45), secondsSinceInput: 1)
         XCTAssertTrue(state.breakInterrupted)
-        XCTAssertEqual(state.pilotLog.events().filter { $0.kind == .breakInterrupted }.count, 1)
     }
 }
 
@@ -278,7 +273,6 @@ extension AutopilotTests {
                                   sessionTypeStore: SessionTypeStore(persisted: false),
                                   preferences: state.preferences,
                                   dayContextStore: state.dayContextStore,
-                                  pilotLog: PilotLog(fileURL: nil),
                                   dayTemplateStore: state.dayTemplateStore)
         relaunched.refreshPlan()
         XCTAssertFalse(relaunched.todayPlan?.blocks.contains { $0.id == "anchor-workout" } ?? true)
@@ -415,10 +409,6 @@ extension AutopilotTests {
         return TimeOfDay.date(fromMinuteOfDay: template.endMinute, on: Date())
     }
 
-    private func dayEnded(_ state: AppState) -> Bool {
-        state.pilotLog.events().contains { if case .dayEnded = $0.kind { true } else { false } }
-    }
-
     func testEndingTheDayStopsTheSessionAndThePlan() {
         let state = makeState()
         state.selectedTypeId = "focus"
@@ -430,7 +420,6 @@ extension AutopilotTests {
         XCTAssertNil(state.todayPlan)
         XCTAssertTrue(state.isDayEnded)
         XCTAssertEqual(state.activePanel, .wrapUp)
-        XCTAssertTrue(dayEnded(state))
         XCTAssertFalse(state.isMorningDue())
 
         state.activePanel = nil
@@ -445,7 +434,6 @@ extension AutopilotTests {
         XCTAssertFalse(state.isDayEnded)
         XCTAssertNotNil(state.todayPlan)
         XCTAssertNil(state.activePanel)
-        XCTAssertTrue(state.pilotLog.events().contains { $0.kind == .dayResumed })
     }
 
     /// Past the planned end the prompt says so, stays up while it's

@@ -50,128 +50,6 @@ final class PilotTests: XCTestCase {
         XCTAssertTrue(context.isUnusual)
     }
 
-    // MARK: - Pilot log
-
-    private func temporaryLogURL() -> URL {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("pilot-\(UUID().uuidString).jsonl")
-        addTeardownBlock { try? FileManager.default.removeItem(at: url) }
-        return url
-    }
-
-    func testEventsRoundTripThroughTheFile() {
-        let url = temporaryLogURL()
-        let log = PilotLog(fileURL: url)
-        log.record(.dayStarted(restObserved: true))
-        log.record(.sessionEnded(typeId: "focus", plannedSeconds: 3000, elapsedSeconds: 3300,
-                                 via: .end, kept: true))
-
-        let reread = PilotLog(fileURL: url).events()
-        XCTAssertEqual(reread.map(\.kind), [
-            .dayStarted(restObserved: true),
-            .sessionEnded(typeId: "focus", plannedSeconds: 3000, elapsedSeconds: 3300, via: .end, kept: true),
-        ])
-    }
-
-    /// One unreadable line — an event a later build added, or one cut short
-    /// by a crash — costs that line, not the log.
-    func testAnUnreadableLineIsSkipped() throws {
-        let url = temporaryLogURL()
-        let log = PilotLog(fileURL: url)
-        log.record(.idleNudgeShown)
-        let handle = try FileHandle(forWritingTo: url)
-        try handle.seekToEnd()
-        try handle.write(contentsOf: Data(#"{"id":"x","kind":{"somethingNew":{}}}"#.utf8 + [0x0A]))
-        try handle.write(contentsOf: Data(#"{"id":"#.utf8))
-        try handle.write(contentsOf: Data([0x0A]))
-        try handle.close()
-        log.record(.idleNudgeClosed(startingSession: true))
-
-        XCTAssertEqual(log.events().map(\.kind),
-                       [.idleNudgeShown, .idleNudgeClosed(startingSession: true)])
-    }
-
-    // MARK: - Recording from the app
-
-    private let activeSessionKey = "cadence.activeSession"
-
-    // The sit/stand clock saves itself as it changes; another test's clock
-    // left standing would otherwise be restored into this one's.
-    override func setUp() {
-        super.setUp()
-        UserDefaults.standard.removeObject(forKey: activeSessionKey)
-        UserDefaults.standard.removeObject(forKey: AppState.postureKey)
-    }
-
-    override func tearDown() {
-        UserDefaults.standard.removeObject(forKey: activeSessionKey)
-        UserDefaults.standard.removeObject(forKey: AppState.postureKey)
-        super.tearDown()
-    }
-
-    private func makeState(running typeId: String? = nil) -> AppState {
-        if let typeId {
-            let running = Session(typeId: typeId, mode: .focus, totalDuration: 45 * 60,
-                                  startDate: Date().addingTimeInterval(-10 * 60),
-                                  targetEndDate: Date().addingTimeInterval(35 * 60))
-            UserDefaults.standard.set(try! JSONEncoder().encode(running), forKey: activeSessionKey)
-        }
-        return AppState(statsStore: StatsStore(persisted: false),
-                        habitStore: HabitStore(persisted: false),
-                        sleepStore: SleepStore(persisted: false),
-                        sessionTypeStore: SessionTypeStore(persisted: false),
-                        preferences: PreferencesStore(persisted: false),
-                        dayContextStore: DayContextStore(persisted: false),
-                        pilotLog: PilotLog(fileURL: nil))
-    }
-
-    func testEndingASessionRecordsItsPlanAgainstWhatHappened() throws {
-        let state = makeState(running: "focus")
-        state.addFiveMinutes()
-        state.endSession()
-
-        let kinds = state.pilotLog.events().map(\.kind)
-        XCTAssertEqual(kinds.first, .sessionRetimed(typeId: "focus", bySeconds: 300))
-        guard case let .sessionEnded(typeId, planned, elapsed, via, kept) = try XCTUnwrap(kinds.last) else {
-            return XCTFail("expected an end, got \(kinds)")
-        }
-        XCTAssertEqual(typeId, "focus")
-        XCTAssertEqual(planned, 50 * 60)
-        XCTAssertEqual(elapsed, 10 * 60, accuracy: 2)
-        XCTAssertEqual(via, .end)
-        XCTAssertTrue(kept)
-    }
-
-    func testStartingASessionRecordsWhatWasRecommendedAtTheTime() throws {
-        let state = makeState()
-        let recommended = try XCTUnwrap(state.suggestedNextSession())
-        state.selectedTypeId = "move"
-        state.selectPreset(20)
-        state.startSession()
-
-        let started = try XCTUnwrap(state.pilotLog.events().last?.kind)
-        XCTAssertEqual(started, .sessionStarted(typeId: "move", plannedSeconds: 20 * 60, via: .newSession,
-                                                suggestedTypeId: recommended.config.id,
-                                                suggestedSeconds: recommended.minutes * 60))
-    }
-
-    func testTakingTheRecommendationIsRecordedAsSuch() throws {
-        let state = makeState()
-        state.startSuggestedSession()
-        guard case let .sessionStarted(_, _, via, _, _) = try XCTUnwrap(state.pilotLog.events().last?.kind) else {
-            return XCTFail("expected a start")
-        }
-        XCTAssertEqual(via, .suggestion)
-    }
-
-    /// The session bar's own Stand up goes through the same switch as the
-    /// prompt; the log keeps them apart.
-    func testStandingUpBeforeBeingAskedIsNotAnAnsweredPrompt() {
-        let state = makeState(running: "focus")
-        state.acceptPostureSwitch()
-        XCTAssertEqual(state.pilotLog.events().last?.kind, .postureSwitched(to: .stand, prompted: false))
-    }
-
     // MARK: - Day start
 
     private func at(_ hour: Int, _ minute: Int, dayOffset: Int = 0) -> Date {
@@ -234,7 +112,6 @@ final class MorningTests: XCTestCase {
                              sessionTypeStore: SessionTypeStore(persisted: false),
                              preferences: preferences,
                              dayContextStore: DayContextStore(persisted: false),
-                             pilotLog: PilotLog(fileURL: nil),
                              dayTemplateStore: DayTemplateStore(persisted: false))
         // Every day planned, so these hold on a weekend too.
         for type in DayType.allCases {
@@ -276,8 +153,6 @@ final class MorningTests: XCTestCase {
         XCTAssertNotNil(state.todayContext.startedAt)
         XCTAssertNotNil(state.todayPlan)
         XCTAssertFalse(state.isMorningDue(at: morning))
-        XCTAssertEqual(state.pilotLog.events().map(\.kind).first { if case .morningAnswered = $0 { true } else { false } },
-                       .morningAnswered(guessed: "home", answer: "home"))
     }
 
     /// A weekday you've left out of both kinds of day gets no morning.

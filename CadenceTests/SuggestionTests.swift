@@ -16,7 +16,6 @@ final class SuggestionTests: XCTestCase {
                         sessionTypeStore: SessionTypeStore(persisted: false),
                         preferences: preferences,
                         dayContextStore: DayContextStore(persisted: false),
-                        pilotLog: PilotLog(fileURL: nil),
                         dayTemplateStore: DayTemplateStore(persisted: false))
     }
 
