@@ -15,6 +15,9 @@ struct HabitView: View {
 
     static let maxWidth: CGFloat = 760
     static let dayCount = 28
+    /// The page's side margin, the same as the Day, Sleep and Notes pages
+    /// keep.
+    static let gutter: CGFloat = 20
 
     var body: some View {
         let habits = state.habitStore.enabledHabits
@@ -59,36 +62,36 @@ struct HabitView: View {
             Text("Today's Habits")
                 .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(Theme.textPrimary)
-                .padding(.horizontal, 16)
+                .padding(.horizontal, Self.gutter)
                 .padding(.bottom, 12)
 
             DayHabitList(state: state, day: Calendar.current.startOfDay(for: now))
-                .padding(.horizontal, 16)
+                .padding(.horizontal, Self.gutter)
 
             rule
 
             Text("Last \(Self.dayCount) days")
                 .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(Theme.textPrimary)
-                .padding(.horizontal, 16)
+                .padding(.horizontal, Self.gutter)
                 .padding(.bottom, 2)
 
             Text(period.label)
                 .font(.system(size: 14))
                 .foregroundStyle(Theme.textSecondary)
-                .padding(.horizontal, 16)
+                .padding(.horizontal, Self.gutter)
                 .padding(.bottom, 14)
 
             if let lockedBefore {
                 UnlockStrip(state: state, lockedBefore: lockedBefore)
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, Self.gutter)
                     .padding(.bottom, 20)
             }
 
             // The figures and the grid they sum are one part, so no rule
             // between them.
             HabitOverview(stats: stats)
-                .padding(.horizontal, 16)
+                .padding(.horizontal, Self.gutter)
                 .padding(.bottom, 20)
 
             HabitTrailGrid(state: state, habits: habits, days: period.days,
@@ -98,12 +101,12 @@ struct HabitView: View {
 
             HabitKeptChart(state: state, habits: habits, period: period, now: now,
                            lockedBefore: lockedBefore)
-                .padding(.horizontal, 16)
+                .padding(.horizontal, Self.gutter)
 
             rule
 
             HabitShares(habits: habits, stats: stats)
-                .padding(.horizontal, 16)
+                .padding(.horizontal, Self.gutter)
         }
     }
 
@@ -113,7 +116,7 @@ struct HabitView: View {
         Rectangle()
             .fill(Theme.divider)
             .frame(height: 1)
-            .padding(.horizontal, 16)
+            .padding(.horizontal, Self.gutter)
             .padding(.vertical, 24)
     }
 
@@ -225,32 +228,53 @@ struct HabitTrailGrid: View {
 
     /// Every row's height.
     static let cell: CGFloat = 24
-    /// Between rows, and between the days: the same both ways, so the grid
-    /// reads as even rather than as stripes.
+    /// Between rows, and between the days where there's room: the same both
+    /// ways, so the grid reads as even rather than as stripes.
     static let rowGap: CGFloat = 8
-    static let gap: CGFloat = rowGap
     static let nameWidth: CGFloat = 112
 
     var body: some View {
         let streaks = habits.map { state.habitStore.streak(for: $0.id) }
         HStack(alignment: .top, spacing: 10) {
             names
-            HStack(alignment: .top, spacing: Self.gap) {
-                ForEach(days) { day in
-                    VStack(spacing: Self.rowGap) {
-                        ForEach(habits) { habit in
-                            cell(habit, day)
+            // Sized to whatever the names and streaks leave, and the gap
+            // between days fitted to it: a fixed gap 27 times over is wider
+            // than a phone has room for, and pushed the grid, and the page
+            // with it, out past the margins.
+            GeometryReader { geo in
+                let gap = Self.dayGap(width: geo.size.width, count: days.count)
+                HStack(alignment: .top, spacing: gap) {
+                    ForEach(days) { day in
+                        VStack(spacing: Self.rowGap) {
+                            ForEach(habits) { habit in
+                                cell(habit, day)
+                            }
                         }
                     }
                 }
+                .lockingLeading(days.filter { day in lockedBefore.map { day.date < $0 } ?? false }.count,
+                                of: days.count, gap: gap,
+                                message: lockedBefore.map(LockedDays.message(before:)) ?? "")
             }
-            .lockingLeading(days.filter { day in lockedBefore.map { day.date < $0 } ?? false }.count,
-                            of: days.count, gap: Self.gap,
-                            message: lockedBefore.map(LockedDays.message(before:)) ?? "")
+            .frame(height: Self.height(rows: habits.count))
             .frame(maxWidth: .infinity)
             streakColumn(streaks)
         }
-        .padding(.horizontal, 16)
+        .padding(.horizontal, HabitView.gutter)
+    }
+
+    /// The gap between days in a grid this wide: the rows' gap where the
+    /// days have the room for it (a Mac window), and on a phone, where they
+    /// don't, a share of each day's slot, so the cells keep most of it.
+    static func dayGap(width: CGFloat, count: Int) -> CGFloat {
+        guard count > 1 else { return rowGap }
+        let slot = width / CGFloat(count)
+        return min(rowGap, max(1, slot * 0.4))
+    }
+
+    /// The grid's height for this many habits.
+    static func height(rows: Int) -> CGFloat {
+        CGFloat(rows) * cell + CGFloat(max(0, rows - 1)) * rowGap
     }
 
     private var names: some View {
