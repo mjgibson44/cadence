@@ -740,4 +740,20 @@ final class DaySummaryCellTests: XCTestCase {
         XCTAssertEqual(TimeFormatting.sleepHours(minutes: 9 * 60), "9hrs")
         XCTAssertEqual(TimeFormatting.sleepHours(minutes: 8 * 60 + 30), "8.5hrs")
     }
+
+    /// The habits page's grid fits a phone: 28 days and their gaps within
+    /// the room the names and streaks leave on the narrowest iPhone, with the
+    /// rows' full gap kept where a Mac window has the room.
+    func testHabitGridGapFitsAPhone() {
+        let days = HabitView.dayCount
+        // 375pt wide, less the page's margins, the names, the spacing and a
+        // two-digit streak.
+        let phone: CGFloat = 375 - 2 * HabitView.gutter - HabitTrailGrid.nameWidth - 20
+            - DayLayout.streakWidth(streaks: [12])
+        let gap = HabitTrailGrid.dayGap(width: phone, count: days)
+        XCTAssertLessThan(gap * CGFloat(days - 1), phone)
+        XCTAssertGreaterThan(phone - gap * CGFloat(days - 1), phone / 2,
+                             "the cells keep most of the width")
+        XCTAssertEqual(HabitTrailGrid.dayGap(width: 560, count: days), HabitTrailGrid.rowGap)
+    }
 }
