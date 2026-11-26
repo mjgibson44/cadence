@@ -42,11 +42,12 @@ final class DayContextStore {
     /// finish when it said — nil for the ideal day's end. A "different" day
     /// is a home day marked unusual.
     func markStarted(_ dayType: DayType, isUnusual: Bool, endMinute: Int? = nil,
-                     at date: Date, for dateKey: String) {
+                     setup: DaySetup? = nil, at date: Date, for dateKey: String) {
         var context = context(for: dateKey)
         context.dayType = dayType
         context.isUnusual = isUnusual
         context.endMinute = endMinute
+        context.setup = setup
         // Changing your mind later in the day keeps the day's real start.
         context.startedAt = context.startedAt ?? date
         context.skippedMorning = false

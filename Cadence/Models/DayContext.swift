@@ -44,10 +44,13 @@ struct DayContext: Codable, Equatable {
     /// left out of the plan until tomorrow. Kept with the day rather than in
     /// memory, so a relaunch or the other device doesn't bring them back.
     var droppedAnchors: [String]
+    /// Today's lunch and workout, set on the morning sheet. Nil keeps the
+    /// ideal day's.
+    var setup: DaySetup?
 
     init(dateKey: String, dayType: DayType? = nil, isUnusual: Bool = false,
          startedAt: Date? = nil, skippedMorning: Bool = false, endedAt: Date? = nil,
-         endMinute: Int? = nil, droppedAnchors: [String] = []) {
+         endMinute: Int? = nil, droppedAnchors: [String] = [], setup: DaySetup? = nil) {
         self.dateKey = dateKey
         self.dayType = dayType
         self.isUnusual = isUnusual
@@ -56,6 +59,7 @@ struct DayContext: Codable, Equatable {
         self.endedAt = endedAt
         self.endMinute = endMinute
         self.droppedAnchors = droppedAnchors
+        self.setup = setup
     }
 
     /// The morning has been answered one way or the other — ending the day
@@ -69,7 +73,7 @@ struct DayContext: Codable, Equatable {
     var isEmpty: Bool { dayType == nil && !isUnusual && !isMorningHandled && droppedAnchors.isEmpty }
 
     private enum CodingKeys: String, CodingKey {
-        case dateKey, dayType, isUnusual, startedAt, skippedMorning, endedAt, endMinute, droppedAnchors
+        case dateKey, dayType, isUnusual, startedAt, skippedMorning, endedAt, endMinute, droppedAnchors, setup
     }
 
     /// Hand-written so a day type added by a later build reads as "not said"
@@ -86,5 +90,6 @@ struct DayContext: Codable, Equatable {
         endedAt = try container.decodeIfPresent(Date.self, forKey: .endedAt)
         endMinute = try container.decodeIfPresent(Int.self, forKey: .endMinute)
         droppedAnchors = try container.decodeIfPresent([String].self, forKey: .droppedAnchors) ?? []
+        setup = try? container.decodeIfPresent(DaySetup.self, forKey: .setup)
     }
 }

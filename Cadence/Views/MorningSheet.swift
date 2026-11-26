@@ -1,23 +1,26 @@
 import SwiftUI
 
-/// The Day Planner: what kind of day it is, and the plan for it. The app's
+/// The Day Planner: how today should go, and the plan for it. The app's
 /// first page each working day — it comes up when you sit down, or when you
 /// first open Cadence, until the day is started or waved off — and the one
 /// place the planner is started, paused, resumed and ended, from + or the
 /// Day page's planner row.
 ///
-/// The kind of day arrives already chosen, so most mornings are a glance and
-/// one press. Changing it redraws the plan on the spot, since an office day
-/// plans differently from a home one.
+/// Everything arrives as the ideal day has it, so most mornings are a glance
+/// and one press: when to finish, whether there's a workout and on which
+/// side of lunch, and when lunch and the workout are. Changing any of them
+/// redraws the plan on the spot, and changes only today.
 ///
-/// The day starts when it's started here — at six if you're up at six — and
-/// finishes when the ideal day says, unless you say otherwise for today.
+/// The day starts when it's started here — at six if you're up at six.
 struct MorningSheet: View {
     @Bindable var state: AppState
-    @State private var choice: AppState.MorningChoice
+    /// The kind of day the plan is drawn from.
+    private let choice: AppState.MorningChoice
     @State private var showsSkipped = false
     /// When today should finish, if not at the ideal day's end.
     @State private var endMinute: Int?
+    /// Today's lunch and workout.
+    @State private var setup: DaySetup
     private let isStarted: Bool
 
     init(state: AppState) {
@@ -25,9 +28,12 @@ struct MorningSheet: View {
         let context = state.todayContext
         isStarted = context.startedAt != nil
         _endMinute = State(initialValue: isStarted ? context.endMinute : nil)
-        _choice = State(initialValue: isStarted
-            ? (context.isUnusual ? .different : AppState.MorningChoice(context.resolvedDayType))
-            : AppState.MorningChoice(state.dayTypeGuess().dayType))
+        // The kind of day isn't asked any more: what it was, or the guess.
+        let choice = isStarted ? AppState.MorningChoice(context.resolvedDayType)
+            : AppState.MorningChoice(state.dayTypeGuess().dayType)
+        self.choice = choice
+        _setup = State(initialValue: (isStarted ? context.setup : nil)
+            ?? state.usualSetup(for: choice.dayType))
     }
 
     var body: some View {
@@ -73,7 +79,13 @@ struct MorningSheet: View {
                 showArrow: true,
                 cancelLabel: isStarted ? "Close" : "Not today",
                 onCancel: { isStarted ? (state.activePanel = nil) : state.skipMorning() },
-                onPrimary: { state.startDayPlanner(as: choice, endMinute: endMinute) }
+                onPrimary: {
+                    // Only what was changed is kept for the day, so the rest
+                    // follows the ideal day if that changes.
+                    let usual = state.usualSetup(for: choice.dayType)
+                    state.startDayPlanner(as: choice, endMinute: endMinute,
+                                          setup: setup == usual ? nil : setup)
+                }
             )
         }
     }
@@ -130,7 +142,7 @@ struct MorningSheet: View {
     /// Internal (not private) so snapshots can render it directly — the
     /// sheet's ScrollView draws blank under ImageRenderer.
     var content: some View {
-        let plan = state.previewPlan(for: choice, endMinute: endMinute)
+        let plan = state.previewPlan(for: choice, endMinute: endMinute, setup: setup)
         return VStack(alignment: .leading, spacing: 0) {
             Text(Date().formatted(.dateTime.weekday(.wide).month(.wide).day()))
                 .font(.system(size: 17))
@@ -139,13 +151,11 @@ struct MorningSheet: View {
 
             statusSection
 
-            FlowLayout(spacing: 10) {
-                ForEach(AppState.MorningChoice.allCases) { option in
-                    choiceChip(option)
-                }
-            }
-            .padding(.bottom, 14)
             finishRow
+                .padding(.bottom, 14)
+            workoutRow
+                .padding(.bottom, 14)
+            timesRow
                 .padding(.bottom, 24)
             ForEach(plan.notes) { note in
                 HStack(alignment: .top, spacing: 10) {
@@ -260,12 +270,43 @@ struct MorningSheet: View {
         }
     }
 
-    private func choiceChip(_ option: AppState.MorningChoice) -> some View {
-        let selected = choice == option
-        return Button {
-            choice = option
-        } label: {
-            Text(option.label)
+    /// No workout today, or one just before or just after lunch.
+    private var workoutRow: some View {
+        FlowLayout(spacing: 10) {
+            ForEach(DaySetup.Workout.allCases) { option in
+                optionChip(option.label, selected: setup.workout == option) {
+                    setup.setWorkout(option)
+                }
+            }
+        }
+    }
+
+    /// When lunch and the workout start, and the way back to the ideal
+    /// day's once either has moved.
+    private var timesRow: some View {
+        let usual = state.usualSetup(for: choice.dayType)
+        return FlowLayout(spacing: 10) {
+            TimeOfDayField(caption: "Lunch", minute: Binding(
+                get: { setup.lunchMinute },
+                set: { setup.setLunchMinute($0) }
+            ))
+            .accessibilityLabel("Lunch at")
+            if setup.workout != .none {
+                TimeOfDayField(caption: "Workout", minute: Binding(
+                    get: { setup.workoutMinute },
+                    set: { setup.setWorkoutMinute($0) }
+                ))
+                .accessibilityLabel("Workout at")
+            }
+            if setup != usual {
+                ChipButton(label: "Usual times") { setup = usual }
+            }
+        }
+    }
+
+    private func optionChip(_ label: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(label)
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(selected ? Theme.onFill : Theme.textPrimary)
                 .padding(.horizontal, 14)

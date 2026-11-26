@@ -456,6 +456,8 @@ final class AppState {
     private var deferredAnchors: (dayKey: String, notBefore: [String: Date])?
     /// How far Skip moves an anchor back.
     static let anchorSkipDelay: TimeInterval = 60 * 60
+    /// "+10m": how long a prompt is put off for.
+    static let snoozeDelay: TimeInterval = 10 * 60
     /// Skip and +10m hold the autopilot off until then.
     private var pilotQuietUntil: Date?
     private(set) var pilotPausedUntil: Date?
@@ -1427,9 +1429,16 @@ final class AppState {
 
     /// What the plan would be for a choice on the morning sheet, before it's
     /// made — finishing at `endMinute` when one's been set for the day.
-    func previewPlan(for choice: MorningChoice, endMinute: Int? = nil, now: Date = Date()) -> DayPlan {
+    func previewPlan(for choice: MorningChoice, endMinute: Int? = nil, setup: DaySetup? = nil,
+                     now: Date = Date()) -> DayPlan {
         DayPlanner.plan(planInput(for: choice.dayType, different: choice == .different,
-                                  endMinute: endMinute, now: now))
+                                  endMinute: endMinute, setup: setup, now: now))
+    }
+
+    /// The lunch and workout a kind of day's ideal day already has, as the
+    /// morning sheet starts them.
+    func usualSetup(for dayType: DayType) -> DaySetup {
+        DaySetup.usual(from: template(for: dayType))
     }
 
     /// Replans the rest of today from scratch. Pure and cheap, so it runs
@@ -1466,7 +1475,7 @@ final class AppState {
             planChange = nil
         }
         let input = planInput(for: context.resolvedDayType, different: context.isUnusual,
-                              endMinute: context.endMinute, now: now)
+                              endMinute: context.endMinute, setup: context.setup, now: now)
         let plan = DayPlanner.plan(input)
         if let previous = todayPlan, plan != previous,
            let change = DayPlanner.change(from: previous, to: plan, now: now,
@@ -1734,9 +1743,13 @@ final class AppState {
     #endif
 
     private func planInput(for dayType: DayType, different: Bool, endMinute: Int?,
-                           now: Date) -> DayPlanner.Input {
+                           setup: DaySetup? = nil, now: Date) -> DayPlanner.Input {
         var template = template(for: dayType)
         if let endMinute { template.endMinute = endMinute }
+        if let setup {
+            template = setup.applied(to: template, mealTypeId: mealTypeId,
+                                     workoutTypeId: sessionTypeStore.config(for: "move") != nil ? "move" : nil)
+        }
         let types = sessionTypeStore.orderedTypes
         let focusTypeId = sessionType(for: .focusHold)?.id ?? "focus"
         // A different day follows the calendar and nothing else; and an
@@ -1889,10 +1902,11 @@ final class AppState {
     /// "Start my day": the day becomes what was chosen, finishing at
     /// `endMinute` — nil for the ideal day's end — the plan is made from now,
     /// and its first block starts if it's due.
-    func startDay(as choice: MorningChoice, endMinute: Int? = nil, now: Date = Date()) {
+    func startDay(as choice: MorningChoice, endMinute: Int? = nil, setup: DaySetup? = nil,
+                  now: Date = Date()) {
         holdDay(now: now)
         dayContextStore.markStarted(choice.dayType, isUnusual: choice == .different,
-                                    endMinute: endMinute, at: now, for: DayRows.key(for: now))
+                                    endMinute: endMinute, setup: setup, at: now, for: DayRows.key(for: now))
         // A new kind of day is a new plan, not a replan of the old one.
         todayPlan = nil
         pinnedAnchors = [:]
@@ -2160,7 +2174,8 @@ final class AppState {
     /// The Day Planner's Start — or Update, or Resume on an ended day. Asked
     /// for here, the planner runs here: a phone that wasn't running the day
     /// starts to, and a planner set to Off comes back on at its default.
-    func startDayPlanner(as choice: MorningChoice, endMinute: Int? = nil, now: Date = Date()) {
+    func startDayPlanner(as choice: MorningChoice, endMinute: Int? = nil, setup: DaySetup? = nil,
+                         now: Date = Date()) {
         guard preferences.sessionsEnabled else { return }
         if !preferences.runsDayHere { preferences.runsDayHere = true }
         if preferences.autopilotLevel == .off {
@@ -2170,7 +2185,7 @@ final class AppState {
             dayContextStore.markEnded(nil, for: DayRows.key(for: now))
             pilotQuietUntil = nil
         }
-        startDay(as: choice, endMinute: endMinute, now: now)
+        startDay(as: choice, endMinute: endMinute, setup: setup, now: now)
     }
 
     // MARK: - Quick sessions
@@ -2245,11 +2260,13 @@ final class AppState {
         offer.block.anchorId.map { dropAnchor($0, now: now) }
     }
 
-    /// Skip on an anchor: tried again from an hour on.
-    func deferAnchor(_ anchorId: String, now: Date = Date()) {
+    /// Skip on an anchor: tried again from an hour on — or, for its +10m,
+    /// from ten minutes on.
+    func deferAnchor(_ anchorId: String, by delay: TimeInterval = AppState.anchorSkipDelay,
+                     now: Date = Date()) {
         let today = DayRows.key(for: now)
         var notBefore = deferredAnchors?.dayKey == today ? deferredAnchors?.notBefore ?? [:] : [:]
-        notBefore[anchorId] = now.addingTimeInterval(Self.anchorSkipDelay)
+        notBefore[anchorId] = now.addingTimeInterval(delay)
         deferredAnchors = (today, notBefore)
         // An anchor held in place by Undo would otherwise stay put.
         pinnedAnchors[anchorId] = nil
@@ -2261,14 +2278,19 @@ final class AppState {
         refreshPlan(now: now)
     }
 
-    /// "+10m" asks again in ten minutes. "Skip" lets this one go for now: a
-    /// planned anchor moves an hour later — the plan keeps trying to fit it
-    /// in — and anything else is left alone until it's over.
+    /// "+10m" asks again in ten minutes — an anchor, a workout say, moving
+    /// ten minutes later in the plan with it. "Skip" lets this one go for
+    /// now: a planned anchor moves an hour later — the plan keeps trying to
+    /// fit it in — and anything else is left alone until it's over.
     func skipPilotOffer(snooze: Bool, now: Date = Date()) {
         guard let offer = pilotOffer else { return }
         pilotOffer = nil
         if snooze {
-            pilotQuietUntil = now.addingTimeInterval(10 * 60)
+            if offer.block.source == .anchor, offer.block.id != Self.dayEndId,
+               let anchorId = offer.block.anchorId {
+                deferAnchor(anchorId, by: Self.snoozeDelay, now: now)
+            }
+            pilotQuietUntil = now.addingTimeInterval(Self.snoozeDelay)
         } else if offer.block.id == Self.dayEndId {
             // "Keep going": not asked again today.
             pilotQuietUntil = Calendar.current.date(byAdding: .day, value: 1,
