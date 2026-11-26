@@ -73,7 +73,7 @@ struct ActiveSessionBar: View {
 
     #if os(macOS)
     /// The phone's foot: the session in its own glass row, and under it the
-    /// tabs as one capsule across the row with + in a circle beside them.
+    /// tabs as one capsule at the left and + in a circle at the right.
     private var phoneFoot: some View {
         VStack(spacing: 10) {
             if hasCurrent {
@@ -81,7 +81,8 @@ struct ActiveSessionBar: View {
                     .frame(maxWidth: 460)
             }
             HStack(spacing: 10) {
-                AppTabBar(state: state, fillsRow: true)
+                AppTabBar(state: state, phoneSized: true)
+                Spacer(minLength: 0)
                 AddMenuButton(state: state)
                     .scaleEffect(AppTabBar.rowHeight / AddMenuButton.size)
                     .frame(width: AppTabBar.rowHeight, height: AppTabBar.rowHeight)
@@ -303,16 +304,18 @@ extension AppState {
     }
 }
 
-/// The app's tab bar, at the foot of the window or the phone: Home, the Day,
-/// and the habits while they're switched on, as one glass capsule of icons
-/// over their names, as Apple's own tab bar draws them — the names white,
+/// The app's tab bar, at the foot of the window or the phone: Home and the
+/// Day, as one glass capsule of icons over their names, as Apple's own tab
+/// bar draws them — the names white,
 /// the one showing in the accent colour on a darker pill. On the Mac a page
 /// Home's cards opened keeps Home lit, since it's Home's; on the phone
 /// tapping the tab already showing takes it back to its first page.
 struct AppTabBar: View {
     let state: AppState
-    /// The phone's: the capsule takes the row, its tabs sharing it out.
-    var fillsRow = false
+    /// The phone's: bigger tabs, the capsule hugging them at the row's left.
+    var phoneSized = false
+    /// A phone-sized tab's width.
+    static let phoneTabWidth: CGFloat = 84
     /// False where it already sits on a surface of its own — the Mac's bar.
     var drawsGlass = true
 
@@ -320,9 +323,9 @@ struct AppTabBar: View {
     static let rowHeight: CGFloat = 62
 
     var body: some View {
-        HStack(spacing: fillsRow ? 0 : 2) {
+        HStack(spacing: phoneSized ? 0 : 2) {
             ForEach(AppMode.tabs(state.preferences)) { page in
-                AppTabButton(page: page, isSelected: page == selected, fillsRow: fillsRow) {
+                AppTabButton(page: page, isSelected: page == selected, phoneSized: phoneSized) {
                     #if os(iOS)
                     state.selectTab(page)
                     #else
@@ -331,8 +334,7 @@ struct AppTabBar: View {
                 }
             }
         }
-        .padding(fillsRow ? 5 : 4)
-        .frame(maxWidth: fillsRow ? .infinity : nil)
+        .padding(phoneSized ? 5 : 4)
         .modifier(OptionalGlassPill(isOn: drawsGlass))
     }
 
@@ -348,26 +350,25 @@ struct AppTabBar: View {
 private struct AppTabButton: View {
     let page: AppMode
     let isSelected: Bool
-    let fillsRow: Bool
+    let phoneSized: Bool
     let action: () -> Void
     @State private var isHovered = false
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: fillsRow ? 2 : 3) {
+            VStack(spacing: phoneSized ? 2 : 3) {
                 Image(systemName: page.tabIcon)
                     .symbolVariant(isSelected ? .fill : .none)
-                    .font(.system(size: fillsRow ? 21 : 17, weight: .medium))
-                    .frame(height: fillsRow ? 26 : 20)
+                    .font(.system(size: phoneSized ? 21 : 17, weight: .medium))
+                    .frame(height: phoneSized ? 26 : 20)
                 Text(page.tabLabel)
-                    .font(.system(size: fillsRow ? 11 : 10, weight: .semibold))
+                    .font(.system(size: phoneSized ? 11 : 10, weight: .semibold))
                     .lineLimit(1)
                     .fixedSize()
             }
             .foregroundStyle(isSelected ? Theme.accent : labelColor)
-            .frame(maxWidth: fillsRow ? .infinity : nil)
-            .frame(width: fillsRow ? nil : 58,
-                   height: fillsRow ? AppTabBar.rowHeight - 10 : 44)
+            .frame(width: phoneSized ? AppTabBar.phoneTabWidth : 58,
+                   height: phoneSized ? AppTabBar.rowHeight - 10 : 44)
             .background(Capsule().fill(isSelected ? pill : .clear))
             .contentShape(Capsule())
         }
@@ -380,14 +381,14 @@ private struct AppTabButton: View {
     /// White on the phone, as Apple's bar writes its tabs; the Mac's quieter
     /// grey lifts as the pointer comes over it.
     private var labelColor: Color {
-        if fillsRow { return Theme.textPrimary }
+        if phoneSized { return Theme.textPrimary }
         return isHovered ? Theme.textPrimary : Theme.textSecondary
     }
 
     /// The tab showing, set into the glass: darker on the phone, as Apple's
     /// bar has it.
     private var pill: Color {
-        fillsRow ? Color.black.opacity(0.3) : Theme.controlHover
+        phoneSized ? Color.black.opacity(0.3) : Theme.controlHover
     }
 }
 

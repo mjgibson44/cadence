@@ -1,7 +1,7 @@
 #if os(iOS)
 import SwiftUI
 
-/// The phone's shell: each of the tabs — Home, the Day and the habits — its
+/// The phone's shell: each of the tabs — Home and the Day — its
 /// own navigation stack, under the system's navigation bars; and along the
 /// foot, one row of our own: the tabs in a glass capsule as Apple's bar draws
 /// them, and + in its own circle beside it — which Apple's bar won't do from
@@ -71,7 +71,7 @@ struct PhoneRootView: View {
     }
 }
 
-/// The phone's foot: the tabs' capsule filling the row and + beside it,
+/// The phone's foot: the tabs' capsule at the left and + at the right,
 /// with the running session above them.
 private struct PhoneFoot: View {
     @Bindable var state: AppState
@@ -90,7 +90,8 @@ private struct PhoneFoot: View {
                     .frame(maxWidth: 460)
             }
             HStack(spacing: 10) {
-                AppTabBar(state: state, fillsRow: true)
+                AppTabBar(state: state, phoneSized: true)
+                Spacer(minLength: 0)
                 PhoneAddButton(state: state)
             }
         }
