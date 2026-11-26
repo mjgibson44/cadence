@@ -90,9 +90,10 @@ struct ActiveSessionBar: View {
                     .scaleEffect(AppTabBar.rowHeight / AddMenuButton.size)
                     .frame(width: AppTabBar.rowHeight, height: AppTabBar.rowHeight)
             }
-            // On the session row's inset, so Home starts where the session's
-            // ring does.
-            .padding(.horizontal, 6)
+            // On the session row's insets, so the Home pill starts where the
+            // session's ring does and + ends where its X does.
+            .padding(.leading, SessionRow.leadingInset)
+            .padding(.trailing, SessionRow.trailingInset)
             .padding(.vertical, 8)
         }
         .frame(maxWidth: .infinity)
@@ -328,8 +329,8 @@ struct AppTabBar: View {
     /// The phone's: bigger tabs, the capsule hugging them at the row's left.
     var phoneSized = false
     /// A phone-sized tab's room either side of its word, and its narrowest.
-    static let phoneTabPadding: CGFloat = 12
-    static let phoneTabMinWidth: CGFloat = 56
+    static let phoneTabPadding: CGFloat = 20
+    static let phoneTabMinWidth: CGFloat = 76
     /// False where it already sits on a surface of its own — the Mac's bar.
     var drawsGlass = true
 
@@ -384,8 +385,7 @@ private struct AppTabButton: View {
                     .fixedSize()
             }
             .foregroundStyle(isSelected ? Theme.accent : labelColor)
-            // The phone's tabs as wide as their words, with the session row's
-            // inset either side, so Home's left edge meets the ring's.
+            // The phone's tabs as wide as their words, with room either side.
             .padding(.horizontal, phoneSized ? AppTabBar.phoneTabPadding : 0)
             .frame(minWidth: phoneSized ? AppTabBar.phoneTabMinWidth : 58)
             .frame(width: phoneSized ? nil : 58,

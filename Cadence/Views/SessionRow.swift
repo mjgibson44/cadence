@@ -91,6 +91,12 @@ struct SessionRow: View {
         .padding(.trailing, 10)
     }
 
+    /// Where the row's ring starts and its X ends, from the foot's edges, as
+    /// the solid foot lays it out — 6 points round the row, plus its own
+    /// padding — so the tabs and + under it can line up with them.
+    static let leadingInset: CGFloat = 6 + 12
+    static let trailingInset: CGFloat = 6 + 10
+
     /// The time left, and which way you're meant to be at the desk — so
     /// it's there at a glance rather than worked out from the button beside
     /// it — as an icon, with its word where there's room.

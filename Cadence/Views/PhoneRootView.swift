@@ -91,9 +91,10 @@ private struct PhoneFoot: View {
                     Spacer(minLength: 0)
                     PhoneAddButton(state: state)
                 }
-                // On the session row's inset, so Home starts where the
-                // session's ring does.
-                .padding(.horizontal, 6)
+                // On the session row's insets, so the Home pill starts where
+                // the session's ring does and + ends where its X does.
+                .padding(.leading, SessionRow.leadingInset)
+                .padding(.trailing, SessionRow.trailingInset)
                 .padding(.top, 8)
                 .padding(.bottom, 2)
             }
