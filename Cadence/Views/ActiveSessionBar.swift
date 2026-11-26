@@ -76,9 +76,9 @@ struct ActiveSessionBar: View {
     /// tabs as one capsule at the left and + in a circle at the right.
     private var phoneFoot: some View {
         VStack(spacing: 10) {
+            // Across the whole row, as wide as the tabs and + under it.
             if hasCurrent {
                 current(glass: true)
-                    .frame(maxWidth: 460)
             }
             HStack(spacing: 10) {
                 AppTabBar(state: state, phoneSized: true)
