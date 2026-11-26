@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The habits page: today's habits first, to tick off, then the last
+/// The habits page: the last week's habits first, to tick off, then the last
 /// twenty-eight days, as the Sleep page has its nights, and for them, top to
 /// bottom — each part under a rule: how the habits went overall, the grid of
 /// every habit's days, a graph of each day's ticks, and each habit's share of
@@ -8,8 +8,8 @@ import SwiftUI
 ///
 /// The grid is laid out as the habit widgets are: a row per habit — its icon
 /// and name, its days as cells in its own colour, today's the last of them,
-/// its streak. It only shows: habits are ticked off in Today's Habits above
-/// it, or on the Day page.
+/// its streak. It only shows: habits are ticked off in the week's checklist
+/// above it, or on the Day page.
 struct HabitView: View {
     @Bindable var state: AppState
 
@@ -59,13 +59,14 @@ struct HabitView: View {
                                         sleepStore: state.sleepStore, today: now)
         VStack(alignment: .leading, spacing: 0) {
             // Headed as every other part of the page is.
-            Text("Today's Habits")
+            Text("Last \(HabitWeekChecklist.dayCount) days")
                 .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(Theme.textPrimary)
                 .padding(.horizontal, Self.gutter)
                 .padding(.bottom, 12)
 
-            DayHabitList(state: state, day: Calendar.current.startOfDay(for: now))
+            HabitWeekChecklist(state: state, habits: habits,
+                               days: TrailingRows.row(days: HabitWeekChecklist.dayCount, today: now).days)
                 .padding(.horizontal, Self.gutter)
 
             rule
@@ -211,6 +212,67 @@ private struct HabitShares: View {
                 }
             }
         }
+    }
+}
+
+/// The last week's habits to tick off: a row per habit — its icon and name,
+/// then a box a day, today's the last — under a row naming each day. A day
+/// missed this week can be ticked here without going to it on the Day page.
+struct HabitWeekChecklist: View {
+    let state: AppState
+    let habits: [Habit]
+    /// Oldest first, ending today.
+    let days: [DayRow]
+
+    static let dayCount = 7
+    static let boxGap: CGFloat = 6
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DayLayout.listRowGap) {
+            HStack(spacing: DayLayout.iconGap) {
+                Spacer(minLength: 0)
+                HStack(spacing: Self.boxGap) {
+                    ForEach(days) { day in
+                        dayHeading(day)
+                    }
+                }
+            }
+            ForEach(habits) { habit in
+                HStack(spacing: DayLayout.iconGap) {
+                    TypeIcon(symbol: habit.icon, size: DayLayout.iconWidth)
+                        .foregroundStyle(habit.color)
+                        .frame(width: DayLayout.iconWidth)
+                    Text(habit.name)
+                        .font(.system(size: 15))
+                        .foregroundStyle(Theme.textPrimary)
+                        .lineLimit(1)
+                    Spacer(minLength: 8)
+                    HStack(spacing: Self.boxGap) {
+                        ForEach(days) { day in
+                            CheckBox(isOn: Binding(
+                                get: { state.habitStore.isCompleted(habit.id, on: day.key) },
+                                set: { state.habitStore.setCompleted($0, habitId: habit.id, on: day.key) }
+                            ), tint: habit.color)
+                            .accessibilityLabel("\(habit.name), \(day.date.formatted(.dateTime.weekday(.wide).month(.wide).day()))")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// A day's initial over its date, today's in full ink.
+    private func dayHeading(_ day: DayRow) -> some View {
+        VStack(spacing: 1) {
+            Text(day.weekdayLetter)
+                .font(.system(size: 11, weight: .semibold))
+            Text("\(day.dayNumber)")
+                .font(.system(size: 13, weight: day.isToday ? .bold : .medium))
+                .monospacedDigit()
+        }
+        .foregroundStyle(day.isToday ? Theme.textPrimary : Theme.textSecondary)
+        .frame(width: DayLayout.habitBoxSize)
+        .accessibilityHidden(true)
     }
 }
 

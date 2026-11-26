@@ -1,8 +1,7 @@
 import SwiftUI
 
 /// One day's habits, each with the box that ticks it off and the streak it
-/// stands at. The Day page's Habits tab, and the top of the Habits page as
-/// Today's Habits.
+/// stands at. The Day page's Habits section.
 struct DayHabitList: View {
     let state: AppState
     let day: Date
