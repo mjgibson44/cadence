@@ -56,8 +56,7 @@ enum ScreenshotDemo {
         }
         switch page {
         case "day": state.showTab(.day)
-        case "habit": state.showTab(.habit)
-        case "sleep", "notes", "summary":
+        case "habit", "sleep", "notes", "summary":
             let mode = AppMode(rawValue: page!)!
             #if os(iOS)
             state.tab = .home

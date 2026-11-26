@@ -32,17 +32,20 @@ final class AppTabsTests: XCTestCase {
 
     // MARK: - Tabs
 
-    func testTheTabsFollowThePartsSwitchedOn() {
+    func testTheTabsAreHomeAndTheDay() {
         let preferences = PreferencesStore(persisted: false)
-        XCTAssertEqual(AppMode.tabs(preferences), [.home, .day, .habit])
+        XCTAssertEqual(AppMode.tabs(preferences), [.home, .day])
         preferences.habitsEnabled = false
         XCTAssertEqual(AppMode.tabs(preferences), [.home, .day])
+        XCTAssertFalse(AppMode.habit.isTab, "the habits open from Home")
         XCTAssertFalse(AppMode.sleep.isTab, "the nights open from Home")
     }
 
     func testTheDaysSectionsFollowThePartsSwitchedOn() {
         let preferences = PreferencesStore(persisted: false)
         XCTAssertEqual(DaySection.available(preferences), [.sessions, .habits, .notes, .sleep])
+        XCTAssertEqual(DaySection.available(preferences, isToday: true),
+                       [.planner, .sessions, .habits, .notes, .sleep], "the planner heads today")
         preferences.sleepEnabled = false
         preferences.habitsEnabled = false
         XCTAssertEqual(DaySection.available(preferences), [.sessions, .notes])

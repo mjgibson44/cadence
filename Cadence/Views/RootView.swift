@@ -1,7 +1,7 @@
 import SwiftUI
 
 #if os(macOS)
-/// The Mac's window: Home, the Day and the habits a tab apiece in the bar
+/// The Mac's window: Home and the Day a tab apiece in the bar
 /// along the window's foot, with the running session in its middle and + at
 /// its right; the other pages Home's cards open with the way back in their
 /// bar; Search and Settings in the bar's corner on every page; and floating
@@ -39,7 +39,8 @@ struct RootView: View {
                         EmptyView()
                     case .habit:
                         WindowTopBar(state: state, title: state.mode.label,
-                                     onEdit: { state.openUtility(.habits) })
+                                     onEdit: { state.openUtility(.habits) },
+                                     onBack: { state.mode = .home })
                     case let page where page.isTab:
                         // The tab bar at the foot is the way between these.
                         WindowTopBar(state: state, title: page.label)

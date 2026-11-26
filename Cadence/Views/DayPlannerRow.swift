@@ -1,29 +1,20 @@
 import SwiftUI
 
-/// Today's planner in one line at the head of the Day page's sessions: whether
-/// it's running, and the way to change that — Start when it isn't, Edit and
-/// End when it is.
+/// Today's planner, the body of the Day page's own Day planner section:
+/// whether it's running, and the way to change that — Start when it isn't,
+/// Edit and End when it is.
 struct DayPlannerStatusRow: View {
     let state: AppState
     var now: Date = Date()
 
     var body: some View {
         let status = state.dayPlannerStatus(now: now)
-        HStack(alignment: .center, spacing: DayLayout.iconGap) {
-            Image(systemName: Self.isOn(status) ? "sunrise.fill" : "sunrise")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Self.isOn(status) ? Theme.accent : Theme.textTertiary)
-                .frame(width: DayLayout.iconWidth)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Day planner")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Theme.textPrimary)
-                Text(Self.detail(status))
-                    .font(.system(size: 14))
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
-            }
-            .layoutPriority(1)
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(Self.detail(status))
+                .font(.system(size: 15))
+                .foregroundStyle(Self.isOn(status) ? Theme.textPrimary : Theme.textSecondary)
+                .lineLimit(1)
+                .layoutPriority(1)
             Spacer(minLength: 8)
             HStack(spacing: 14) {
                 ForEach(actions(status), id: \.title) { action in

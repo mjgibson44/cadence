@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The pages: Home, the first page; the Day and the habits, which sit beside
-/// it in the tab bar along the app's foot; and the pages Home's cards open —
+/// The pages: Home, the first page; the Day, which sits beside it in the tab
+/// bar along the app's foot; and the pages Home's cards open — the habits,
 /// the nights, the last twenty-eight days' sessions, every note, and the
 /// Summary of everything on record. The windows roll, ending today, rather
 /// than running calendar weeks and months, so only the Day page and the
@@ -22,14 +22,14 @@ enum AppMode: String, CaseIterable, Identifiable, Hashable {
         }
     }
 
-    /// The tab bar's pages: Home, the Day, and the habits while they're
-    /// switched on. Everything else — the nights among them — opens from
-    /// Home.
+    /// The tab bar's pages: Home and the Day. Everything else — the habits
+    /// and the nights among them — opens from Home's cards, with the way
+    /// back in its bar.
     static func tabs(_ preferences: PreferencesStore) -> [AppMode] {
-        [.home, .day] + (preferences.habitsEnabled ? [.habit] : [])
+        [.home, .day]
     }
 
-    var isTab: Bool { [.home, .day, .habit].contains(self) }
+    var isTab: Bool { [.home, .day].contains(self) }
 
     /// What the tab bar calls it: "Day" rather than "Today", since the page
     /// steps back through every other day too.

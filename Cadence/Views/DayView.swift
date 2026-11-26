@@ -309,6 +309,7 @@ extension View {
 /// The parts of the Day page's list, top to bottom, each under its own
 /// heading with a rule between it and the next.
 enum DaySection: String, CaseIterable, Identifiable {
+    case planner = "Day planner"
     case sessions = "Sessions"
     case habits = "Habits"
     case notes = "Notes"
@@ -318,10 +319,12 @@ enum DaySection: String, CaseIterable, Identifiable {
 
     /// The sections the parts in use leave. The timeline stays whatever's
     /// off — it carries the wakeup and the calendar too — but is only called
-    /// Sessions while there are sessions to call it after.
-    static func available(_ preferences: PreferencesStore) -> [DaySection] {
+    /// Sessions while there are sessions to call it after. The Day planner
+    /// heads the list on today only, while sessions are on.
+    static func available(_ preferences: PreferencesStore, isToday: Bool = false) -> [DaySection] {
         allCases.filter {
             switch $0 {
+            case .planner: isToday && preferences.sessionsEnabled
             case .habits: preferences.habitsEnabled
             case .sleep: preferences.sleepEnabled
             default: true
@@ -355,7 +358,7 @@ struct DayEntryList: View {
     var now: Date? = nil
 
     var body: some View {
-        let sections = DaySection.available(state.preferences)
+        let sections = DaySection.available(state.preferences, isToday: now != nil)
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(sections.enumerated()), id: \.element) { index, section in
                 if index > 0 {
@@ -380,6 +383,7 @@ struct DayEntryList: View {
                 }
                 .padding(.bottom, 12)
                 switch section {
+                case .planner: if let now { DayPlannerStatusRow(state: state, now: now) }
                 case .sessions: sessionsList
                 case .habits: DayHabitList(state: state, day: day)
                 case .notes: notesList
@@ -390,17 +394,13 @@ struct DayEntryList: View {
         .padding(DayLayout.gutter)
     }
 
-    /// The day as blocks — on today, under the planner's state. Notes
-    /// written on their own are the Notes section's.
+    /// The day as blocks. Notes written on their own are the Notes
+    /// section's.
     @ViewBuilder
     private var sessionsList: some View {
         let sessions = (stats?.sessionLog ?? []).filter { !$0.isNote }
         let items = DaySummary.dayItems(entries: sessions, wake: wakeDate, bed: bedDate,
                                         planned: planned, active: active)
-        if let now, state.preferences.sessionsEnabled {
-            DayPlannerStatusRow(state: state, now: now)
-                .padding(.bottom, 18)
-        }
         if items.isEmpty {
             emptyText(state.preferences.sessionsEnabled ? "No sessions yet." : "Nothing yet.")
         } else {
