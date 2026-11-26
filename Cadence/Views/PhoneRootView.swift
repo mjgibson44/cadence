@@ -80,7 +80,7 @@ private struct PhoneFoot: View {
                         .padding(.horizontal, 6)
                         .padding(.vertical, 4)
                     rule
-                } else if state.remoteLive != nil {
+                } else if state.showsElsewhereRow() {
                     ElsewhereRow(state: state, drawsGlass: false)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 4)
@@ -91,7 +91,9 @@ private struct PhoneFoot: View {
                     Spacer(minLength: 0)
                     PhoneAddButton(state: state)
                 }
-                .padding(.horizontal, 16)
+                // On the session row's inset, so Home starts where the
+                // session's ring does.
+                .padding(.horizontal, 6)
                 .padding(.top, 8)
                 .padding(.bottom, 2)
             }

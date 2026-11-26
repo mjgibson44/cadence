@@ -90,7 +90,9 @@ struct ActiveSessionBar: View {
                     .scaleEffect(AppTabBar.rowHeight / AddMenuButton.size)
                     .frame(width: AppTabBar.rowHeight, height: AppTabBar.rowHeight)
             }
-            .padding(.horizontal, 12)
+            // On the session row's inset, so Home starts where the session's
+            // ring does.
+            .padding(.horizontal, 6)
             .padding(.vertical, 8)
         }
         .frame(maxWidth: .infinity)
@@ -128,7 +130,7 @@ struct ActiveSessionBar: View {
 
     /// Whether the session's place has anything in it.
     private var hasCurrent: Bool {
-        state.activeSession != nil || state.dayRunElsewhere() != nil
+        state.activeSession != nil || state.showsElsewhereRow()
             || (state.pilotOffer == nil && !state.isDayEnded && state.suggestedNextSession() != nil)
     }
 
@@ -141,7 +143,7 @@ struct ActiveSessionBar: View {
     @ViewBuilder private func current(glass: Bool) -> some View {
         if state.activeSession != nil {
             SessionRow(state: state, drawsGlass: glass)
-        } else if state.dayRunElsewhere() != nil {
+        } else if state.showsElsewhereRow() {
             ElsewhereRow(state: state, drawsGlass: glass)
         } else if state.pilotOffer == nil, !state.isDayEnded,
                   let suggestion = state.suggestedNextSession() {
@@ -325,8 +327,9 @@ struct AppTabBar: View {
     let state: AppState
     /// The phone's: bigger tabs, the capsule hugging them at the row's left.
     var phoneSized = false
-    /// A phone-sized tab's width.
-    static let phoneTabWidth: CGFloat = 84
+    /// A phone-sized tab's room either side of its word, and its narrowest.
+    static let phoneTabPadding: CGFloat = 12
+    static let phoneTabMinWidth: CGFloat = 56
     /// False where it already sits on a surface of its own — the Mac's bar.
     var drawsGlass = true
 
@@ -345,7 +348,10 @@ struct AppTabBar: View {
                 }
             }
         }
-        .padding(phoneSized ? 5 : 4)
+        .padding(.vertical, phoneSized ? 5 : 4)
+        // On a bar of its own the first tab starts at the bar's edge; in
+        // glass it keeps clear of the capsule's.
+        .padding(.horizontal, drawsGlass ? (phoneSized ? 5 : 4) : 0)
         .modifier(OptionalGlassPill(isOn: drawsGlass))
     }
 
@@ -378,7 +384,11 @@ private struct AppTabButton: View {
                     .fixedSize()
             }
             .foregroundStyle(isSelected ? Theme.accent : labelColor)
-            .frame(width: phoneSized ? AppTabBar.phoneTabWidth : 58,
+            // The phone's tabs as wide as their words, with the session row's
+            // inset either side, so Home's left edge meets the ring's.
+            .padding(.horizontal, phoneSized ? AppTabBar.phoneTabPadding : 0)
+            .frame(minWidth: phoneSized ? AppTabBar.phoneTabMinWidth : 58)
+            .frame(width: phoneSized ? nil : 58,
                    height: phoneSized ? AppTabBar.rowHeight - 10 : 44)
             .background(Capsule().fill(isSelected ? pill : .clear))
             .contentShape(Capsule())

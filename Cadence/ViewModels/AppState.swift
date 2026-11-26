@@ -1688,6 +1688,12 @@ final class AppState {
         refreshPlan()
     }
 
+    /// Whether the foot has something to show from the device running the
+    /// day: its session, or its plan — what `ElsewhereRow` draws.
+    func showsElsewhereRow(now: Date = Date()) -> Bool {
+        remoteSession(now: now) != nil || dayRunElsewhere(now: now).map { !$0.blocks.isEmpty } == true
+    }
+
     /// The session running elsewhere, as this device shows it: today's, not
     /// long abandoned in overtime, on the device that holds the day, and only
     /// while this one isn't running one of its own — which, being here, is
