@@ -75,6 +75,12 @@ enum DayLayout {
         2 * gutter + labelWidth + labelGap + gridWidth(cells: cells)
     }
 
+    /// Room before the grid that centres the grid and the list together on
+    /// a page wider than the two of them need; none on a narrower one.
+    static func leadingInset(pageWidth: CGFloat, cells: Int) -> CGFloat {
+        max(0, (pageWidth - timelineColumnWidth(cells: cells) - maxListWidth - gutter) / 2)
+    }
+
     /// The finer grain only while the list still has room to read.
     static func cells(pageWidth: CGFloat) -> Int {
         pageWidth - timelineColumnWidth(cells: fineCells) >= minListWidth
@@ -140,15 +146,17 @@ struct DayColumns: View {
         let stats = state.stats(forDayKey: dayKey)
         let isToday = day == Calendar.current.startOfDay(for: now)
 
-        // Capped, then centred in whatever the timeline column left: the
-        // rows keep their width on a wide window instead of stretching,
-        // and the scroller still runs down the page's right edge.
+        // Capped, the rows keeping their width on a wide window instead of
+        // stretching, and the grid and the list centred on the page as one,
+        // the grid right beside the list rather than off at the window's
+        // left edge. The scroller still runs down the page's right edge.
+        let inset = DayLayout.leadingInset(pageWidth: pageWidth, cells: cells)
         let list = DayEntryList(state: state, day: day, dayKey: dayKey, stats: stats,
                                 planned: isToday ? state.upcomingPlan(now: now) : [],
                                 active: isToday ? state.liveSession(now: now) : nil,
                                 now: isToday ? now : nil)
             .frame(maxWidth: DayLayout.maxListWidth, alignment: .leading)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: .leading)
         let scroller = Group {
             if scrolls {
                 ScrollView { list }
@@ -174,6 +182,7 @@ struct DayColumns: View {
                 visibleMinutes: visibleMinutes
             )
             .frame(width: columnWidth, alignment: .trailing)
+            .padding(.leading, inset)
 
             scroller
         }
