@@ -270,14 +270,38 @@ struct MorningSheet: View {
         }
     }
 
-    /// No workout today, or one just before or just after lunch.
+    /// No workout today, or one just before or just after lunch: one
+    /// control, its three answers side by side.
     private var workoutRow: some View {
         FlowLayout(spacing: 10) {
-            ForEach(DaySetup.Workout.allCases) { option in
-                optionChip(option.label, selected: setup.workout == option) {
-                    setup.setWorkout(option)
+            Text("Workout")
+                .font(.system(size: 15))
+                .foregroundStyle(Theme.textSecondary)
+                .frame(minHeight: Theme.controlHeight)
+            HStack(spacing: 2) {
+                ForEach(DaySetup.Workout.allCases) { option in
+                    let selected = setup.workout == option
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.15)) { setup.setWorkout(option) }
+                    } label: {
+                        Text(option.segmentLabel)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(selected ? Theme.onFill : Theme.textPrimary)
+                            .lineLimit(1)
+                            .fixedSize()
+                            .padding(.horizontal, 11)
+                            .frame(height: Theme.controlHeight - 6)
+                            .background(Capsule().fill(selected ? Theme.accent : .clear))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
                 }
             }
+            .padding(3)
+            .background(Capsule().fill(Theme.control))
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Workout")
         }
     }
 
@@ -302,19 +326,6 @@ struct MorningSheet: View {
                 ChipButton(label: "Usual times") { setup = usual }
             }
         }
-    }
-
-    private func optionChip(_ label: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(label)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(selected ? Theme.onFill : Theme.textPrimary)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 9)
-                .background(Capsule().fill(selected ? Theme.accent : Theme.control))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
     }
 
     @ViewBuilder

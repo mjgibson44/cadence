@@ -16,6 +16,11 @@ struct DaySetup: Codable, Equatable {
             case .afterLunch: "After lunch"
             }
         }
+
+        /// Its word in the morning sheet's Workout control.
+        var segmentLabel: String {
+            self == .none ? "None" : label
+        }
     }
 
     var workout: Workout
