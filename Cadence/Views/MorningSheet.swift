@@ -39,7 +39,7 @@ struct MorningSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Day Planner")
+                Text("Planner for \(Date().formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))")
                     .font(.system(size: 22, weight: .bold))
                     .foregroundStyle(Theme.textPrimary)
                     .scalableTitle()
@@ -144,19 +144,14 @@ struct MorningSheet: View {
     var content: some View {
         let plan = state.previewPlan(for: choice, endMinute: endMinute, setup: setup)
         return VStack(alignment: .leading, spacing: 0) {
-            Text(Date().formatted(.dateTime.weekday(.wide).month(.wide).day()))
-                .font(.system(size: 17))
-                .foregroundStyle(Theme.textSecondary)
-                .padding(.bottom, 14)
-
             statusSection
 
-            finishRow
-                .padding(.bottom, 14)
-            workoutRow
-                .padding(.bottom, 14)
-            timesRow
-                .padding(.bottom, 24)
+            VStack(alignment: .leading, spacing: 12) {
+                finishRow
+                lunchRow
+                workoutRow
+            }
+            .padding(.bottom, 24)
             ForEach(plan.notes) { note in
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: "exclamationmark.triangle.fill")
@@ -194,19 +189,34 @@ struct MorningSheet: View {
     /// way back to that once you have.
     private var finishRow: some View {
         let usual = state.template(for: choice.dayType).endMinute
-        return FlowLayout(spacing: 10) {
-            TimeOfDayField(caption: "Finish by", minute: Binding(
+        return labeledRow("Finish by") {
+            TimeOfDayField(minute: Binding(
                 get: { endMinute ?? usual },
                 set: { endMinute = $0 == usual ? nil : $0 }
             ))
             .accessibilityLabel("Finish today by")
             if let endMinute, endMinute != usual {
-                ChipButton(label: "Usual time, \(TimeFormatting.compactClock(minutesFromMidnight: usual))") {
+                ChipButton(label: "Usual, \(TimeFormatting.compactClock(minutesFromMidnight: usual))") {
                     self.endMinute = nil
                 }
             }
         }
     }
+
+    /// A setting's name on the left, in a column of its own so the controls
+    /// line up, and its controls beside it.
+    private func labeledRow<Controls: View>(_ label: String,
+                                            @ViewBuilder controls: () -> Controls) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            Text(label)
+                .font(.system(size: 15))
+                .foregroundStyle(Theme.textSecondary)
+                .frame(width: Self.labelWidth, alignment: .leading)
+            FlowLayout(spacing: 10) { controls() }
+        }
+    }
+
+    static let labelWidth: CGFloat = 68
 
     /// Today's events the plan leaves out, and why — collapsed to a line
     /// until asked, and each one teachable when its reason is only a guess.
@@ -270,14 +280,10 @@ struct MorningSheet: View {
         }
     }
 
-    /// No workout today, or one just before or just after lunch: one
-    /// control, its three answers side by side.
+    /// No workout today, or one just before or just after lunch — one
+    /// control, its three answers side by side — and when it starts.
     private var workoutRow: some View {
-        FlowLayout(spacing: 10) {
-            Text("Workout")
-                .font(.system(size: 15))
-                .foregroundStyle(Theme.textSecondary)
-                .frame(minHeight: Theme.controlHeight)
+        labeledRow("Workout") {
             HStack(spacing: 2) {
                 ForEach(DaySetup.Workout.allCases) { option in
                     let selected = setup.workout == option
@@ -285,11 +291,11 @@ struct MorningSheet: View {
                         withAnimation(.easeInOut(duration: 0.15)) { setup.setWorkout(option) }
                     } label: {
                         Text(option.segmentLabel)
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(selected ? Theme.onFill : Theme.textPrimary)
                             .lineLimit(1)
                             .fixedSize()
-                            .padding(.horizontal, 11)
+                            .padding(.horizontal, 9)
                             .frame(height: Theme.controlHeight - 6)
                             .background(Capsule().fill(selected ? Theme.accent : .clear))
                             .contentShape(Capsule())
@@ -302,26 +308,26 @@ struct MorningSheet: View {
             .background(Capsule().fill(Theme.control))
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Workout")
-        }
-    }
-
-    /// When lunch and the workout start, and the way back to the ideal
-    /// day's once either has moved.
-    private var timesRow: some View {
-        let usual = state.usualSetup(for: choice.dayType)
-        return FlowLayout(spacing: 10) {
-            TimeOfDayField(caption: "Lunch", minute: Binding(
-                get: { setup.lunchMinute },
-                set: { setup.setLunchMinute($0) }
-            ))
-            .accessibilityLabel("Lunch at")
             if setup.workout != .none {
-                TimeOfDayField(caption: "Workout", minute: Binding(
+                TimeOfDayField(minute: Binding(
                     get: { setup.workoutMinute },
                     set: { setup.setWorkoutMinute($0) }
                 ))
                 .accessibilityLabel("Workout at")
             }
+        }
+    }
+
+    /// When lunch starts, and the way back to the ideal day's lunch and
+    /// workout once either has moved.
+    private var lunchRow: some View {
+        let usual = state.usualSetup(for: choice.dayType)
+        return labeledRow("Lunch") {
+            TimeOfDayField(minute: Binding(
+                get: { setup.lunchMinute },
+                set: { setup.setLunchMinute($0) }
+            ))
+            .accessibilityLabel("Lunch at")
             if setup != usual {
                 ChipButton(label: "Usual times") { setup = usual }
             }
