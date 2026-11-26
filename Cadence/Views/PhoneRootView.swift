@@ -1,7 +1,7 @@
 #if os(iOS)
 import SwiftUI
 
-/// The phone's shell: each of the tabs — Home, the Day and the habits — its
+/// The phone's shell: each of the tabs — Home and the Day — its
 /// own navigation stack, under the system's navigation bars; and along the
 /// foot, one row of our own: the tabs in a glass capsule as Apple's bar draws
 /// them, and + in its own circle beside it — which Apple's bar won't do from
@@ -44,16 +44,6 @@ struct PhoneRootView: View {
         .environment(\.phoneFootInset, isKeyboardUp ? 0 : footHeight + Self.footClearance)
         .overlay(alignment: .bottom) {
             if !isKeyboardUp {
-                // The page fading into its own colour under the foot.
-                LinearGradient(colors: [Theme.background.opacity(0), Theme.background.opacity(0.9)],
-                               startPoint: .top, endPoint: .bottom)
-                    .frame(height: footHeight + 32)
-                    .ignoresSafeArea(edges: .bottom)
-                    .allowsHitTesting(false)
-            }
-        }
-        .overlay(alignment: .bottom) {
-            if !isKeyboardUp {
                 PhoneFoot(state: state)
                     .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { footHeight = $0 }
             }
@@ -71,8 +61,9 @@ struct PhoneRootView: View {
     }
 }
 
-/// The phone's foot: the tabs' capsule filling the row and + beside it,
-/// with the running session above them.
+/// The phone's foot: a solid bar across the screen's foot, as the Mac's is —
+/// the running session in its own row, a rule, then the tabs at the left and
+/// + at the right — with anything needing an answer floating above it.
 private struct PhoneFoot: View {
     @Bindable var state: AppState
 
@@ -82,24 +73,43 @@ private struct PhoneFoot: View {
             // the app is open; put away, they arrive as notifications.
             DayPromptBanners(state: state)
                 .frame(maxWidth: 460)
-            if state.activeSession != nil {
-                SessionRow(state: state)
-                    .frame(maxWidth: 460)
-            } else if state.remoteLive != nil {
-                ElsewhereRow(state: state)
-                    .frame(maxWidth: 460)
+                .padding(.horizontal, 20)
+            VStack(spacing: 0) {
+                if state.activeSession != nil {
+                    SessionRow(state: state, drawsGlass: false)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 4)
+                    rule
+                } else if state.showsElsewhereRow() {
+                    ElsewhereRow(state: state, drawsGlass: false)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 4)
+                    rule
+                }
+                HStack(spacing: 10) {
+                    AppTabBar(state: state, phoneSized: true, drawsGlass: false)
+                    Spacer(minLength: 0)
+                    PhoneAddButton(state: state)
+                }
+                // On the session row's insets, so the Home pill starts where
+                // the session's ring does and + ends where its X does.
+                .padding(.leading, SessionRow.leadingInset)
+                .padding(.trailing, SessionRow.trailingInset)
+                .padding(.top, 8)
+                .padding(.bottom, 2)
             }
-            HStack(spacing: 10) {
-                AppTabBar(state: state, fillsRow: true)
-                PhoneAddButton(state: state)
-            }
+            .frame(maxWidth: .infinity)
+            .background(ActiveSessionBar.barColor.ignoresSafeArea(edges: .bottom))
+            .overlay(alignment: .top) { rule }
         }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 2)
+    }
+
+    private var rule: some View {
+        Rectangle().fill(Theme.divider).frame(height: 1)
     }
 }
 
-/// +: a glass circle the capsule's height, apart from the tabs, opening the
+/// +: a circle the capsule's height, apart from the tabs, opening the
 /// menu of everything there is to add — and, turned a quarter of the way
 /// round to ×, shutting it again.
 private struct PhoneAddButton: View {
@@ -115,10 +125,10 @@ private struct PhoneAddButton: View {
                 .rotationEffect(.degrees(state.isAddMenuOpen ? 45 : 0))
                 .animation(.spring(duration: 0.32, bounce: 0.2), value: state.isAddMenuOpen)
                 .frame(width: AppTabBar.rowHeight, height: AppTabBar.rowHeight)
+                .background(Circle().fill(Theme.control))
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .glassPill(in: Circle())
         .accessibilityLabel(state.isAddMenuOpen ? "Close" : "Add")
     }
 }

@@ -113,9 +113,10 @@ struct PromptPanelView: View {
                     ChipButton(label: text.action, prominent: true, tint: state.promptColor(for: offer)) {
                         state.acceptPilotOffer()
                     }
-                    // An anchor's Skip already means "later", so it offers Not
-                    // today in place of +10m.
+                    // An anchor — a workout, lunch — can be put off ten minutes,
+                    // put off for longer, or dropped for today.
                     if state.offersNotToday(for: offer) {
+                        ChipButton(label: "+10m") { state.skipPilotOffer(snooze: true) }
                         ChipButton(label: "Skip") { state.skipPilotOffer(snooze: false) }
                         ChipButton(label: "Not today") { state.dropPilotOffer() }
                     } else {

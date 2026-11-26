@@ -75,6 +75,12 @@ enum DayLayout {
         2 * gutter + labelWidth + labelGap + gridWidth(cells: cells)
     }
 
+    /// Room before the grid that centres the grid and the list together on
+    /// a page wider than the two of them need; none on a narrower one.
+    static func leadingInset(pageWidth: CGFloat, cells: Int) -> CGFloat {
+        max(0, (pageWidth - timelineColumnWidth(cells: cells) - maxListWidth - gutter) / 2)
+    }
+
     /// The finer grain only while the list still has room to read.
     static func cells(pageWidth: CGFloat) -> Int {
         pageWidth - timelineColumnWidth(cells: fineCells) >= minListWidth
@@ -140,15 +146,17 @@ struct DayColumns: View {
         let stats = state.stats(forDayKey: dayKey)
         let isToday = day == Calendar.current.startOfDay(for: now)
 
-        // Capped, then centred in whatever the timeline column left: the
-        // rows keep their width on a wide window instead of stretching,
-        // and the scroller still runs down the page's right edge.
+        // Capped, the rows keeping their width on a wide window instead of
+        // stretching, and the grid and the list centred on the page as one,
+        // the grid right beside the list rather than off at the window's
+        // left edge. The scroller still runs down the page's right edge.
+        let inset = DayLayout.leadingInset(pageWidth: pageWidth, cells: cells)
         let list = DayEntryList(state: state, day: day, dayKey: dayKey, stats: stats,
                                 planned: isToday ? state.upcomingPlan(now: now) : [],
                                 active: isToday ? state.liveSession(now: now) : nil,
                                 now: isToday ? now : nil)
             .frame(maxWidth: DayLayout.maxListWidth, alignment: .leading)
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, alignment: .leading)
         let scroller = Group {
             if scrolls {
                 ScrollView { list }
@@ -174,6 +182,7 @@ struct DayColumns: View {
                 visibleMinutes: visibleMinutes
             )
             .frame(width: columnWidth, alignment: .trailing)
+            .padding(.leading, inset)
 
             scroller
         }
@@ -309,6 +318,7 @@ extension View {
 /// The parts of the Day page's list, top to bottom, each under its own
 /// heading with a rule between it and the next.
 enum DaySection: String, CaseIterable, Identifiable {
+    case planner = "Day planner"
     case sessions = "Sessions"
     case habits = "Habits"
     case notes = "Notes"
@@ -318,10 +328,12 @@ enum DaySection: String, CaseIterable, Identifiable {
 
     /// The sections the parts in use leave. The timeline stays whatever's
     /// off — it carries the wakeup and the calendar too — but is only called
-    /// Sessions while there are sessions to call it after.
-    static func available(_ preferences: PreferencesStore) -> [DaySection] {
+    /// Sessions while there are sessions to call it after. The Day planner
+    /// heads the list on today only, while sessions are on.
+    static func available(_ preferences: PreferencesStore, isToday: Bool = false) -> [DaySection] {
         allCases.filter {
             switch $0 {
+            case .planner: isToday && preferences.sessionsEnabled
             case .habits: preferences.habitsEnabled
             case .sleep: preferences.sleepEnabled
             default: true
@@ -355,7 +367,7 @@ struct DayEntryList: View {
     var now: Date? = nil
 
     var body: some View {
-        let sections = DaySection.available(state.preferences)
+        let sections = DaySection.available(state.preferences, isToday: now != nil)
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(sections.enumerated()), id: \.element) { index, section in
                 if index > 0 {
@@ -380,6 +392,7 @@ struct DayEntryList: View {
                 }
                 .padding(.bottom, 12)
                 switch section {
+                case .planner: if let now { DayPlannerStatusRow(state: state, now: now) }
                 case .sessions: sessionsList
                 case .habits: DayHabitList(state: state, day: day)
                 case .notes: notesList
@@ -390,17 +403,13 @@ struct DayEntryList: View {
         .padding(DayLayout.gutter)
     }
 
-    /// The day as blocks — on today, under the planner's state. Notes
-    /// written on their own are the Notes section's.
+    /// The day as blocks. Notes written on their own are the Notes
+    /// section's.
     @ViewBuilder
     private var sessionsList: some View {
         let sessions = (stats?.sessionLog ?? []).filter { !$0.isNote }
         let items = DaySummary.dayItems(entries: sessions, wake: wakeDate, bed: bedDate,
                                         planned: planned, active: active)
-        if let now, state.preferences.sessionsEnabled {
-            DayPlannerStatusRow(state: state, now: now)
-                .padding(.bottom, 18)
-        }
         if items.isEmpty {
             emptyText(state.preferences.sessionsEnabled ? "No sessions yet." : "Nothing yet.")
         } else {
