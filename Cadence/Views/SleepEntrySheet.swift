@@ -130,9 +130,28 @@ struct SleepEntryContent: View {
                 keyPath: \.wakeMinutes,
                 fallback: 420
             )
+            totalRow(entry?.nightDurationMinutes)
             notesQuestion
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// How long the night was, once both ends are in — and updating as
+    /// either is dragged.
+    private func totalRow(_ minutes: Int?) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text("Total sleep")
+                .font(.system(size: 17))
+                .foregroundStyle(Theme.textSecondary)
+            Spacer(minLength: 8)
+            Text(minutes.map(TimeFormatting.durationLabel) ?? "—")
+                .font(.system(size: 22, weight: .bold))
+                .monospacedDigit()
+                .foregroundStyle(minutes == nil ? Theme.textTertiary : Theme.textPrimary)
+                .contentTransition(.numericText())
+                .animation(.easeInOut(duration: 0.15), value: minutes)
+        }
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: - Thoughts

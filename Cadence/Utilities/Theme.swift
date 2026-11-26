@@ -220,7 +220,8 @@ struct SheetFooter: View {
                 Text(cancelLabel)
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Theme.textPrimary)
-                    .frame(maxWidth: .infinity)
+                    .padding(.horizontal, Self.labelPadding)
+                    .frame(minWidth: Self.minWidth)
                     .frame(height: Self.height)
                     .background(Capsule().fill(Theme.control))
                     .contentShape(Capsule())
@@ -236,7 +237,8 @@ struct SheetFooter: View {
                     }
                 }
                 .foregroundStyle(Theme.onFill)
-                .frame(maxWidth: .infinity)
+                .padding(.horizontal, Self.labelPadding)
+                .frame(minWidth: Self.minWidth)
                 .frame(height: Self.height)
                 .background(Capsule().fill(tint))
                 .contentShape(Capsule())
@@ -245,6 +247,9 @@ struct SheetFooter: View {
             .buttonStyle(.plain)
             .disabled(!primaryEnabled)
         }
+        // Each button as wide as its word, the pair centred, rather than
+        // the two stretched edge to edge.
+        .frame(maxWidth: .infinity)
         .padding(.horizontal, 16)
         .padding(.top, 10)
         .padding(.bottom, 12)
@@ -256,6 +261,10 @@ struct SheetFooter: View {
     /// Taller than the other buttons: these two end the sheet, at the foot
     /// of the screen where a thumb is.
     static let height: CGFloat = 50
+    /// Room either side of a button's label, and the narrowest a button
+    /// gets, so "Save" isn't a pill barely wider than the word.
+    static let labelPadding: CGFloat = 28
+    static let minWidth: CGFloat = 120
 }
 
 /// A ChipButton that carries a symbol instead of a word, in a circle — for
