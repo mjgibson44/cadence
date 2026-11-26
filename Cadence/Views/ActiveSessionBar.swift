@@ -100,7 +100,7 @@ struct ActiveSessionBar: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             if hasCurrent {
                 current(glass: false)
-                    .frame(minWidth: 360, maxWidth: 520)
+                    .frame(minWidth: 400, maxWidth: 600)
             }
             AddMenuButton(state: state, drawsGlass: false)
                 .scaleEffect(0.84)

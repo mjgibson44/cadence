@@ -51,27 +51,12 @@ struct SessionRow: View {
                                 .foregroundStyle(config.color)
                                 .lineLimit(1)
                         } else {
-                            HStack(spacing: 6) {
-                                Text(clock)
-                                    .font(.system(size: 13, weight: .medium))
-                                    .monospacedDigit()
-                                    .foregroundStyle(state.isInOvertime ? config.color : Theme.textSecondary)
-                                // Which way you're meant to be at the desk,
-                                // so it's there at a glance rather than
-                                // worked out from the button beside it.
-                                if config.sitStandEnabled, state.sitStandManager.isActive {
-                                    let phase = state.sitStandManager.currentPhase
-                                    Text("·")
-                                        .foregroundStyle(Theme.textTertiary)
-                                    Image(systemName: phase.icon)
-                                        .font(.system(size: 11, weight: .semibold))
-                                        .foregroundStyle(Theme.textSecondary)
-                                    Text(phase.label)
-                                        .font(.system(size: 13, weight: .medium))
-                                        .foregroundStyle(Theme.textSecondary)
-                                }
+                            // The time first, always whole; the posture's
+                            // word goes before it's cut, leaving its icon.
+                            ViewThatFits(in: .horizontal) {
+                                clockLine(clock, config: config, namesPhase: true)
+                                clockLine(clock, config: config, namesPhase: false)
                             }
-                            .lineLimit(1)
                         }
                     }
                     Spacer(minLength: 4)
@@ -104,6 +89,35 @@ struct SessionRow: View {
         }
         .padding(.leading, 12)
         .padding(.trailing, 10)
+    }
+
+    /// The time left, and which way you're meant to be at the desk — so
+    /// it's there at a glance rather than worked out from the button beside
+    /// it — as an icon, with its word where there's room.
+    private func clockLine(_ clock: String, config: SessionTypeConfig, namesPhase: Bool) -> some View {
+        HStack(spacing: 6) {
+            Text(clock)
+                .font(.system(size: 13, weight: .medium))
+                .monospacedDigit()
+                .foregroundStyle(state.isInOvertime ? config.color : Theme.textSecondary)
+                .fixedSize()
+            if config.sitStandEnabled, state.sitStandManager.isActive {
+                let phase = state.sitStandManager.currentPhase
+                Text("·")
+                    .foregroundStyle(Theme.textTertiary)
+                Image(systemName: phase.icon)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Theme.textSecondary)
+                    .accessibilityLabel(phase.label)
+                if namesPhase {
+                    Text(phase.label)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Theme.textSecondary)
+                        .fixedSize()
+                }
+            }
+        }
+        .lineLimit(1)
     }
 }
 
