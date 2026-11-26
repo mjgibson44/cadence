@@ -30,15 +30,14 @@ struct ActiveSessionBar: View {
     static let contentWidth: CGFloat = 540
     #endif
 
+    /// The bar's fill, on the Mac and the phone alike.
+    static let barColor = Color(white: 0.11)
+
     var body: some View {
         VStack(spacing: 0) {
             VStack(spacing: 10) {
                 prompts
-                #if os(macOS)
-                if foot == .phone {
-                    phoneFoot
-                }
-                #else
+                #if os(iOS)
                 if state.activeSession != nil {
                     SessionRow(state: state)
                 }
@@ -46,10 +45,11 @@ struct ActiveSessionBar: View {
             }
             .padding(.horizontal, 16)
             .padding(.top, 8)
-            .padding(.bottom, foot == .docked ? 10 : 14)
+            .padding(.bottom, 10)
             #if os(macOS)
-            if foot == .docked {
-                dockedBar
+            switch foot {
+            case .docked: dockedBar
+            case .phone: phoneFoot
             }
             #endif
         }
@@ -72,21 +72,31 @@ struct ActiveSessionBar: View {
     }
 
     #if os(macOS)
-    /// The phone's foot: the session in its own glass row, and under it the
-    /// tabs as one capsule at the left and + in a circle at the right.
+    /// The phone's foot: a solid bar across the window's foot, as the wide
+    /// window's is — the session in its own row, a rule, and under it the
+    /// tabs at the left and + at the right.
     private var phoneFoot: some View {
-        VStack(spacing: 10) {
-            // Across the whole row, as wide as the tabs and + under it.
+        VStack(spacing: 0) {
             if hasCurrent {
-                current(glass: true)
+                current(glass: false)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 6)
+                Rectangle().fill(Theme.divider).frame(height: 1)
             }
             HStack(spacing: 10) {
-                AppTabBar(state: state, phoneSized: true)
+                AppTabBar(state: state, phoneSized: true, drawsGlass: false)
                 Spacer(minLength: 0)
-                AddMenuButton(state: state)
+                AddMenuButton(state: state, drawsGlass: false)
                     .scaleEffect(AppTabBar.rowHeight / AddMenuButton.size)
                     .frame(width: AppTabBar.rowHeight, height: AppTabBar.rowHeight)
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+        }
+        .frame(maxWidth: .infinity)
+        .background(Self.barColor)
+        .overlay(alignment: .top) {
+            Rectangle().fill(Theme.divider).frame(height: 1)
         }
     }
 
@@ -110,7 +120,7 @@ struct ActiveSessionBar: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity)
-        .background(Color(white: 0.11))
+        .background(Self.barColor)
         .overlay(alignment: .top) {
             Rectangle().fill(Theme.divider).frame(height: 1)
         }
