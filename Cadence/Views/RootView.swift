@@ -98,10 +98,10 @@ private struct MacZoomLayout: View {
     }
 
     /// The page's column: about half of what the navigator leaves, held
-    /// between a phone's width and a little over it.
+    /// a little over a phone's width — enough for the day's finer grid.
     private func columnWidth(showsNavigator: Bool) -> CGFloat {
         let rest = width - (showsNavigator ? Self.navigatorWidth + 1 : 0)
-        return min(600, max(440, rest * 0.48))
+        return min(620, max(540, rest * 0.5))
     }
 
     private var rule: some View {
