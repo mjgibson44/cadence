@@ -835,6 +835,7 @@ private struct SnapsToPage: ViewModifier {
     let scrollTo: (Date) -> Void
     @State private var offset: CGFloat = 0
     @State private var startOffset: CGFloat = 0
+    @State private var isSwiping = false
 
     func body(content: Content) -> some View {
         #if os(macOS)
@@ -844,11 +845,16 @@ private struct SnapsToPage: ViewModifier {
                     offset = x
                 }
                 .onScrollPhaseChange { old, new in
+                    // Only a scroll the person made: the jump to the picked
+                    // page on opening goes through these phases too, and
+                    // must be left alone.
                     if new == .interacting {
                         startOffset = offset
+                        isSwiping = true
                     } else if old == .interacting {
                         snap()
-                    } else if new == .idle {
+                    } else if new == .idle, isSwiping {
+                        isSwiping = false
                         snap(nearest: true)
                     }
                 }
