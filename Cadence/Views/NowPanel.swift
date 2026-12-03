@@ -11,10 +11,14 @@ struct NowPanel: View {
 
     var body: some View {
         ScrollView {
-            TimelineView(.periodic(from: .now, by: 30)) { context in
+            TimelineView(.periodic(from: .now, by: state.pilotOffer == nil ? 30 : 1)) { context in
                 let now = context.date
                 VStack(alignment: .leading, spacing: 28) {
-                    DayPromptBanners(state: state)
+                    // With nothing running, the plan's prompt is answered in
+                    // the Up next card below instead of a banner over it.
+                    DayPromptBanners(state: state,
+                                     showsPilotOffer: state.activeSession != nil
+                                        || state.upcomingPlan(now: now).isEmpty)
                     nowSection(now)
                     upNextSection(now)
                     quickStart
@@ -247,7 +251,8 @@ private struct NextUpCard: View {
             if let block {
                 let config = block.typeId.flatMap { state.sessionTypeStore.config(for: $0) }
                 let isUnderWay = block.start <= now
-                Text(isUnderWay ? "Planned now" : "Up next · in \(TimeFormatting.durationLabel(minutes: max(1, Int(block.start.timeIntervalSince(now) / 60))))")
+                let offerText = state.pilotOffer.map { state.promptText(for: $0, at: now) }
+                Text(offerText?.title ?? (isUnderWay ? "Planned now" : "Up next · in \(TimeFormatting.durationLabel(minutes: max(1, Int(block.start.timeIntervalSince(now) / 60))))"))
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Theme.textSecondary)
                 HStack(spacing: 12) {
@@ -269,7 +274,13 @@ private struct NextUpCard: View {
                             .foregroundStyle(Theme.textSecondary)
                     }
                 }
-                if let config {
+                if let offer = state.pilotOffer, let offerText {
+                    // The plan is asking: its own answers, here rather than
+                    // in a banner over the panel.
+                    FlowLayout(spacing: 8) {
+                        pilotOfferChips(state: state, offer: offer, action: offerText.action)
+                    }
+                } else if let config {
                     let minutes = max(5, Int(block.end.timeIntervalSince(max(now, block.start)) / 60))
                     Button {
                         state.selectedTypeId = config.id

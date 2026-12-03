@@ -158,9 +158,12 @@ struct ActiveSessionBar: View {
 /// a paused autopilot, a moved plan. Shared by the Mac's foot and the phone's.
 struct DayPromptBanners: View {
     @Bindable var state: AppState
+    /// Off where the plan's prompt is answered in a card of its own — the
+    /// Mac's Now panel, whose Up next card carries the same buttons.
+    var showsPilotOffer = true
 
     var body: some View {
-        if let offer = state.pilotOffer {
+        if let offer = state.pilotOffer, showsPilotOffer {
             pilotBanner(offer)
         } else if state.isPilotPaused(), state.holdsDay(), let until = state.pilotPausedUntil {
             promptBanner(icon: "pause.circle",
@@ -183,23 +186,30 @@ struct DayPromptBanners: View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let text = state.promptText(for: offer, at: context.date)
             promptBanner(icon: "sparkles", tint: state.promptColor(for: offer), message: text.title) {
-                ChipButton(label: text.action, prominent: true, tint: state.promptColor(for: offer)) {
-                    state.acceptPilotOffer()
-                }
-                // An anchor — a workout, lunch — can be put off ten minutes,
-                // put off for longer, or dropped for today.
-                if state.offersNotToday(for: offer) {
-                    ChipButton(label: "+10m") { state.skipPilotOffer(snooze: true) }
-                    ChipButton(label: "Skip") { state.skipPilotOffer(snooze: false) }
-                    ChipButton(label: "Not today") { state.dropPilotOffer() }
-                } else {
-                    ChipButton(label: "+10m") { state.skipPilotOffer(snooze: true) }
-                    ChipButton(label: state.skipLabel(for: offer)) { state.skipPilotOffer(snooze: false) }
-                }
-                PilotPauseMenu(state: state)
+                pilotOfferChips(state: state, offer: offer, action: text.action)
             }
         }
     }
+}
+
+/// The ways to answer the plan's prompt, shared by its banner and the Mac's
+/// Now panel.
+@ViewBuilder
+func pilotOfferChips(state: AppState, offer: AppState.PilotOffer, action: String) -> some View {
+    ChipButton(label: action, prominent: true, tint: state.promptColor(for: offer)) {
+        state.acceptPilotOffer()
+    }
+    // An anchor — a workout, lunch — can be put off ten minutes, put off for
+    // longer, or dropped for today.
+    if state.offersNotToday(for: offer) {
+        ChipButton(label: "+10m") { state.skipPilotOffer(snooze: true) }
+        ChipButton(label: "Skip") { state.skipPilotOffer(snooze: false) }
+        ChipButton(label: "Not today") { state.dropPilotOffer() }
+    } else {
+        ChipButton(label: "+10m") { state.skipPilotOffer(snooze: true) }
+        ChipButton(label: state.skipLabel(for: offer)) { state.skipPilotOffer(snooze: false) }
+    }
+    PilotPauseMenu(state: state)
 }
 
 /// An inline card. The message and its buttons share one row whenever there's
