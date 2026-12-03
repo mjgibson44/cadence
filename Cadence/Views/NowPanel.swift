@@ -159,9 +159,6 @@ private struct NowSessionCard: View {
         // Reading `remaining` ties the card to the timer's tick.
         let _ = state.timerEngine.remaining
         VStack(spacing: 0) {
-            Text("Now")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Theme.textSecondary)
             RoundedRectangle(cornerRadius: Theme.radius)
                 .fill(config.color)
                 .frame(width: 64, height: 64)
@@ -169,7 +166,6 @@ private struct NowSessionCard: View {
                     TypeIcon(symbol: config.icon, size: 32)
                         .foregroundStyle(Theme.onFill)
                 }
-                .padding(.top, 18)
             Text(config.name)
                 .font(.system(size: 28, weight: .bold))
                 .foregroundStyle(Theme.textPrimary)
