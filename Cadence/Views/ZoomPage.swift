@@ -1,4 +1,3 @@
-#if os(iOS)
 import SwiftUI
 
 /// How far out the phone's one page is looking: a single day, the week it's
@@ -148,7 +147,11 @@ struct ZoomPage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.background.ignoresSafeArea())
+        #if os(iOS)
         .modifier(ZoomBar(state: state))
+        #else
+        .background { ZoomShortcuts(state: state) }
+        #endif
     }
 }
 
@@ -194,6 +197,7 @@ extension AppState {
     }
 }
 
+#if os(iOS)
 /// The bar: the way up a level on the left, named for where it goes, as the
 /// Calendar app's is; Search and Settings on the right.
 private struct ZoomBar: ViewModifier {
@@ -239,6 +243,8 @@ private struct ZoomBar: ViewModifier {
     }
 }
 
+#endif
+
 /// The level's title, and arrows a day, week or month back and forward.
 /// Forward rests on the stretch holding today.
 private struct ZoomHeader: View {
@@ -250,6 +256,23 @@ private struct ZoomHeader: View {
         let previous = CalendarPeriods.step(state.zoom, from: day, by: -1)
         let canGoForward = state.canSlide(to: next)
         let canGoBack = state.canSlide(to: previous)
+        VStack(alignment: .leading, spacing: 6) {
+        #if os(macOS)
+        // The phone's navigation bar, drawn in the page: the way up a level
+        // on the left, Search and Settings on the right.
+        HStack(spacing: 8) {
+            if let out = state.zoom.out {
+                GlassTextButton(label: "‹ " + CalendarPeriods.outLabel(state.zoom, day: day),
+                                help: "Zoom out (⌘↑)") { state.setZoom(out) }
+            }
+            Spacer(minLength: 0)
+            GlassIconButton(symbol: "magnifyingglass", label: "Search") { state.openUtility(.search) }
+                .frame(width: GlassIconButton.height)
+                .glassPill(in: Circle())
+            UtilityButtons(state: state)
+        }
+        .frame(height: GlassIconButton.height)
+        #endif
         HStack(spacing: 8) {
             Text(CalendarPeriods.title(state.zoom, day: day))
                 .font(.system(size: 24, weight: .bold))
@@ -267,6 +290,7 @@ private struct ZoomHeader: View {
             }
             .padding(.horizontal, 4)
             .glassPill()
+        }
         }
         .padding(.horizontal, 20)
         .padding(.top, 4)
@@ -601,7 +625,7 @@ private struct MonthOverview: View {
 /// The month's weeks, Monday first. Each day shows its date and, under it, a
 /// bar of its logged hours split by type — the month's busiest day running
 /// the cell's width. The week holding the picked day is shaded.
-private struct MonthCalendar: View {
+struct MonthCalendar: View {
     let state: AppState
     let month: PeriodRow
     let statsByDay: [String: DailyStats]
@@ -718,6 +742,35 @@ struct TodayButton: View {
                 .glassPill()
         }
         .buttonStyle(.plain)
+    }
+}
+
+#if os(macOS)
+/// The page's keys on the Mac: ← and → a day, week or month, ⌘↑ and ⌘↓ out
+/// a level and in again, ⌘T back to today.
+private struct ZoomShortcuts: View {
+    @Bindable var state: AppState
+
+    var body: some View {
+        Group {
+            Button("Previous") { state.slide(by: -1) }
+                .keyboardShortcut(.leftArrow, modifiers: [])
+            Button("Next") { state.slide(by: 1) }
+                .keyboardShortcut(.rightArrow, modifiers: [])
+            Button("Zoom Out") { if let out = state.zoom.out { state.setZoom(out) } }
+                .keyboardShortcut(.upArrow, modifiers: .command)
+            Button("Zoom In") {
+                if let level = CalendarZoom(rawValue: state.zoom.rawValue - 1) { state.setZoom(level) }
+            }
+            .keyboardShortcut(.downArrow, modifiers: .command)
+            Button("Today") {
+                state.selectDay(Date())
+                state.setZoom(.day)
+            }
+            .keyboardShortcut("t", modifiers: .command)
+        }
+        .opacity(0)
+        .accessibilityHidden(true)
     }
 }
 #endif

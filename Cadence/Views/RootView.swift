@@ -32,31 +32,11 @@ struct RootView: View {
                 }
                 .background(Theme.background)
             } else {
-                VStack(spacing: 0) {
-                    switch state.mode {
-                    case .day:
-                        // The Day's strip carries its own bar.
-                        EmptyView()
-                    case .habit:
-                        WindowTopBar(state: state, title: state.mode.label,
-                                     onEdit: { state.openUtility(.habits) },
-                                     onBack: { state.mode = .home })
-                    case let page where page.isTab:
-                        // The tab bar at the foot is the way between these.
-                        WindowTopBar(state: state, title: page.label)
-                    default:
-                        WindowTopBar(state: state, title: state.mode.label) {
-                            state.mode = .home
-                        }
-                    }
-                    ModePage(state: state, mode: state.mode)
-                }
-                // Over the page rather than under it, so the page runs to the
-                // foot of the window behind the glass, as it does on the phone.
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    ActiveSessionBar(state: state,
-                                     foot: windowWidth < Self.narrowWidth ? .phone : .docked)
-                }
+                // One page that zooms between a day, its week and its month,
+                // as on the phone — with what's happening now beside it once
+                // the window has room, and a month to jump around in once it
+                // has more.
+                MacZoomLayout(state: state, width: windowWidth)
             }
         }
         .background(Theme.background)
@@ -79,6 +59,156 @@ struct RootView: View {
         .frame(minWidth: Constants.UI.minWindowWidth, minHeight: Constants.UI.minWindowHeight)
         .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { windowWidth = $0 }
         .modifier(AppChrome(state: state))
+    }
+}
+
+/// The Mac's window around the single page. Narrow, it's the phone: the
+/// page alone, Today and + floating at its foot with the running session
+/// above them. Wider, the page keeps about a phone's width — a little more —
+/// and `NowPanel` takes the rest. Wider still, a month to jump around in and
+/// the habits' streaks join on the left.
+private struct MacZoomLayout: View {
+    @Bindable var state: AppState
+    let width: CGFloat
+
+    static let twoColumns: CGFloat = 760
+    static let threeColumns: CGFloat = 1280
+    static let navigatorWidth: CGFloat = 300
+
+    var body: some View {
+        let showsNow = width >= Self.twoColumns
+        let showsNavigator = width >= Self.threeColumns
+        HStack(spacing: 0) {
+            if showsNavigator {
+                MonthNavigator(state: state)
+                    .frame(width: Self.navigatorWidth)
+                rule
+            }
+            ZoomColumn(state: state, showsSession: !showsNow)
+                .frame(width: showsNow ? columnWidth(showsNavigator: showsNavigator) : nil)
+                .frame(maxWidth: showsNow ? nil : .infinity)
+            if showsNow {
+                rule
+                NowPanel(state: state)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: showsNow)
+        .animation(.easeInOut(duration: 0.2), value: showsNavigator)
+    }
+
+    /// The page's column: about half of what the navigator leaves, held
+    /// between a phone's width and a little over it.
+    private func columnWidth(showsNavigator: Bool) -> CGFloat {
+        let rest = width - (showsNavigator ? Self.navigatorWidth + 1 : 0)
+        return min(600, max(440, rest * 0.48))
+    }
+
+    private var rule: some View {
+        Rectangle().fill(Theme.divider).frame(width: 1)
+    }
+}
+
+/// The single page with Today and + floating at its foot, as on the phone —
+/// and, when there's no Now panel beside it, the running session and the
+/// prompts above them.
+private struct ZoomColumn: View {
+    @Bindable var state: AppState
+    let showsSession: Bool
+
+    var body: some View {
+        ZoomPage(state: state)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                VStack(spacing: 10) {
+                    if showsSession {
+                        DayPromptBanners(state: state)
+                        if state.activeSession != nil {
+                            SessionRow(state: state)
+                        } else if state.showsElsewhereRow() {
+                            ElsewhereRow(state: state)
+                        }
+                    }
+                    HStack {
+                        TodayButton(state: state)
+                        Spacer(minLength: 0)
+                        AddMenuButton(state: state)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 14)
+            }
+    }
+}
+
+/// The wide window's left column: a month to jump to any day in, stepped a
+/// month at a time, and each habit's streak under it.
+private struct MonthNavigator: View {
+    @Bindable var state: AppState
+    @State private var month: Date = Date()
+
+    var body: some View {
+        let now = Date()
+        let row = CalendarPeriods.monthRow(month, now: now)
+        let thisMonth = MonthRows.start(ofMonthContaining: now)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 4) {
+                        Text(month.formatted(.dateTime.month(.wide).year()))
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(Theme.textPrimary)
+                        Spacer(minLength: 0)
+                        GlassIconButton(symbol: "chevron.left", label: "Previous month") {
+                            month = Calendar.current.date(byAdding: .month, value: -1, to: month) ?? month
+                        }
+                        GlassIconButton(symbol: "chevron.right", label: "Next month") {
+                            month = Calendar.current.date(byAdding: .month, value: 1, to: month) ?? month
+                        }
+                        .disabled(row.start >= thisMonth)
+                        .opacity(row.start >= thisMonth ? 0.35 : 1)
+                    }
+                    MonthCalendar(state: state, month: row, statsByDay: SummaryView.statsByDay(state), now: now)
+                }
+                streaks(now: now)
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 20)
+        }
+        .scrollIndicators(.hidden)
+        .onAppear { month = state.selectedDay }
+        .onChange(of: state.selectedDay) { _, day in month = day }
+    }
+
+    @ViewBuilder
+    private func streaks(now: Date) -> some View {
+        let habits = state.preferences.habitsEnabled
+            ? WidgetBridge.snapshot(statsStore: state.statsStore, habitStore: state.habitStore,
+                                    sleepStore: state.sleepStore, sessionTypeStore: state.sessionTypeStore,
+                                    active: state.activeSession, suggestion: nil, now: now).habits
+            : []
+        if !habits.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Streaks")
+                    .font(.system(size: 16, weight: .bold))
+                    .foregroundStyle(Theme.textPrimary)
+                ForEach(habits) { habit in
+                    HStack(spacing: 10) {
+                        TypeIcon(symbol: habit.icon, size: 13)
+                            .foregroundStyle(habit.color)
+                            .frame(width: 18)
+                        Text(habit.name)
+                            .font(.system(size: 14))
+                            .foregroundStyle(Theme.textSecondary)
+                            .lineLimit(1)
+                        Spacer(minLength: 6)
+                        Text(habit.streak == 1 ? "1 day" : "\(habit.streak) days")
+                            .font(.system(size: 13, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(habit.streak > 0 ? Theme.textPrimary : Theme.textTertiary)
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -243,8 +243,8 @@ final class AppState {
         // The Day's own tab, at its first page.
         tab = .day
         tabPaths[.day] = []
-        zoom = .day
         #endif
+        zoom = .day
         selectDay(date)
     }
 
@@ -303,13 +303,14 @@ final class AppState {
     /// hangs it off the button as a popover instead.
     var isAddMenuOpen = false
 
-    #if os(iOS)
-    /// How far out the phone's single page is looking: a day, its week, or
-    /// its month — all of them around `selectedDay`.
+    /// How far out the single page is looking: a day, its week, or its
+    /// month — all of them around `selectedDay`.
     var zoom: CalendarZoom = .day
     /// How the single page's next change moves: a zoom in or out, or a
     /// slide a day, week or month forward or back.
     var zoomMotion: ZoomMotion = .zoom
+
+    #if os(iOS)
     /// The tab showing in the phone's tab bar.
     var tab: AppMode = .home
     /// Each tab's own navigation stack — kept here so Search and Settings can
