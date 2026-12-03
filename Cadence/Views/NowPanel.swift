@@ -236,7 +236,13 @@ private struct NowSessionClock: View {
                                color: config.color, height: 16)
                 .padding(.top, 24)
         }
+        // A fixed height, so a tick's new digits are measured here and stop
+        // here, rather than sending the whole window back through layout.
+        .frame(maxWidth: .infinity)
+        .frame(height: Self.height)
     }
+
+    static let height: CGFloat = 10 + 116 + 22 + 24 + 16
 }
 
 /// The plan's recommendation when there's nothing planned next: a type and
