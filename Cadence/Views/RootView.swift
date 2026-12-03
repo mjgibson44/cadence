@@ -80,11 +80,24 @@ private struct MacZoomLayout: View {
                 .frame(maxWidth: showsNow ? nil : .infinity)
             if showsNow {
                 rule
-                NowPanel(state: state)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                ZStack {
+                    if state.activePanel == .morning {
+                        // The Day Planner opens in this column, the day
+                        // still in view beside it.
+                        MorningSheet(state: state)
+                            .background(Theme.background)
+                            .transition(.opacity)
+                    } else {
+                        NowPanel(state: state)
+                            .transition(.opacity)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .animation(.easeInOut(duration: 0.2), value: state.activePanel == .morning)
             }
         }
         .animation(.easeInOut(duration: 0.2), value: showsNow)
+        .onChange(of: showsNow, initial: true) { _, shows in state.hasSideColumn = shows }
     }
 
     /// The page's column: about half the window, held a little over a
@@ -218,7 +231,9 @@ struct AppChrome: ViewModifier {
             .modifier(Lifecycle(state: state))
         #else
         content
-            .overlay { panel(state.activePanel) }
+            // The Day Planner sits in the column beside the page when the
+            // window has one; anything else covers the window.
+            .overlay { panel(state.activePanel == .morning && state.hasSideColumn ? nil : state.activePanel) }
             .overlay { reflection }
             .overlay { onboarding }
             .animation(.easeInOut(duration: 0.2), value: state.pendingReflection?.entryId)

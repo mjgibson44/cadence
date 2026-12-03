@@ -939,7 +939,11 @@ private struct SnapsToPage: ViewModifier {
     let scrollTo: (Date) -> Void
     @State private var offset: CGFloat = 0
     @State private var startOffset: CGFloat = 0
-    @State private var isSwiping = false
+    /// Set once the person has scrolled it themselves: the jump to the
+    /// picked page on opening must be left alone.
+    @State private var hasScrolled = false
+    /// A finger still on the trackpad: never snapped out from under it.
+    @State private var isHeld = false
 
     func body(content: Content) -> some View {
         #if os(macOS)
@@ -949,18 +953,30 @@ private struct SnapsToPage: ViewModifier {
                     offset = x
                 }
                 .onScrollPhaseChange { old, new in
-                    // Only a scroll the person made: the jump to the picked
-                    // page on opening goes through these phases too, and
-                    // must be left alone.
-                    if new == .interacting {
-                        startOffset = offset
-                        isSwiping = true
-                    } else if old == .interacting {
+                    isHeld = new == .interacting || new == .tracking
+                    switch new {
+                    case .interacting, .tracking:
+                        if old != .interacting, old != .tracking { startOffset = offset }
+                        hasScrolled = true
+                    case .decelerating:
+                        hasScrolled = true
+                    default:
+                        break
+                    }
+                    if old == .interacting || old == .tracking, new != .interacting, new != .tracking {
                         snap()
-                    } else if new == .idle, isSwiping {
-                        isSwiping = false
+                    } else if new == .idle, hasScrolled, !isAligned {
                         snap(nearest: true)
                     }
+                }
+                // Whatever the phases did or didn't say — a mouse wheel, a
+                // flick cut short — once the strip has sat still a moment
+                // part-way between two pages, it goes to the nearer.
+                .task(id: offset) {
+                    guard hasScrolled, !isHeld, !isAligned else { return }
+                    try? await Task.sleep(for: .milliseconds(180))
+                    guard !Task.isCancelled, !isHeld, !isAligned else { return }
+                    snap(nearest: true)
                 }
         } else {
             content
@@ -969,6 +985,13 @@ private struct SnapsToPage: ViewModifier {
         // The phone's paging already lands on a page.
         content
         #endif
+    }
+
+    /// Whether the strip is resting squarely on a page.
+    private var isAligned: Bool {
+        guard width > 0 else { return true }
+        let rest = offset.truncatingRemainder(dividingBy: width)
+        return min(abs(rest), abs(width - abs(rest))) < 1
     }
 
     /// Past a sixth of a page in either direction goes on to the next page

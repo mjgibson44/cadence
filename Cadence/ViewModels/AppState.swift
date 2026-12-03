@@ -156,6 +156,11 @@ final class AppState {
     // MARK: - Navigation
     var mode: AppMode = .home
     var activePanel: ActivePanel?
+    #if os(macOS)
+    /// Whether the Mac's window has a column beside the page that can hold
+    /// the Day Planner, rather than covering the whole window with it.
+    var hasSideColumn = false
+    #endif
 
     /// The day the Day page is showing. It is the only page that navigates:
     /// the summaries are windows ending today and have nowhere to step to.
