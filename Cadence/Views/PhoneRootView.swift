@@ -49,51 +49,35 @@ struct PhoneRootView: View {
     }
 }
 
-/// The phone's foot: a solid bar across the screen's foot, as the Mac's is —
-/// the running session in its own row, a rule, then the tabs at the left and
-/// + at the right — with anything needing an answer floating above it.
+/// The phone's foot: nothing but floating glass, as Apple's own apps have
+/// it now — Today at the left and + at the right, the running session in a
+/// glass row of its own just above them, and anything needing an answer
+/// above that.
 private struct PhoneFoot: View {
     @Bindable var state: AppState
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 10) {
             // The plan's prompt and the rest of what needs an answer, while
             // the app is open; put away, they arrive as notifications.
             DayPromptBanners(state: state)
                 .frame(maxWidth: 460)
                 .padding(.horizontal, 20)
-            VStack(spacing: 0) {
-                if state.activeSession != nil {
-                    SessionRow(state: state, drawsGlass: false)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 4)
-                    rule
-                } else if state.showsElsewhereRow() {
-                    ElsewhereRow(state: state, drawsGlass: false)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 4)
-                    rule
-                }
-                HStack(spacing: 10) {
-                    TodayButton(state: state)
-                    Spacer(minLength: 0)
-                    PhoneAddButton(state: state)
-                }
-                // On the session row's insets, so the Home pill starts where
-                // the session's ring does and + ends where its X does.
-                .padding(.leading, SessionRow.leadingInset)
-                .padding(.trailing, SessionRow.trailingInset)
-                .padding(.top, 8)
-                .padding(.bottom, 2)
+            if state.activeSession != nil {
+                SessionRow(state: state)
+                    .padding(.horizontal, 16)
+            } else if state.showsElsewhereRow() {
+                ElsewhereRow(state: state)
+                    .padding(.horizontal, 16)
             }
-            .frame(maxWidth: .infinity)
-            .background(ActiveSessionBar.barColor.ignoresSafeArea(edges: .bottom))
-            .overlay(alignment: .top) { rule }
+            HStack(spacing: 10) {
+                TodayButton(state: state)
+                Spacer(minLength: 0)
+                PhoneAddButton(state: state)
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 2)
         }
-    }
-
-    private var rule: some View {
-        Rectangle().fill(Theme.divider).frame(height: 1)
     }
 }
 
@@ -112,9 +96,9 @@ private struct PhoneAddButton: View {
                 .foregroundStyle(Theme.textPrimary)
                 .rotationEffect(.degrees(state.isAddMenuOpen ? 45 : 0))
                 .animation(.spring(duration: 0.32, bounce: 0.2), value: state.isAddMenuOpen)
-                .frame(width: AppTabBar.rowHeight, height: AppTabBar.rowHeight)
-                .background(Circle().fill(Theme.control))
+                .frame(width: TodayButton.height, height: TodayButton.height)
                 .contentShape(Circle())
+                .glassPill(in: Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(state.isAddMenuOpen ? "Close" : "Add")

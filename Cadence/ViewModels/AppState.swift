@@ -307,6 +307,9 @@ final class AppState {
     /// How far out the phone's single page is looking: a day, its week, or
     /// its month — all of them around `selectedDay`.
     var zoom: CalendarZoom = .day
+    /// How the single page's next change moves: a zoom in or out, or a
+    /// slide a day, week or month forward or back.
+    var zoomMotion: ZoomMotion = .zoom
     /// The tab showing in the phone's tab bar.
     var tab: AppMode = .home
     /// Each tab's own navigation stack — kept here so Search and Settings can

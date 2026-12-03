@@ -13,6 +13,12 @@ enum CalendarZoom: Int, Comparable {
     var out: CalendarZoom? { CalendarZoom(rawValue: rawValue + 1) }
 }
 
+/// How the single page changes: zooming between levels, or sliding to the
+/// next or previous day, week or month.
+enum ZoomMotion {
+    case zoom, forward, back
+}
+
 /// The stretches the single page shows, worked out from the selected day.
 enum CalendarPeriods {
     static func today(_ now: Date = Date()) -> Date { Calendar.current.startOfDay(for: now) }
@@ -21,6 +27,17 @@ enum CalendarPeriods {
     static func weekDays(_ day: Date) -> [Date] {
         let start = DayKey.startOfWeek(containing: day)
         return (0..<7).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: start) }
+    }
+
+    /// The Day page's tabs: seven days ending today — or, paged back, the
+    /// seven before those, and so on — holding the picked day, so today is
+    /// always the rightmost tab rather than wherever its week puts it.
+    static func stripDays(_ day: Date, now: Date = Date()) -> [Date] {
+        let calendar = Calendar.current
+        let today = today(now)
+        let back = max(0, calendar.dateComponents([.day], from: calendar.startOfDay(for: day), to: today).day ?? 0)
+        let end = calendar.date(byAdding: .day, value: -7 * (back / 7), to: today)!
+        return (0..<7).reversed().compactMap { calendar.date(byAdding: .day, value: -$0, to: end) }
     }
 
     static func weekRow(_ day: Date, now: Date) -> PeriodRow {
@@ -109,12 +126,31 @@ struct ZoomPage: View {
                     MonthOverview(state: state)
                 }
             }
-            .id(state.zoom)
-            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            // A new identity for each stretch, so changing it moves the
+            // page: a zoom between levels, a slide between stretches.
+            .id("\(state.zoom.rawValue)|\(CalendarPeriods.start(state.zoom, of: state.selectedDay))")
+            .transition(transition)
+            .contentShape(Rectangle())
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 30)
+                    .onEnded { value in
+                        let dx = value.translation.width
+                        guard abs(dx) > 60, abs(dx) > abs(value.translation.height) * 1.5 else { return }
+                        state.slide(by: dx < 0 ? 1 : -1)
+                    }
+            )
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.background.ignoresSafeArea())
         .modifier(ZoomBar(state: state))
+    }
+
+    private var transition: AnyTransition {
+        switch state.zoomMotion {
+        case .zoom: .opacity.combined(with: .scale(scale: 0.96))
+        case .forward: .push(from: .trailing)
+        case .back: .push(from: .leading)
+        }
     }
 }
 
@@ -122,6 +158,7 @@ extension AppState {
     /// Out a level, or in one — animated as a zoom.
     func setZoom(_ zoom: CalendarZoom) {
         isAddMenuOpen = false
+        zoomMotion = .zoom
         withAnimation(.snappy(duration: 0.28)) { self.zoom = zoom }
     }
 
@@ -130,6 +167,32 @@ extension AppState {
     func zoomIn(to day: Date, level: CalendarZoom) {
         selectDay(day)
         setZoom(level)
+    }
+
+    /// A day picked at the same level — a tab, say — sliding over from the
+    /// side it lies on.
+    func slide(to day: Date) {
+        let target = min(Calendar.current.startOfDay(for: day), CalendarPeriods.today())
+        guard target != selectedDay else { return }
+        isAddMenuOpen = false
+        zoomMotion = target > selectedDay ? .forward : .back
+        withAnimation(.snappy(duration: 0.3)) { selectDay(target) }
+    }
+
+    /// The next or previous day, week or month — never one wholly after
+    /// today, nor a week or month before anything was recorded.
+    func slide(by count: Int) {
+        let target = CalendarPeriods.step(zoom, from: selectedDay, by: count)
+        guard canSlide(to: target) else { return }
+        slide(to: target)
+    }
+
+    func canSlide(to target: Date) -> Bool {
+        if CalendarPeriods.start(zoom, of: target) > CalendarPeriods.today() { return false }
+        guard zoom != .day, target < selectedDay else { return true }
+        return firstRecordedDay.map {
+            CalendarPeriods.start(zoom, of: target) >= CalendarPeriods.start(zoom, of: $0)
+        } ?? false
     }
 }
 
@@ -184,34 +247,23 @@ private struct ZoomHeader: View {
     @Bindable var state: AppState
 
     var body: some View {
-        let zoom = state.zoom
         let day = state.selectedDay
-        let today = CalendarPeriods.today()
-        let next = CalendarPeriods.step(zoom, from: day, by: 1)
-        let canGoForward = CalendarPeriods.start(zoom, of: next) <= today
-        let previous = CalendarPeriods.step(zoom, from: day, by: -1)
-        let canGoBack = zoom == .day || (state.firstRecordedDay.map {
-            CalendarPeriods.start(zoom, of: previous) >= CalendarPeriods.start(zoom, of: $0)
-        } ?? false)
+        let next = CalendarPeriods.step(state.zoom, from: day, by: 1)
+        let previous = CalendarPeriods.step(state.zoom, from: day, by: -1)
+        let canGoForward = state.canSlide(to: next)
+        let canGoBack = state.canSlide(to: previous)
         HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 1) {
-                Text(CalendarPeriods.title(zoom, day: day))
-                    .font(.system(size: 24, weight: .bold))
-                    .foregroundStyle(Theme.textPrimary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                if let caption = caption(zoom: zoom, day: day, today: today) {
-                    Text(caption)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.accent)
-                }
-            }
+            Text(CalendarPeriods.title(state.zoom, day: day))
+                .font(.system(size: 24, weight: .bold))
+                .foregroundStyle(Theme.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
             Spacer(minLength: 0)
             HStack(spacing: 0) {
-                GlassIconButton(symbol: "chevron.left", label: "Previous") { state.selectDay(previous) }
+                GlassIconButton(symbol: "chevron.left", label: "Previous") { state.slide(by: -1) }
                     .disabled(!canGoBack)
                     .opacity(canGoBack ? 1 : 0.35)
-                GlassIconButton(symbol: "chevron.right", label: "Next") { state.selectDay(next) }
+                GlassIconButton(symbol: "chevron.right", label: "Next") { state.slide(by: 1) }
                     .disabled(!canGoForward)
                     .opacity(canGoForward ? 1 : 0.35)
             }
@@ -221,16 +273,6 @@ private struct ZoomHeader: View {
         .padding(.horizontal, 20)
         .padding(.top, 4)
         .padding(.bottom, 8)
-    }
-
-    /// "Today", "This week" or "This month" while the stretch holds today.
-    private func caption(zoom: CalendarZoom, day: Date, today: Date) -> String? {
-        guard CalendarPeriods.start(zoom, of: day) == CalendarPeriods.start(zoom, of: today) else { return nil }
-        return switch zoom {
-        case .day: "Today"
-        case .week: "This week"
-        case .month: "This month"
-        }
     }
 }
 
@@ -245,14 +287,14 @@ private struct WeekStrip: View {
         let today = CalendarPeriods.today()
         let statsByDay = SummaryView.statsByDay(state)
         HStack(spacing: 0) {
-            ForEach(CalendarPeriods.weekDays(state.selectedDay), id: \.self) { day in
+            ForEach(CalendarPeriods.stripDays(state.selectedDay), id: \.self) { day in
                 let isSelected = day == state.selectedDay
                 let isToday = day == today
                 let isFuture = day > today
                 let logged = CalendarPeriods.loggedHours(dayKey: DayKey.key(for: day), statsByDay: statsByDay,
                                                          types: state.sessionTypeStore)
                 Button {
-                    state.selectDay(day)
+                    state.slide(to: day)
                 } label: {
                     VStack(spacing: 5) {
                         Text(day.formatted(.dateTime.weekday(.narrow)))
@@ -289,10 +331,10 @@ private struct WeekStrip: View {
                 .onEnded { value in
                     let dx = value.translation.width
                     guard abs(dx) > 50, abs(dx) > abs(value.translation.height) else { return }
-                    let target = CalendarPeriods.step(.week, from: state.selectedDay, by: dx < 0 ? 1 : -1)
-                    // Forward to a week still to come lands on today.
-                    guard CalendarPeriods.start(.week, of: target) <= today else { return }
-                    withAnimation(.snappy(duration: 0.25)) { state.selectDay(target) }
+                    // Seven days at a time, forward no further than today.
+                    let target = Calendar.current.date(byAdding: .day, value: dx < 0 ? 7 : -7,
+                                                       to: state.selectedDay)!
+                    state.slide(to: target)
                 }
         )
         .overlay(alignment: .bottom) {
@@ -429,7 +471,7 @@ private struct WeekDayRow: View {
 // MARK: - Month
 
 /// A month as a calendar: each day with a bar of what it logged, in its
-/// session types' colours. Tapping a day opens its week; under the calendar,
+/// session types' colours. Tapping a day opens that day; under the calendar,
 /// the month's figures.
 private struct MonthOverview: View {
     @Bindable var state: AppState
@@ -525,7 +567,7 @@ private struct MonthCalendar: View {
     private func dayCell(_ day: DayRow, segments: [ChartSegment], busiest: Double,
                          isFuture: Bool) -> some View {
         Button {
-            state.zoomIn(to: day.date, level: .week)
+            state.zoomIn(to: day.date, level: .day)
         } label: {
             VStack(spacing: 6) {
                 Text("\(day.dayNumber)")
@@ -562,23 +604,30 @@ private struct MonthCalendar: View {
 
 // MARK: - The foot's Today
 
-/// Back to today, from any level or any day, as the Calendar app's Today is.
+/// Back to today, from any level or any day, as the Calendar app's Today is
+/// — floating glass, as Apple's own apps draw it.
 struct TodayButton: View {
     @Bindable var state: AppState
+
+    static let height: CGFloat = 50
 
     var body: some View {
         let isHome = state.zoom == .day && state.isSelectedDayToday
         Button {
-            state.selectDay(Date())
-            state.setZoom(.day)
+            if state.zoom == .day {
+                state.slide(to: Date())
+            } else {
+                state.selectDay(Date())
+                state.setZoom(.day)
+            }
         } label: {
             Text("Today")
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(isHome ? Theme.textSecondary : Theme.textPrimary)
-                .padding(.horizontal, 26)
-                .frame(height: 50)
-                .background(Capsule().fill(Theme.control))
+                .padding(.horizontal, 22)
+                .frame(height: Self.height)
                 .contentShape(Capsule())
+                .glassPill()
         }
         .buttonStyle(.plain)
     }
