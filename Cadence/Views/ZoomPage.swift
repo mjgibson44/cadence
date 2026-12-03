@@ -346,7 +346,19 @@ private struct StretchPager: View {
         }
         .modifier(SnapsToPage(pages: pages, width: geo.size.width) { target in
             withAnimation(.snappy(duration: 0.28)) { proxy.scrollTo(target, anchor: .leading) }
+            // The page it lands on is the one picked, whether or not the
+            // scroll position caught up with it.
+            position = target
+            if target != CalendarPeriods.start(zoom, of: state.selectedDay) {
+                state.selectDay(CalendarPeriods.day(zoom, in: target, keeping: state.selectedDay))
+            }
         })
+        .task(id: geo.size.width) {
+            // Opening — or a window resized — lands squarely on the picked
+            // page, never part-way to it.
+            try? await Task.sleep(for: .milliseconds(50))
+            proxy.scrollTo(CalendarPeriods.start(zoom, of: state.selectedDay), anchor: .leading)
+        }
         }
         }
     }

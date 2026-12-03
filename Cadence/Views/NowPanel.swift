@@ -55,7 +55,11 @@ struct NowPanel: View {
     @ViewBuilder
     private func upNextSection(_ now: Date) -> some View {
         let upcoming = state.upcomingPlan(now: now)
-        let blocks = Array(upcoming.dropFirst(state.activeSession == nil ? 1 : 0).prefix(2))
+        // Running, only what starts after now is next: a block already under
+        // way is overlapping the session, not waiting for it.
+        let blocks = state.activeSession != nil
+            ? Array(upcoming.filter { $0.start > now }.prefix(2))
+            : Array(upcoming.dropFirst().prefix(2))
         if !blocks.isEmpty {
             section("Up next") {
                 VStack(spacing: 2) {
