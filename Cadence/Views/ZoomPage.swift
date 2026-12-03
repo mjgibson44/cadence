@@ -416,14 +416,11 @@ private struct WeekStrip: View {
 
     var body: some View {
         let today = CalendarPeriods.today()
-        let statsByDay = SummaryView.statsByDay(state)
         HStack(spacing: 0) {
             ForEach(CalendarPeriods.stripDays(state.selectedDay), id: \.self) { day in
                 let isSelected = day == state.selectedDay
                 let isToday = day == today
                 let isFuture = day > today
-                let logged = CalendarPeriods.loggedHours(dayKey: DayKey.key(for: day), statsByDay: statsByDay,
-                                                         types: state.sessionTypeStore)
                 Button {
                     state.slide(to: day)
                 } label: {
@@ -439,11 +436,6 @@ private struct WeekStrip: View {
                             .background(Circle().fill(isSelected
                                                       ? (isToday ? Theme.accent : Theme.textPrimary)
                                                       : Color.clear))
-                        // A dot in the colour of the day's biggest session
-                        // type, so the busy days stand out along the week.
-                        Circle()
-                            .fill(logged.max(by: { $0.value < $1.value })?.color ?? .clear)
-                            .frame(width: 5, height: 5)
                     }
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())
