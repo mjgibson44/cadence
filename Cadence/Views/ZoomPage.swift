@@ -521,22 +521,20 @@ private struct WeekDayRow: View {
     let width: CGFloat
     let now: Date
 
-    static let labelWidth: CGFloat = 40
-    static let totalWidth: CGFloat = 58
+    static let labelWidth: CGFloat = 52
 
     var body: some View {
         let isFuture = day.date > CalendarPeriods.today(now)
-        let hours = CalendarPeriods.loggedHours(dayKey: day.key, statsByDay: statsByDay,
-                                                types: state.sessionTypeStore)
-            .reduce(0) { $0 + $1.value }
         Button {
             state.zoomIn(to: day.date, level: .day)
         } label: {
             HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(day.date.formatted(.dateTime.weekday(.abbreviated)))
-                        .font(.system(size: 12, weight: .semibold))
+                // "M 30", on one line.
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(day.date.formatted(.dateTime.weekday(.narrow)))
+                        .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(day.isToday ? Theme.accent : Theme.textTertiary)
+                        .frame(width: 14, alignment: .leading)
                     Text("\(day.dayNumber)")
                         .font(.system(size: 17, weight: day.isToday ? .bold : .semibold))
                         .monospacedDigit()
@@ -553,22 +551,15 @@ private struct WeekDayRow: View {
                         blockColors: DaySummary.blockColors(state: state, dayKey: day.key,
                                                             stats: statsByDay[day.key],
                                                             isToday: day.isToday, now: now),
-                        width: width - Self.labelWidth - Self.totalWidth - 30,
+                        width: width - Self.labelWidth - 10,
                         nowMinutes: day.isToday ? TimeFormatting.minutesFromMidnight(of: now) : nil
                     )
                     // Held to its column: the timeline's ticks have a floor
-                    // width and would otherwise push the total off the edge.
+                    // width and would otherwise run off the edge.
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .clipped()
                     .layoutPriority(-1)
                 }
-                Text(isFuture || hours == 0 ? "—" : TimeFormatting.durationLabel(minutes: Int((hours * 60).rounded())))
-                    .font(.system(size: 14, weight: .semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(hours == 0 ? Theme.textTertiary : Theme.textSecondary)
-                    .lineLimit(1)
-                    .fixedSize()
-                    .frame(width: Self.totalWidth, alignment: .trailing)
             }
             .padding(.vertical, 6)
             .contentShape(Rectangle())
@@ -662,7 +653,7 @@ struct MonthCalendar: View {
                             dayCell(day, segments: logged[day.key] ?? [], busiest: busiest,
                                     isFuture: day.date > today)
                         } else {
-                            Color.clear.frame(maxWidth: .infinity, minHeight: 56)
+                            Color.clear.frame(maxWidth: .infinity, minHeight: 62)
                         }
                     }
                 }
@@ -672,6 +663,11 @@ struct MonthCalendar: View {
                 )
             }
         }
+    }
+
+    /// The habits a day's second bar counts, with habits switched on.
+    private var habits: [Habit] {
+        state.preferences.habitsEnabled ? state.habitStore.enabledHabits : []
     }
 
     private func dayCell(_ day: DayRow, segments: [ChartSegment], busiest: Double,
@@ -702,9 +698,29 @@ struct MonthCalendar: View {
                 }
                 .frame(height: 5)
                 .padding(.horizontal, 7)
+                // The habits kept, each in its colour: the whole bar is
+                // every habit kept.
+                if !habits.isEmpty {
+                    let kept = isFuture ? [] : ChartData.habitSegments(habits: habits, habitStore: state.habitStore,
+                                                                       dayKeys: [day.key])
+                    GeometryReader { geo in
+                        let slot = geo.size.width / CGFloat(habits.count)
+                        HStack(spacing: 0) {
+                            ForEach(kept) { segment in
+                                segment.color.frame(width: slot * segment.value)
+                            }
+                        }
+                        .frame(width: geo.size.width, alignment: .leading)
+                        .background(Theme.cellEmpty.opacity(isFuture ? 0 : 1))
+                        .clipShape(Capsule())
+                    }
+                    .frame(height: 5)
+                    .padding(.horizontal, 7)
+                    .padding(.top, -2)
+                }
             }
             .padding(.vertical, 6)
-            .frame(maxWidth: .infinity, minHeight: 56)
+            .frame(maxWidth: .infinity, minHeight: 62)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
