@@ -259,6 +259,10 @@ private struct ZoomHeader: View {
         HStack(spacing: 8) {
             if let out = state.zoom.out {
                 ZoomOutButton(label: CalendarPeriods.outLabel(state.zoom, day: day)) { state.setZoom(out) }
+            } else {
+                // Nothing to go up to from the month: its title takes the
+                // button's place, and the row under it goes.
+                title(day)
             }
             Spacer(minLength: 0)
             // The size of the foot's Today and +, so every button in the
@@ -267,20 +271,16 @@ private struct ZoomHeader: View {
             RoundGlassButton(symbol: "gearshape", label: "Settings") { state.openUtility(.settings) }
         }
         .frame(height: TodayButton.height)
-        #endif
-        HStack(spacing: 8) {
-            Text(CalendarPeriods.title(state.zoom, day: day))
-                .font(.system(size: 24, weight: .bold))
-                .foregroundStyle(Theme.textPrimary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                #if os(macOS)
+        if state.zoom.out != nil {
+            title(day)
                 // Lined up with the back button's chevron above it.
                 .padding(.leading, 18)
-                #endif
-            Spacer(minLength: 0)
+                .frame(height: GlassIconButton.height)
         }
-        .frame(height: GlassIconButton.height)
+        #else
+        title(day)
+            .frame(height: GlassIconButton.height)
+        #endif
         }
         #if os(macOS)
         // The foot's margins: as far from the window's top and sides as
@@ -292,6 +292,15 @@ private struct ZoomHeader: View {
         .padding(.top, 4)
         #endif
         .padding(.bottom, 8)
+    }
+
+    private func title(_ day: Date) -> some View {
+        Text(CalendarPeriods.title(state.zoom, day: day))
+            .font(.system(size: 24, weight: .bold))
+            .foregroundStyle(Theme.textPrimary)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
