@@ -51,7 +51,10 @@ struct NowPanel: View {
         } else if state.showsElsewhereRow(now: now) {
             ElsewhereRow(state: state)
         } else {
-            NextUpCard(state: state, now: now)
+            VStack(spacing: 20) {
+                NextUpCard(state: state, now: now)
+                QuickStartList(state: state)
+            }
         }
     }
 
@@ -220,13 +223,42 @@ private struct NowSuggestionRow: View {
                     .foregroundStyle(Theme.onFill)
                     .padding(.horizontal, 12)
                     .frame(height: 28)
-                    .background(Capsule().fill(Theme.accent))
+                    .background(Capsule().fill(suggestion.config.color))
             }
             .padding(.vertical, 8)
             .padding(.horizontal, 10)
             .contentShape(Rectangle())
         }
         .buttonStyle(NowRowStyle())
+    }
+}
+
+/// Nothing running: the everyday session types at their usual lengths,
+/// each started in one click, and New Session for anything else — the same
+/// rows the + menu leads with.
+private struct QuickStartList: View {
+    let state: AppState
+
+    var body: some View {
+        let quick = AddMenuItem.quickSessions(state)
+        if state.preferences.sessionsEnabled {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Start a session")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.textSecondary)
+                    .padding(.horizontal, 8)
+                VStack(spacing: 0) {
+                    ForEach(quick) { item in
+                        AddMenuRow(item: item, metrics: .phone, action: item.action)
+                    }
+                    let more = AddMenuItem(title: "New Session", icon: "plus", color: Theme.textSecondary) {
+                        state.beginSessionFromMenu()
+                    }
+                    AddMenuRow(item: more, metrics: .phone, action: more.action)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 
@@ -285,7 +317,7 @@ private struct NextUpCard: View {
                             .foregroundStyle(Theme.onFill)
                             .padding(.horizontal, 18)
                             .frame(height: 40)
-                            .background(Capsule().fill(Theme.accent))
+                            .background(Capsule().fill(config.color))
                             .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
@@ -321,7 +353,7 @@ private struct NextUpCard: View {
                         .foregroundStyle(Theme.onFill)
                         .padding(.horizontal, 18)
                         .frame(height: 40)
-                        .background(Capsule().fill(Theme.accent))
+                        .background(Capsule().fill(suggestion.config.color))
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
