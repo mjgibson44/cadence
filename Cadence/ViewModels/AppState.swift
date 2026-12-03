@@ -205,9 +205,19 @@ final class AppState {
     /// or a night's sleep. Nil until something has been logged, which the All
     /// page reads as "today".
     var firstRecordedDay: Date? {
-        HomeSummary.firstRecordedDay(statsStore: statsStore, sleepStore: sleepStore,
-                                     habitStore: habitStore)
+        // Reading it walks every store's history, and every page asks for
+        // it as it draws; a few seconds stale is fine for a day that only
+        // ever moves when something older is logged.
+        let now = Date()
+        if let cached = firstRecordedDayCache, now.timeIntervalSince(cached.at) < 5 {
+            return cached.day
+        }
+        let day = HomeSummary.firstRecordedDay(statsStore: statsStore, sleepStore: sleepStore,
+                                               habitStore: habitStore)
+        firstRecordedDayCache = (now, day)
+        return day
     }
+    @ObservationIgnored private var firstRecordedDayCache: (at: Date, day: Date?)?
 
     /// Everything back to the first day shows: bought, or early.
     var hasFullHistory: Bool {

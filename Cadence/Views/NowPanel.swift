@@ -159,8 +159,6 @@ private struct NowSessionCard: View {
     let config: SessionTypeConfig
 
     var body: some View {
-        // Reading `remaining` ties the card to the timer's tick.
-        let _ = state.timerEngine.remaining
         VStack(spacing: 0) {
             RoundedRectangle(cornerRadius: Theme.radius)
                 .fill(config.color)
@@ -174,21 +172,9 @@ private struct NowSessionCard: View {
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)
                 .padding(.top, 14)
-            Text(sessionClockText(state: state, session: session))
-                .font(.system(size: 96, weight: .bold))
-                .monospacedDigit()
-                .foregroundStyle(state.isInOvertime ? config.color : Theme.textPrimary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.4)
-                .padding(.top, 10)
-            Text(state.isInOvertime
-                 ? "over by \(max(1, Int(session.overtime / 60)))m"
-                 : "until " + TimeFormatting.compactClock(of: session.targetEndDate))
-                .font(.system(size: 17))
-                .foregroundStyle(Theme.textSecondary)
-            SessionProgressBar(fraction: state.isInOvertime ? 1 : session.progress,
-                               color: config.color, height: 16)
-                .padding(.top, 24)
+            // Only the clock and its bar follow the timer's tick; the chips
+            // and the rest of the panel stay put between ticks.
+            NowSessionClock(state: state, session: session, config: config)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 10) { sessionControlChips(state: state, config: config) }
                 FlowLayout(spacing: 10) { sessionControlChips(state: state, config: config) }
@@ -220,6 +206,36 @@ private struct NowSessionCard: View {
         // Straight on the panel, its whole width: no card behind it.
         .padding(.vertical, 24)
         .frame(maxWidth: .infinity, minHeight: 420)
+    }
+}
+
+/// The running session's clock, what it runs until, and its progress: the
+/// only part of the Now panel that redraws on every tick of the timer.
+private struct NowSessionClock: View {
+    let state: AppState
+    let session: Session
+    let config: SessionTypeConfig
+
+    var body: some View {
+        // Reading `remaining` ties this view, and only this one, to the tick.
+        let _ = state.timerEngine.remaining
+        VStack(spacing: 0) {
+            Text(sessionClockText(state: state, session: session))
+                .font(.system(size: 96, weight: .bold))
+                .monospacedDigit()
+                .foregroundStyle(state.isInOvertime ? config.color : Theme.textPrimary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.4)
+                .padding(.top, 10)
+            Text(state.isInOvertime
+                 ? "over by \(max(1, Int(session.overtime / 60)))m"
+                 : "until " + TimeFormatting.compactClock(of: session.targetEndDate))
+                .font(.system(size: 17))
+                .foregroundStyle(Theme.textSecondary)
+            SessionProgressBar(fraction: state.isInOvertime ? 1 : session.progress,
+                               color: config.color, height: 16)
+                .padding(.top, 24)
+        }
     }
 }
 
