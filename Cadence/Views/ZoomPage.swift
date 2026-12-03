@@ -261,12 +261,12 @@ private struct ZoomHeader: View {
                 ZoomOutButton(label: CalendarPeriods.outLabel(state.zoom, day: day)) { state.setZoom(out) }
             }
             Spacer(minLength: 0)
-            GlassIconButton(symbol: "magnifyingglass", label: "Search") { state.openUtility(.search) }
-                .frame(width: GlassIconButton.height)
-                .glassPill(in: Circle())
-            UtilityButtons(state: state)
+            // The size of the foot's Today and +, so every button in the
+            // column is one size.
+            RoundGlassButton(symbol: "magnifyingglass", label: "Search") { state.openUtility(.search) }
+            RoundGlassButton(symbol: "gearshape", label: "Settings") { state.openUtility(.settings) }
         }
-        .frame(height: GlassIconButton.height)
+        .frame(height: TodayButton.height)
         #endif
         HStack(spacing: 8) {
             Text(CalendarPeriods.title(state.zoom, day: day))
@@ -274,12 +274,23 @@ private struct ZoomHeader: View {
                 .foregroundStyle(Theme.textPrimary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
+                #if os(macOS)
+                // Lined up with the back button's chevron above it.
+                .padding(.leading, 18)
+                #endif
             Spacer(minLength: 0)
         }
         .frame(height: GlassIconButton.height)
         }
+        #if os(macOS)
+        // The foot's margins: as far from the window's top and sides as
+        // Today and + are from its foot and sides.
+        .padding(.horizontal, 16)
+        .padding(.top, 14)
+        #else
         .padding(.horizontal, 20)
         .padding(.top, 4)
+        #endif
         .padding(.bottom, 8)
     }
 }
@@ -840,9 +851,8 @@ private struct ZoomOutButton: View {
                     .fixedSize()
             }
             .foregroundStyle(isHovered ? Theme.textPrimary : Theme.textPrimary.opacity(0.85))
-            .padding(.leading, 12)
-            .padding(.trailing, 16)
-            .frame(height: GlassIconButton.height)
+            .padding(.horizontal, 18)
+            .frame(height: TodayButton.height)
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
@@ -850,6 +860,28 @@ private struct ZoomOutButton: View {
         .onHover { isHovered = $0 }
         .help("Zoom out (⌘↑)")
         .accessibilityLabel("Zoom out to \(label)")
+    }
+}
+/// One icon in its own glass circle, the size of the foot's buttons.
+private struct RoundGlassButton: View {
+    let symbol: String
+    let label: String
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(isHovered ? Theme.textPrimary : Theme.textPrimary.opacity(0.85))
+                .frame(width: TodayButton.height, height: TodayButton.height)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .glassPill(in: Circle())
+        .onHover { isHovered = $0 }
+        .help(label)
+        .accessibilityLabel(label)
     }
 }
 #endif
