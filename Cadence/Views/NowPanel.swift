@@ -14,11 +14,11 @@ struct NowPanel: View {
             TimelineView(.periodic(from: .now, by: state.pilotOffer == nil ? 30 : 1)) { context in
                 let now = context.date
                 VStack(alignment: .leading, spacing: 28) {
-                    // With nothing running, the plan's prompt is answered in
-                    // the Up next card below instead of a banner over it.
+                    // The plan's prompt is answered in the card below — the
+                    // session's, or Up next's — rather than a banner over it.
                     DayPromptBanners(state: state,
-                                     showsPilotOffer: state.activeSession != nil
-                                        || state.upcomingPlan(now: now).isEmpty)
+                                     showsPilotOffer: state.activeSession == nil
+                                        && state.upcomingPlan(now: now).isEmpty)
                     nowSection(now)
                     upNextSection(now)
                     quickStart
@@ -195,6 +195,27 @@ private struct NowSessionCard: View {
                 FlowLayout(spacing: 10) { sessionControlChips(state: state, config: config) }
             }
             .padding(.top, 24)
+            if let offer = state.pilotOffer {
+                // What the plan wants next, and the ways to answer it, at the
+                // foot of the card rather than in a banner over the panel.
+                let text = state.promptText(for: offer, at: Date())
+                Rectangle()
+                    .fill(Theme.divider)
+                    .frame(height: 1)
+                    .padding(.top, 28)
+                HStack(spacing: 8) {
+                    Image(systemName: "sparkles")
+                        .foregroundStyle(state.promptColor(for: offer))
+                    Text(text.title)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(Theme.textPrimary)
+                }
+                .padding(.top, 20)
+                FlowLayout(spacing: 8) {
+                    pilotOfferChips(state: state, offer: offer, action: text.action)
+                }
+                .padding(.top, 12)
+            }
         }
         .padding(.horizontal, 28)
         .padding(.vertical, 32)
