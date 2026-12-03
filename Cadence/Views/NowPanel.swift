@@ -211,16 +211,16 @@ private struct NowSessionCard: View {
                         .foregroundStyle(Theme.textPrimary)
                 }
                 .padding(.top, 20)
-                FlowLayout(spacing: 8) {
-                    pilotOfferChips(state: state, offer: offer, action: text.action)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { pilotOfferChips(state: state, offer: offer, action: text.action) }
+                    FlowLayout(spacing: 8) { pilotOfferChips(state: state, offer: offer, action: text.action) }
                 }
                 .padding(.top, 12)
             }
         }
-        .padding(.horizontal, 28)
-        .padding(.vertical, 32)
+        // Straight on the panel, its whole width: no card behind it.
+        .padding(.vertical, 24)
         .frame(maxWidth: .infinity, minHeight: 420)
-        .background(RoundedRectangle(cornerRadius: Theme.cardRadius).fill(Theme.card))
     }
 }
 
