@@ -825,7 +825,8 @@ private struct SnapsToPage: ViewModifier {
     @State private var startOffset: CGFloat = 0
 
     func body(content: Content) -> some View {
-        if #available(iOS 18, macOS 15, *) {
+        #if os(macOS)
+        if #available(macOS 15, *) {
             content
                 .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.x }) { _, x in
                     offset = x
@@ -842,6 +843,10 @@ private struct SnapsToPage: ViewModifier {
         } else {
             content
         }
+        #else
+        // The phone's paging already lands on a page.
+        content
+        #endif
     }
 
     /// Past a sixth of a page in either direction goes on to the next page
