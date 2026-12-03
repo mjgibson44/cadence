@@ -104,10 +104,15 @@ private struct MacZoomLayout: View {
 private struct ZoomColumn: View {
     @Bindable var state: AppState
     let showsSession: Bool
+    /// The foot's height, which the page's last rows scroll up clear of.
+    @State private var footHeight: CGFloat = 0
 
     var body: some View {
+        // The page runs on behind the floating foot, as on the phone; its
+        // last rows can still scroll up clear of it.
         ZoomPage(state: state)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
+            .safeAreaPadding(.bottom, footHeight + 12)
+            .overlay(alignment: .bottom) {
                 VStack(spacing: 10) {
                     if showsSession {
                         DayPromptBanners(state: state)
@@ -126,6 +131,7 @@ private struct ZoomColumn: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 14)
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { footHeight = $0 }
             }
     }
 }

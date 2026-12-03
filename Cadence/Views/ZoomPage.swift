@@ -368,6 +368,11 @@ private struct StretchPager: View {
         }
         }
         }
+        #if os(macOS)
+        // The pages reach down behind the floating foot; their own scrolls
+        // still keep their last rows clear of it.
+        .ignoresSafeArea(.container, edges: .bottom)
+        #endif
     }
 
     /// The stretches, oldest first: back to the first recorded day, or at
