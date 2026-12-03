@@ -252,10 +252,6 @@ private struct ZoomHeader: View {
 
     var body: some View {
         let day = state.selectedDay
-        let next = CalendarPeriods.step(state.zoom, from: day, by: 1)
-        let previous = CalendarPeriods.step(state.zoom, from: day, by: -1)
-        let canGoForward = state.canSlide(to: next)
-        let canGoBack = state.canSlide(to: previous)
         VStack(alignment: .leading, spacing: 6) {
         #if os(macOS)
         // The phone's navigation bar, drawn in the page: the way up a level
@@ -279,17 +275,8 @@ private struct ZoomHeader: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
             Spacer(minLength: 0)
-            HStack(spacing: 0) {
-                GlassIconButton(symbol: "chevron.left", label: "Previous") { state.slide(by: -1) }
-                    .disabled(!canGoBack)
-                    .opacity(canGoBack ? 1 : 0.35)
-                GlassIconButton(symbol: "chevron.right", label: "Next") { state.slide(by: 1) }
-                    .disabled(!canGoForward)
-                    .opacity(canGoForward ? 1 : 0.35)
-            }
-            .padding(.horizontal, 4)
-            .glassPill()
         }
+        .frame(height: GlassIconButton.height)
         }
         .padding(.horizontal, 20)
         .padding(.top, 4)
@@ -726,6 +713,39 @@ struct MonthCalendar: View {
 }
 
 // MARK: - The foot's Today
+
+/// A day, week or month back and forward, as one glass pair in the foot
+/// beside +. Forward rests on the stretch holding today.
+struct ZoomStepButtons: View {
+    @Bindable var state: AppState
+
+    var body: some View {
+        let day = state.selectedDay
+        let canGoBack = state.canSlide(to: CalendarPeriods.step(state.zoom, from: day, by: -1))
+        let canGoForward = state.canSlide(to: CalendarPeriods.step(state.zoom, from: day, by: 1))
+        HStack(spacing: 0) {
+            button("chevron.left", label: "Previous", enabled: canGoBack) { state.slide(by: -1) }
+            button("chevron.right", label: "Next", enabled: canGoForward) { state.slide(by: 1) }
+        }
+        .padding(.horizontal, 4)
+        .glassPill()
+    }
+
+    private func button(_ symbol: String, label: String, enabled: Bool,
+                        action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(Theme.textPrimary)
+                .frame(width: 48, height: TodayButton.height)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.35)
+        .accessibilityLabel(label)
+    }
+}
 
 /// Back to today, from any level or any day, as the Calendar app's Today is
 /// — floating glass, as Apple's own apps draw it.

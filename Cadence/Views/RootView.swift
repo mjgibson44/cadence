@@ -120,6 +120,7 @@ private struct ZoomColumn: View {
                     HStack {
                         TodayButton(state: state)
                         Spacer(minLength: 0)
+                        ZoomStepButtons(state: state)
                         AddMenuButton(state: state)
                     }
                 }

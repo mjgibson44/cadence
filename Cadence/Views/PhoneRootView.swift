@@ -73,6 +73,7 @@ private struct PhoneFoot: View {
             HStack(spacing: 10) {
                 TodayButton(state: state)
                 Spacer(minLength: 0)
+                ZoomStepButtons(state: state)
                 PhoneAddButton(state: state)
             }
             .padding(.horizontal, 20)
