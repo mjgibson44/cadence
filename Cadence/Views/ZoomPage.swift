@@ -1,0 +1,581 @@
+#if os(iOS)
+import SwiftUI
+
+/// How far out the phone's one page is looking: a single day, the week it's
+/// in, or its month. Every level is around `AppState.selectedDay`, so zooming
+/// out and back in again lands on the same day.
+enum CalendarZoom: Int, Comparable {
+    case day, week, month
+
+    static func < (a: CalendarZoom, b: CalendarZoom) -> Bool { a.rawValue < b.rawValue }
+
+    /// The level above, which the bar's back button goes up to.
+    var out: CalendarZoom? { CalendarZoom(rawValue: rawValue + 1) }
+}
+
+/// The stretches the single page shows, worked out from the selected day.
+enum CalendarPeriods {
+    static func today(_ now: Date = Date()) -> Date { Calendar.current.startOfDay(for: now) }
+
+    /// The seven days, Monday first, of the week holding `day`.
+    static func weekDays(_ day: Date) -> [Date] {
+        let start = DayKey.startOfWeek(containing: day)
+        return (0..<7).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: start) }
+    }
+
+    static func weekRow(_ day: Date, now: Date) -> PeriodRow {
+        let calendar = Calendar.current
+        let start = DayKey.startOfWeek(containing: day)
+        let end = calendar.date(byAdding: .day, value: 6, to: start)!
+        return PeriodRows.row(start: start, dayCount: 7,
+                              label: PeriodRows.rangeLabel(from: start, to: end, today: now),
+                              isCurrent: start <= today(now) && today(now) <= end, today: now)
+    }
+
+    static func monthRow(_ day: Date, now: Date) -> PeriodRow {
+        MonthRows.row(containing: day, today: now)
+    }
+
+    /// The page's title at each level: "Wednesday, Dec 2", "Nov 30 – Dec 6",
+    /// "December 2026".
+    static func title(_ zoom: CalendarZoom, day: Date, now: Date = Date()) -> String {
+        switch zoom {
+        case .day:
+            return day.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
+        case .week:
+            return weekRow(day, now: now).label
+        case .month:
+            return day.formatted(.dateTime.month(.wide).year())
+        }
+    }
+
+    /// What the level's back button is called: the level it goes up to.
+    static func outLabel(_ zoom: CalendarZoom, day: Date) -> String {
+        switch zoom {
+        case .day: "Week"
+        case .week: day.formatted(.dateTime.month(.wide))
+        case .month: ""
+        }
+    }
+
+    /// One step of the level — a day, a week or a month — back or forward.
+    static func step(_ zoom: CalendarZoom, from day: Date, by count: Int) -> Date {
+        let component: Calendar.Component = switch zoom {
+        case .day: .day
+        case .week: .weekOfYear
+        case .month: .month
+        }
+        return Calendar.current.date(byAdding: component, value: count, to: day) ?? day
+    }
+
+    /// The first day of the stretch the level shows around `day`.
+    static func start(_ zoom: CalendarZoom, of day: Date) -> Date {
+        switch zoom {
+        case .day: Calendar.current.startOfDay(for: day)
+        case .week: DayKey.startOfWeek(containing: day)
+        case .month: MonthRows.start(ofMonthContaining: day)
+        }
+    }
+
+    /// Hours logged on a day, every session type together.
+    static func loggedHours(dayKey: String, statsByDay: [String: DailyStats],
+                            types: SessionTypeStore) -> [ChartSegment] {
+        ChartData.sessionSegments(dayKeys: [dayKey], statsByDay: statsByDay, sessionTypeStore: types)
+    }
+}
+
+// MARK: - The page
+
+/// The phone's one page. It looks at a day by default — the week's days
+/// along the top as tabs, and under them the Day page as it always was —
+/// and the bar's back button zooms out, to the week and then the month.
+/// Tapping a day or a week zooms back in.
+struct ZoomPage: View {
+    @Bindable var state: AppState
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ZoomHeader(state: state)
+            Group {
+                switch state.zoom {
+                case .day:
+                    VStack(spacing: 0) {
+                        WeekStrip(state: state)
+                        DayView(state: state, showsStrip: false)
+                    }
+                case .week:
+                    WeekOverview(state: state)
+                case .month:
+                    MonthOverview(state: state)
+                }
+            }
+            .id(state.zoom)
+            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Theme.background.ignoresSafeArea())
+        .modifier(ZoomBar(state: state))
+    }
+}
+
+extension AppState {
+    /// Out a level, or in one — animated as a zoom.
+    func setZoom(_ zoom: CalendarZoom) {
+        isAddMenuOpen = false
+        withAnimation(.snappy(duration: 0.28)) { self.zoom = zoom }
+    }
+
+    /// A day or week tapped from the level above: that day picked, one level
+    /// in.
+    func zoomIn(to day: Date, level: CalendarZoom) {
+        selectDay(day)
+        setZoom(level)
+    }
+}
+
+/// The bar: the way up a level on the left, named for where it goes, as the
+/// Calendar app's is; Search and Settings on the right.
+private struct ZoomBar: ViewModifier {
+    @Bindable var state: AppState
+
+    func body(content: Content) -> some View {
+        content
+            .navigationTitle(CalendarPeriods.title(state.zoom, day: state.selectedDay))
+            .toolbarTitleDisplayMode(.inline)
+            .toolbar(removing: .title)
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .phoneUtilityButtons(state)
+            .toolbar {
+                if let out = state.zoom.out {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            state.setZoom(out)
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: "chevron.left")
+                                    .font(.system(size: 17, weight: .semibold))
+                                Text(CalendarPeriods.outLabel(state.zoom, day: state.selectedDay))
+                                    .font(.system(size: 17))
+                                    .lineLimit(1)
+                                    .fixedSize()
+                            }
+                            .foregroundStyle(Theme.textPrimary)
+                            .padding(.horizontal, 4)
+                        }
+                        .accessibilityLabel("Zoom out to the \(out == .week ? "week" : "month")")
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        state.openUtility(.search)
+                    } label: {
+                        Image(systemName: "magnifyingglass")
+                            .foregroundStyle(Theme.textPrimary)
+                    }
+                    .accessibilityLabel("Search")
+                }
+            }
+    }
+}
+
+/// The level's title, and arrows a day, week or month back and forward.
+/// Forward rests on the stretch holding today.
+private struct ZoomHeader: View {
+    @Bindable var state: AppState
+
+    var body: some View {
+        let zoom = state.zoom
+        let day = state.selectedDay
+        let today = CalendarPeriods.today()
+        let next = CalendarPeriods.step(zoom, from: day, by: 1)
+        let canGoForward = CalendarPeriods.start(zoom, of: next) <= today
+        let previous = CalendarPeriods.step(zoom, from: day, by: -1)
+        let canGoBack = zoom == .day || (state.firstRecordedDay.map {
+            CalendarPeriods.start(zoom, of: previous) >= CalendarPeriods.start(zoom, of: $0)
+        } ?? false)
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(CalendarPeriods.title(zoom, day: day))
+                    .font(.system(size: 24, weight: .bold))
+                    .foregroundStyle(Theme.textPrimary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                if let caption = caption(zoom: zoom, day: day, today: today) {
+                    Text(caption)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.accent)
+                }
+            }
+            Spacer(minLength: 0)
+            HStack(spacing: 0) {
+                GlassIconButton(symbol: "chevron.left", label: "Previous") { state.selectDay(previous) }
+                    .disabled(!canGoBack)
+                    .opacity(canGoBack ? 1 : 0.35)
+                GlassIconButton(symbol: "chevron.right", label: "Next") { state.selectDay(next) }
+                    .disabled(!canGoForward)
+                    .opacity(canGoForward ? 1 : 0.35)
+            }
+            .padding(.horizontal, 4)
+            .glassPill()
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 4)
+        .padding(.bottom, 8)
+    }
+
+    /// "Today", "This week" or "This month" while the stretch holds today.
+    private func caption(zoom: CalendarZoom, day: Date, today: Date) -> String? {
+        guard CalendarPeriods.start(zoom, of: day) == CalendarPeriods.start(zoom, of: today) else { return nil }
+        return switch zoom {
+        case .day: "Today"
+        case .week: "This week"
+        case .month: "This month"
+        }
+    }
+}
+
+// MARK: - Day: the week's days as tabs
+
+/// The week's seven days as tabs over the Day page, the picked one filled,
+/// as the Calendar app has them. A swipe across moves a week.
+private struct WeekStrip: View {
+    @Bindable var state: AppState
+
+    var body: some View {
+        let today = CalendarPeriods.today()
+        let statsByDay = SummaryView.statsByDay(state)
+        HStack(spacing: 0) {
+            ForEach(CalendarPeriods.weekDays(state.selectedDay), id: \.self) { day in
+                let isSelected = day == state.selectedDay
+                let isToday = day == today
+                let isFuture = day > today
+                let logged = CalendarPeriods.loggedHours(dayKey: DayKey.key(for: day), statsByDay: statsByDay,
+                                                         types: state.sessionTypeStore)
+                Button {
+                    state.selectDay(day)
+                } label: {
+                    VStack(spacing: 5) {
+                        Text(day.formatted(.dateTime.weekday(.narrow)))
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Theme.textTertiary)
+                        Text("\(Calendar.current.component(.day, from: day))")
+                            .font(.system(size: 18, weight: isSelected || isToday ? .bold : .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(numberColor(isSelected: isSelected, isToday: isToday, isFuture: isFuture))
+                            .frame(width: 38, height: 38)
+                            .background(Circle().fill(isSelected
+                                                      ? (isToday ? Theme.accent : Theme.textPrimary)
+                                                      : Color.clear))
+                        // A dot in the colour of the day's biggest session
+                        // type, so the busy days stand out along the week.
+                        Circle()
+                            .fill(logged.max(by: { $0.value < $1.value })?.color ?? .clear)
+                            .frame(width: 5, height: 5)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(isFuture)
+                .accessibilityLabel(day.formatted(.dateTime.weekday(.wide).month(.wide).day()))
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.bottom, 6)
+        .contentShape(Rectangle())
+        .gesture(
+            DragGesture(minimumDistance: 24)
+                .onEnded { value in
+                    let dx = value.translation.width
+                    guard abs(dx) > 50, abs(dx) > abs(value.translation.height) else { return }
+                    let target = CalendarPeriods.step(.week, from: state.selectedDay, by: dx < 0 ? 1 : -1)
+                    // Forward to a week still to come lands on today.
+                    guard CalendarPeriods.start(.week, of: target) <= today else { return }
+                    withAnimation(.snappy(duration: 0.25)) { state.selectDay(target) }
+                }
+        )
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Theme.divider).frame(height: 1)
+        }
+    }
+
+    private func numberColor(isSelected: Bool, isToday: Bool, isFuture: Bool) -> Color {
+        if isSelected { return Theme.onFill }
+        if isToday { return Theme.accent }
+        return isFuture ? Theme.textTertiary : Theme.textPrimary
+    }
+}
+
+// MARK: - Week
+
+/// A week at a glance: each of its days as a timeline, a tap away from that
+/// day, then the week's figures — sleep, habits and the session types —
+/// as the summaries draw them.
+private struct WeekOverview: View {
+    @Bindable var state: AppState
+    @State private var pageWidth: CGFloat = 0
+
+    var body: some View {
+        ScrollView {
+            if pageWidth > 0 {
+                TimelineView(.periodic(from: .now, by: 60)) { context in
+                    let now = context.date
+                    let week = CalendarPeriods.weekRow(state.selectedDay, now: now)
+                    let statsByDay = SummaryView.statsByDay(state)
+                    let width = DaySummaryLayout.contentWidth(pageWidth: pageWidth)
+                    VStack(spacing: 0) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Days")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(Theme.textPrimary)
+                            .padding(.bottom, PeriodLayout.headingGap)
+                        VStack(spacing: 4) {
+                            ForEach(week.days) { day in
+                                WeekDayRow(state: state, day: day, statsByDay: statsByDay,
+                                           width: width, now: now)
+                            }
+                        }
+                    }
+                    .frame(width: width, alignment: .leading)
+                    .padding(.top, 16)
+                    .frame(maxWidth: .infinity)
+
+                    Rectangle()
+                        .fill(Theme.divider)
+                        .frame(width: width, height: 1)
+                        .padding(.top, PeriodLayout.sectionRuleGap)
+                        .frame(maxWidth: .infinity)
+
+                    PeriodCard(state: state, kind: .span(.week),
+                               period: SummaryRange.elapsed(week, today: now),
+                               statsByDay: statsByDay, pageWidth: pageWidth, now: now,
+                               lockedBefore: state.historyLockedBefore(now: now), omitsDays: true)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { pageWidth = $0 }
+    }
+}
+
+/// One day of the week: its name and date, its hours as a timeline, and what
+/// it logged. Tapping it opens the day.
+private struct WeekDayRow: View {
+    let state: AppState
+    let day: DayRow
+    let statsByDay: [String: DailyStats]
+    let width: CGFloat
+    let now: Date
+
+    static let labelWidth: CGFloat = 40
+    static let totalWidth: CGFloat = 50
+
+    var body: some View {
+        let isFuture = day.date > CalendarPeriods.today(now)
+        let hours = CalendarPeriods.loggedHours(dayKey: day.key, statsByDay: statsByDay,
+                                                types: state.sessionTypeStore)
+            .reduce(0) { $0 + $1.value }
+        Button {
+            state.zoomIn(to: day.date, level: .day)
+        } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(day.date.formatted(.dateTime.weekday(.abbreviated)))
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(day.isToday ? Theme.accent : Theme.textTertiary)
+                    Text("\(day.dayNumber)")
+                        .font(.system(size: 17, weight: day.isToday ? .bold : .semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(day.isToday ? Theme.accent : Theme.textPrimary)
+                }
+                .frame(width: Self.labelWidth, alignment: .leading)
+                if isFuture {
+                    RoundedRectangle(cornerRadius: 3)
+                        .fill(Theme.cellEmpty.opacity(0.5))
+                        .frame(height: 14)
+                        .frame(maxWidth: .infinity)
+                } else {
+                    DayBlocksTimeline(
+                        blockColors: DaySummary.blockColors(state: state, dayKey: day.key,
+                                                            stats: statsByDay[day.key],
+                                                            isToday: day.isToday, now: now),
+                        width: width - Self.labelWidth - Self.totalWidth - 20,
+                        nowMinutes: day.isToday ? TimeFormatting.minutesFromMidnight(of: now) : nil
+                    )
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Text(isFuture || hours == 0 ? "—" : TimeFormatting.durationLabel(minutes: Int((hours * 60).rounded())))
+                    .font(.system(size: 14, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(hours == 0 ? Theme.textTertiary : Theme.textSecondary)
+                    .lineLimit(1)
+                    .frame(width: Self.totalWidth, alignment: .trailing)
+            }
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isFuture)
+    }
+}
+
+// MARK: - Month
+
+/// A month as a calendar: each day with a bar of what it logged, in its
+/// session types' colours. Tapping a day opens its week; under the calendar,
+/// the month's figures.
+private struct MonthOverview: View {
+    @Bindable var state: AppState
+    @State private var pageWidth: CGFloat = 0
+
+    var body: some View {
+        ScrollView {
+            if pageWidth > 0 {
+                TimelineView(.periodic(from: .now, by: 60)) { context in
+                    let now = context.date
+                    let month = CalendarPeriods.monthRow(state.selectedDay, now: now)
+                    let statsByDay = SummaryView.statsByDay(state)
+                    let width = DaySummaryLayout.contentWidth(pageWidth: pageWidth)
+                    VStack(spacing: 0) {
+                    MonthCalendar(state: state, month: month, statsByDay: statsByDay, now: now)
+                        .frame(width: width)
+                        .padding(.top, 12)
+                        .frame(maxWidth: .infinity)
+
+                    Rectangle()
+                        .fill(Theme.divider)
+                        .frame(width: width, height: 1)
+                        .padding(.top, PeriodLayout.sectionRuleGap)
+                        .frame(maxWidth: .infinity)
+
+                    PeriodCard(state: state, kind: .span(.month),
+                               period: SummaryRange.elapsed(month, today: now),
+                               statsByDay: statsByDay, pageWidth: pageWidth, now: now,
+                               lockedBefore: state.historyLockedBefore(now: now), omitsDays: true)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { pageWidth = $0 }
+    }
+}
+
+/// The month's weeks, Monday first. Each day shows its date and, under it, a
+/// bar of its logged hours split by type — the month's busiest day running
+/// the cell's width. The week holding the picked day is shaded.
+private struct MonthCalendar: View {
+    let state: AppState
+    let month: PeriodRow
+    let statsByDay: [String: DailyStats]
+    let now: Date
+
+    var body: some View {
+        let calendar = Calendar.current
+        let today = CalendarPeriods.today(now)
+        let lead = (calendar.component(.weekday, from: month.start) + 5) % 7
+        let cells: [DayRow?] = Array(repeating: nil, count: lead) + month.days.map { Optional($0) }
+        let weeks = stride(from: 0, to: cells.count, by: 7).map { start in
+            (0..<7).map { start + $0 < cells.count ? cells[start + $0] : nil }
+        }
+        let logged = Dictionary(uniqueKeysWithValues: month.days.map {
+            ($0.key, CalendarPeriods.loggedHours(dayKey: $0.key, statsByDay: statsByDay,
+                                                 types: state.sessionTypeStore))
+        })
+        let busiest = max(1, logged.values.map { $0.reduce(0) { $0 + $1.value } }.max() ?? 1)
+        let pickedWeek = DayKey.startOfWeek(containing: state.selectedDay)
+
+        VStack(spacing: 4) {
+            HStack(spacing: 0) {
+                ForEach(Array(CalendarPeriods.weekDays(month.start).enumerated()), id: \.offset) { _, day in
+                    Text(day.formatted(.dateTime.weekday(.narrow)))
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.textTertiary)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .padding(.bottom, 4)
+            ForEach(Array(weeks.enumerated()), id: \.offset) { _, week in
+                let monday = week.compactMap { $0 }.first.map { DayKey.startOfWeek(containing: $0.date) }
+                HStack(spacing: 0) {
+                    ForEach(Array(week.enumerated()), id: \.offset) { _, day in
+                        if let day {
+                            dayCell(day, segments: logged[day.key] ?? [], busiest: busiest,
+                                    isFuture: day.date > today)
+                        } else {
+                            Color.clear.frame(maxWidth: .infinity, minHeight: 56)
+                        }
+                    }
+                }
+                .background(
+                    RoundedRectangle(cornerRadius: 12)
+                        .fill(monday == pickedWeek ? Theme.card : .clear)
+                )
+            }
+        }
+    }
+
+    private func dayCell(_ day: DayRow, segments: [ChartSegment], busiest: Double,
+                         isFuture: Bool) -> some View {
+        Button {
+            state.zoomIn(to: day.date, level: .week)
+        } label: {
+            VStack(spacing: 6) {
+                Text("\(day.dayNumber)")
+                    .font(.system(size: 16, weight: day.isToday ? .bold : .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(day.isToday ? Theme.onFill
+                                     : isFuture ? Theme.textTertiary : Theme.textPrimary)
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(day.isToday ? Theme.accent : .clear))
+                GeometryReader { geo in
+                    let total = segments.reduce(0) { $0 + $1.value }
+                    let full = geo.size.width * min(1, total / busiest)
+                    HStack(spacing: 0) {
+                        ForEach(segments) { segment in
+                            segment.color
+                                .frame(width: total > 0 ? full * segment.value / total : 0)
+                        }
+                    }
+                    .frame(width: geo.size.width, alignment: .leading)
+                    .background(Theme.cellEmpty.opacity(isFuture ? 0 : 1))
+                    .clipShape(Capsule())
+                }
+                .frame(height: 5)
+                .padding(.horizontal, 7)
+            }
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isFuture)
+    }
+}
+
+// MARK: - The foot's Today
+
+/// Back to today, from any level or any day, as the Calendar app's Today is.
+struct TodayButton: View {
+    @Bindable var state: AppState
+
+    var body: some View {
+        let isHome = state.zoom == .day && state.isSelectedDayToday
+        Button {
+            state.selectDay(Date())
+            state.setZoom(.day)
+        } label: {
+            Text("Today")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(isHome ? Theme.textSecondary : Theme.textPrimary)
+                .padding(.horizontal, 26)
+                .frame(height: 50)
+                .background(Capsule().fill(Theme.control))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+}
+#endif

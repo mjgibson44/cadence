@@ -23,20 +23,8 @@ struct PhoneRootView: View {
     static let footClearance: CGFloat = 24
 
     var body: some View {
-        let tabs = AppMode.tabs(state.preferences)
-        // A tab whose part was switched off is Home again.
-        let shown = tabs.contains(state.tab) ? state.tab : .home
-        // Every tab kept alive, the one showing on top, so each comes back
-        // where it was left.
-        ZStack {
-            ForEach(tabs) { page in
-                let isShown = page == shown
-                PhoneTabStack(state: state, page: page)
-                    .opacity(isShown ? 1 : 0)
-                    .allowsHitTesting(isShown)
-                    .accessibilityHidden(!isShown)
-            }
-        }
+        // One page, no tabs: a day, its week or its month — see `ZoomPage`.
+        ZoomStack(state: state)
         // The pages run on under the foot, but their last rows can still
         // scroll up clear of it — and of the fade above it. Each page takes
         // the room itself: from the 27 releases a navigation stack no longer
@@ -87,7 +75,7 @@ private struct PhoneFoot: View {
                     rule
                 }
                 HStack(spacing: 10) {
-                    AppTabBar(state: state, phoneSized: true, drawsGlass: false)
+                    TodayButton(state: state)
                     Spacer(minLength: 0)
                     PhoneAddButton(state: state)
                 }
@@ -148,17 +136,14 @@ private struct FootClearance: ViewModifier {
     }
 }
 
-/// One tab: its page at the foot of its own navigation stack.
-private struct PhoneTabStack: View {
+/// The single page at the foot of the one navigation stack, which Search,
+/// Settings and the habits' editor push onto.
+private struct ZoomStack: View {
     @Bindable var state: AppState
-    let page: AppMode
 
     var body: some View {
-        NavigationStack(path: Binding(
-            get: { state.tabPaths[page] ?? [] },
-            set: { state.tabPaths[page] = $0 }
-        )) {
-            PhonePage(state: state, page: page)
+        NavigationStack(path: $state.path) {
+            ZoomPage(state: state)
                 .modifier(FootClearance())
                 .phoneDestinations(state)
         }

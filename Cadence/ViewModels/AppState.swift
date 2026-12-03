@@ -243,6 +243,7 @@ final class AppState {
         // The Day's own tab, at its first page.
         tab = .day
         tabPaths[.day] = []
+        zoom = .day
         #endif
         selectDay(date)
     }
@@ -303,6 +304,9 @@ final class AppState {
     var isAddMenuOpen = false
 
     #if os(iOS)
+    /// How far out the phone's single page is looking: a day, its week, or
+    /// its month — all of them around `selectedDay`.
+    var zoom: CalendarZoom = .day
     /// The tab showing in the phone's tab bar.
     var tab: AppMode = .home
     /// Each tab's own navigation stack — kept here so Search and Settings can
