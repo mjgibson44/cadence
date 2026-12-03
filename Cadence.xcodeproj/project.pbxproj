@@ -132,6 +132,7 @@
 		61FB3A71204F789E6F8525BC /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 976D6A4E28BD78162EED5EFB /* Theme.swift */; };
 		639465D62676C1FF44C10354 /* WrapUpSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAF81B1F88952A7716FA1220 /* WrapUpSheet.swift */; };
 		6468271D80A1A6EB567AD591 /* DayStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE53EEBD2A3FABEB57514C36 /* DayStrip.swift */; };
+		5A0E0A0F1C2B3D4E5F607182 /* ZoomPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A0E0A0F1C2B3D4E5F607181 /* ZoomPage.swift */; };
 		6604D92676B11D8C6A12B5DD /* icon-128.png in Resources */ = {isa = PBXBuildFile; fileRef = 68BE954FDF479B8D50EE9101 /* icon-128.png */; };
 		668459BC1EA974649D207FE2 /* WidgetSnapshot.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEA3D11E93026DF9D1C588AF /* WidgetSnapshot.swift */; };
 		66BBE9C5CC4A3839C0B40CC9 /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0E5E1BBC622FCD28533A6E0 /* HomeView.swift */; };
@@ -208,6 +209,7 @@
 		A81EDCC47F2550D1C352C065 /* SleepEntry.swift in Sources */ = {isa = PBXBuildFile; fileRef = 581099F5EC13C54DBF20B47A /* SleepEntry.swift */; };
 		A90344C8DE1669126214831C /* Lantern.storekit in Resources */ = {isa = PBXBuildFile; fileRef = 5A5C15F5BEB3FC0CFE9096E0 /* Lantern.storekit */; };
 		A91C5A7FB5AB8FA045AC380A /* DayStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = FE53EEBD2A3FABEB57514C36 /* DayStrip.swift */; };
+		5A0E0A0F1C2B3D4E5F607183 /* ZoomPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A0E0A0F1C2B3D4E5F607181 /* ZoomPage.swift */; };
 		A968B2BBC398C4CC3FF75D2E /* CalendarRole.swift in Sources */ = {isa = PBXBuildFile; fileRef = 698AB001CAF120124C5A39E4 /* CalendarRole.swift */; };
 		ABBAC1AB37403D845658277D /* Habit.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADC140F5AC77B09DF0EDE7D7 /* Habit.swift */; };
 		ABDCAAD92754C5DB5E5ADC1C /* PeriodRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43849ED36F06A19861738DF6 /* PeriodRows.swift */; };
@@ -551,6 +553,7 @@
 		FAF81B1F88952A7716FA1220 /* WrapUpSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WrapUpSheet.swift; sourceTree = "<group>"; };
 		FC28EF1A32D75BD08DE1DF78 /* SitStandManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SitStandManager.swift; sourceTree = "<group>"; };
 		FE53EEBD2A3FABEB57514C36 /* DayStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayStrip.swift; sourceTree = "<group>"; };
+		5A0E0A0F1C2B3D4E5F607181 /* ZoomPage.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ZoomPage.swift; sourceTree = "<group>"; };
 		FE71429755357B88F99C8901 /* UnlockCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnlockCard.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -755,6 +758,7 @@
 				7150C7C136DC7B309E73D511 /* DayHabitsAndSleep.swift */,
 				13152E0D7C4AFDFD84EB9B11 /* DayPlannerRow.swift */,
 				FE53EEBD2A3FABEB57514C36 /* DayStrip.swift */,
+				5A0E0A0F1C2B3D4E5F607181 /* ZoomPage.swift */,
 				8C0D5B85A8C4893F91BA9E4C /* DaySummary.swift */,
 				55D52EFCC3C29925501A6493 /* DayTimeline+List.swift */,
 				3B8FB29A47F1AE1F1BDE8A9C /* DayView.swift */,
@@ -1105,6 +1109,7 @@
 				BBB767068304C2F0D00AC130 /* DayRows.swift in Sources */,
 				D1FC853445366BA46FC1FC0F /* DayStartDetector.swift in Sources */,
 				A91C5A7FB5AB8FA045AC380A /* DayStrip.swift in Sources */,
+				5A0E0A0F1C2B3D4E5F607183 /* ZoomPage.swift in Sources */,
 				0B42AB9CE5EFD59E0BB2D607 /* DaySummary.swift in Sources */,
 				B1C3A0E2A2B4CAD0D9A15FCF /* DayTemplate.swift in Sources */,
 				3B6B70E36B7013A8B9D458A8 /* DayTemplateStore.swift in Sources */,
@@ -1225,6 +1230,7 @@
 				9F2D2F50AE2FC867D9455AA3 /* DayRows.swift in Sources */,
 				E32AADFE6B176CAFED9D6BCD /* DayStartDetector.swift in Sources */,
 				6468271D80A1A6EB567AD591 /* DayStrip.swift in Sources */,
+				5A0E0A0F1C2B3D4E5F607182 /* ZoomPage.swift in Sources */,
 				C305290FC218DDB083D90BC5 /* DaySummary.swift in Sources */,
 				D581C8B3F74A496703E2C11E /* DayTemplate.swift in Sources */,
 				978479CDB862806E0E654068 /* DayTemplateStore.swift in Sources */,
