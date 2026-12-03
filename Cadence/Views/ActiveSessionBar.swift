@@ -172,12 +172,6 @@ struct DayPromptBanners: View {
             }
         }
 
-        if let change = state.planChange {
-            promptBanner(icon: "arrow.triangle.swap", message: change.message) {
-                ChipButton(label: "Undo") { state.undoPlanChange() }
-                ChipButton(label: "OK") { state.dismissPlanChange() }
-            }
-        }
     }
 
     /// The plan's prompt: what it's nearly time for, and the ways to answer.

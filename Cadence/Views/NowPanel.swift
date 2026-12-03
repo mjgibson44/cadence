@@ -2,9 +2,9 @@ import SwiftUI
 
 /// The Mac's second column, beside the single page: what's happening now,
 /// in the middle of it. The running session large, with its controls — or
-/// with nothing running, what the plan has next and a way to start it. The
-/// next two things up (or a suggestion, with nothing planned) wait along
-/// its foot. Whatever needs an answer sits over the card.
+/// with nothing running, what the plan has next and a way to start it.
+/// While a session runs, the plan's recommendation (or a suggestion) waits
+/// along the foot.
 struct NowPanel: View {
     @Bindable var state: AppState
 
@@ -55,46 +55,45 @@ struct NowPanel: View {
         }
     }
 
-    // MARK: - Up next
+    // MARK: - At the foot
 
-    /// Along the foot, on a faint panel of its own: the next two things in
-    /// the plan — after the one the card offers, when nothing's running —
-    /// or, with nothing planned, what to do next. Nothing at all when
-    /// there's neither.
+    /// While a session runs: what the plan recommends next ("Workout is
+    /// due") with the ways to answer it, or else a suggestion — along the
+    /// foot on a faint panel. With nothing running the card in the middle
+    /// already carries them, so the foot stays empty.
     @ViewBuilder
     private func upNext(_ now: Date) -> some View {
-        let upcoming = state.upcomingPlan(now: now)
-        // Running, only what starts after now is next: a block already under
-        // way is overlapping the session, not waiting for it.
-        let blocks = state.activeSession != nil
-            ? Array(upcoming.filter { $0.start > now }.prefix(2))
-            : Array(upcoming.dropFirst().prefix(2))
-        if !blocks.isEmpty {
-            footPanel {
-                VStack(spacing: 2) {
-                    ForEach(blocks) { block in
-                        PlanRow(state: state, block: block, now: now)
+        if state.activeSession != nil {
+            if let offer = state.pilotOffer {
+                let text = state.promptText(for: offer, at: now)
+                footPanel {
+                    VStack(spacing: 12) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "sparkles")
+                                .foregroundStyle(state.promptColor(for: offer))
+                            Text(text.title)
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(Theme.textPrimary)
+                        }
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) { pilotOfferChips(state: state, offer: offer, action: text.action) }
+                            FlowLayout(spacing: 8) { pilotOfferChips(state: state, offer: offer, action: text.action) }
+                        }
                     }
+                    .frame(maxWidth: .infinity)
                 }
-            }
-        } else if state.activeSession != nil || !upcoming.isEmpty,
-                  let suggestion = state.suggestedNextSession(at: now) {
-            footPanel {
-                NowSuggestionRow(state: state, suggestion: suggestion)
+            } else if let suggestion = state.suggestedNextSession(at: now) {
+                footPanel {
+                    NowSuggestionRow(state: state, suggestion: suggestion)
+                }
             }
         }
     }
 
     private func footPanel<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Up next")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.textSecondary)
-                .padding(.horizontal, 12)
-            content()
-        }
-        .padding(.vertical, 12)
-        .padding(.horizontal, 4)
+        content()
+        .padding(.vertical, 14)
+        .padding(.horizontal, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 14).fill(Theme.chip.opacity(0.45)))
     }
@@ -149,28 +148,6 @@ private struct NowSessionCard: View {
                 FlowLayout(spacing: 10) { sessionControlChips(state: state, config: config) }
             }
             .padding(.top, 24)
-            if let offer = state.pilotOffer {
-                // What the plan wants next, and the ways to answer it, at the
-                // foot of the card rather than in a banner over the panel.
-                let text = state.promptText(for: offer, at: Date())
-                Rectangle()
-                    .fill(Theme.divider)
-                    .frame(height: 1)
-                    .padding(.top, 28)
-                HStack(spacing: 8) {
-                    Image(systemName: "sparkles")
-                        .foregroundStyle(state.promptColor(for: offer))
-                    Text(text.title)
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(Theme.textPrimary)
-                }
-                .padding(.top, 20)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) { pilotOfferChips(state: state, offer: offer, action: text.action) }
-                    FlowLayout(spacing: 8) { pilotOfferChips(state: state, offer: offer, action: text.action) }
-                }
-                .padding(.top, 12)
-            }
         }
         // Straight on the panel, its whole width: no card behind it.
         .padding(.vertical, 24)
@@ -391,34 +368,3 @@ private struct NextUpCard: View {
     }
 }
 
-/// One block still to come: when, its type's colour, what, and how long.
-private struct PlanRow: View {
-    let state: AppState
-    let block: PlannedBlock
-    let now: Date
-
-    var body: some View {
-        let config = block.typeId.flatMap { state.sessionTypeStore.config(for: $0) }
-        HStack(spacing: 12) {
-            Text(TimeFormatting.compactClock(of: block.start))
-                .font(.system(size: 14, weight: .semibold))
-                .monospacedDigit()
-                .foregroundStyle(Theme.textSecondary)
-                .frame(width: 56, alignment: .leading)
-            RoundedRectangle(cornerRadius: 2)
-                .fill(config?.color ?? Theme.textTertiary)
-                .frame(width: 4, height: 22)
-            Text(block.title)
-                .font(.system(size: 15))
-                .foregroundStyle(Theme.textPrimary)
-                .lineLimit(1)
-            Spacer(minLength: 8)
-            Text(TimeFormatting.durationLabel(minutes: block.minutes))
-                .font(.system(size: 13))
-                .monospacedDigit()
-                .foregroundStyle(Theme.textTertiary)
-        }
-        .padding(.vertical, 6)
-        .padding(.horizontal, 10)
-    }
-}

@@ -1499,12 +1499,8 @@ final class AppState {
         }
         let input = planInput(for: context.resolvedDayType, different: context.isUnusual,
                               endMinute: context.endMinute, setup: context.setup, now: now)
+        // A replan that moves a block just moves it: no notice, no Undo.
         let plan = DayPlanner.plan(input)
-        if let previous = todayPlan, plan != previous,
-           let change = DayPlanner.change(from: previous, to: plan, now: now,
-                                                busyUntil: input.busyUntil, satisfied: input.satisfied) {
-            planChange = change
-        }
         if plan != todayPlan { todayPlan = plan }
         todayPlanDayKey = key
     }
