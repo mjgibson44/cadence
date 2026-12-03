@@ -434,7 +434,8 @@ private struct WeekStrip: View {
             }
         }
         .padding(.horizontal, 10)
-        .padding(.bottom, 6)
+        .padding(.top, 10)
+        .padding(.bottom, 16)
         .contentShape(Rectangle())
         .gesture(
             DragGesture(minimumDistance: 24)
