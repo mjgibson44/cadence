@@ -262,8 +262,7 @@ private struct ZoomHeader: View {
         // on the left, Search and Settings on the right.
         HStack(spacing: 8) {
             if let out = state.zoom.out {
-                GlassTextButton(label: "‹ " + CalendarPeriods.outLabel(state.zoom, day: day),
-                                help: "Zoom out (⌘↑)") { state.setZoom(out) }
+                ZoomOutButton(label: CalendarPeriods.outLabel(state.zoom, day: day)) { state.setZoom(out) }
             }
             Spacer(minLength: 0)
             GlassIconButton(symbol: "magnifyingglass", label: "Search") { state.openUtility(.search) }
@@ -317,11 +316,15 @@ private struct StretchPager: View {
     }
 
     var body: some View {
+        // Each page is held to exactly the pager's size and clipped to it, so
+        // nothing on one can spill over its neighbours.
+        GeometryReader { geo in
         ScrollView(.horizontal) {
             LazyHStack(spacing: 0) {
                 ForEach(pages, id: \.self) { start in
-                    page(start)
-                        .containerRelativeFrame([.horizontal, .vertical])
+                    page(start, width: geo.size.width)
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .clipped()
                 }
             }
             .scrollTargetLayout()
@@ -339,6 +342,7 @@ private struct StretchPager: View {
             let start = CalendarPeriods.start(zoom, of: day)
             guard position != start else { return }
             withAnimation(.snappy(duration: 0.3)) { position = start }
+        }
         }
     }
 
@@ -360,11 +364,11 @@ private struct StretchPager: View {
     }
 
     @ViewBuilder
-    private func page(_ start: Date) -> some View {
+    private func page(_ start: Date, width: CGFloat) -> some View {
         switch zoom {
         case .day: DayPage(state: state, day: start)
-        case .week: WeekOverview(state: state, day: start)
-        case .month: MonthOverview(state: state, day: start)
+        case .week: WeekOverview(state: state, day: start, pageWidth: width)
+        case .month: MonthOverview(state: state, day: start, pageWidth: width)
         }
     }
 }
@@ -467,7 +471,7 @@ private struct WeekStrip: View {
 private struct WeekOverview: View {
     @Bindable var state: AppState
     let day: Date
-    @State private var pageWidth: CGFloat = 0
+    let pageWidth: CGFloat
 
     var body: some View {
         ScrollView {
@@ -509,7 +513,6 @@ private struct WeekOverview: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { pageWidth = $0 }
     }
 }
 
@@ -587,7 +590,7 @@ private struct WeekDayRow: View {
 private struct MonthOverview: View {
     @Bindable var state: AppState
     let day: Date
-    @State private var pageWidth: CGFloat = 0
+    let pageWidth: CGFloat
 
     var body: some View {
         ScrollView {
@@ -618,7 +621,6 @@ private struct MonthOverview: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { pageWidth = $0 }
     }
 }
 
@@ -771,6 +773,37 @@ private struct ZoomShortcuts: View {
         }
         .opacity(0)
         .accessibilityHidden(true)
+    }
+}
+
+/// The way up a level, as a back button: the chevron and the level's name in
+/// one glass capsule, the size of the bar's other buttons.
+private struct ZoomOutButton: View {
+    let label: String
+    let action: () -> Void
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 14, weight: .semibold))
+                Text(label)
+                    .font(.system(size: 15, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .foregroundStyle(isHovered ? Theme.textPrimary : Theme.textPrimary.opacity(0.85))
+            .padding(.leading, 12)
+            .padding(.trailing, 16)
+            .frame(height: GlassIconButton.height)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .glassPill()
+        .onHover { isHovered = $0 }
+        .help("Zoom out (⌘↑)")
+        .accessibilityLabel("Zoom out to \(label)")
     }
 }
 #endif

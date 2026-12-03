@@ -65,27 +65,18 @@ struct RootView: View {
 /// The Mac's window around the single page. Narrow, it's the phone: the
 /// page alone, Today and + floating at its foot with the running session
 /// above them. Wider, the page keeps about a phone's width — a little more —
-/// and `NowPanel` takes the rest. Wider still, a month to jump around in and
-/// the habits' streaks join on the left.
+/// and `NowPanel` takes the rest.
 private struct MacZoomLayout: View {
     @Bindable var state: AppState
     let width: CGFloat
 
     static let twoColumns: CGFloat = 760
-    static let threeColumns: CGFloat = 1280
-    static let navigatorWidth: CGFloat = 300
 
     var body: some View {
         let showsNow = width >= Self.twoColumns
-        let showsNavigator = width >= Self.threeColumns
         HStack(spacing: 0) {
-            if showsNavigator {
-                MonthNavigator(state: state)
-                    .frame(width: Self.navigatorWidth)
-                rule
-            }
             ZoomColumn(state: state, showsSession: !showsNow)
-                .frame(width: showsNow ? columnWidth(showsNavigator: showsNavigator) : nil)
+                .frame(width: showsNow ? columnWidth : nil)
                 .frame(maxWidth: showsNow ? nil : .infinity)
             if showsNow {
                 rule
@@ -94,14 +85,12 @@ private struct MacZoomLayout: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: showsNow)
-        .animation(.easeInOut(duration: 0.2), value: showsNavigator)
     }
 
-    /// The page's column: about half of what the navigator leaves, held
-    /// a little over a phone's width — enough for the day's finer grid.
-    private func columnWidth(showsNavigator: Bool) -> CGFloat {
-        let rest = width - (showsNavigator ? Self.navigatorWidth + 1 : 0)
-        return min(620, max(540, rest * 0.5))
+    /// The page's column: about half the window, held a little over a
+    /// phone's width — enough for the day's finer grid.
+    private var columnWidth: CGFloat {
+        min(620, max(540, width * 0.5))
     }
 
     private var rule: some View {
@@ -137,78 +126,6 @@ private struct ZoomColumn: View {
                 .padding(.horizontal, 16)
                 .padding(.bottom, 14)
             }
-    }
-}
-
-/// The wide window's left column: a month to jump to any day in, stepped a
-/// month at a time, and each habit's streak under it.
-private struct MonthNavigator: View {
-    @Bindable var state: AppState
-    @State private var month: Date = Date()
-
-    var body: some View {
-        let now = Date()
-        let row = CalendarPeriods.monthRow(month, now: now)
-        let thisMonth = MonthRows.start(ofMonthContaining: now)
-        ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 4) {
-                        Text(month.formatted(.dateTime.month(.wide).year()))
-                            .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(Theme.textPrimary)
-                        Spacer(minLength: 0)
-                        GlassIconButton(symbol: "chevron.left", label: "Previous month") {
-                            month = Calendar.current.date(byAdding: .month, value: -1, to: month) ?? month
-                        }
-                        GlassIconButton(symbol: "chevron.right", label: "Next month") {
-                            month = Calendar.current.date(byAdding: .month, value: 1, to: month) ?? month
-                        }
-                        .disabled(row.start >= thisMonth)
-                        .opacity(row.start >= thisMonth ? 0.35 : 1)
-                    }
-                    MonthCalendar(state: state, month: row, statsByDay: SummaryView.statsByDay(state), now: now)
-                }
-                streaks(now: now)
-            }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 20)
-        }
-        .scrollIndicators(.hidden)
-        .onAppear { month = state.selectedDay }
-        .onChange(of: state.selectedDay) { _, day in month = day }
-    }
-
-    @ViewBuilder
-    private func streaks(now: Date) -> some View {
-        let habits = state.preferences.habitsEnabled
-            ? WidgetBridge.snapshot(statsStore: state.statsStore, habitStore: state.habitStore,
-                                    sleepStore: state.sleepStore, sessionTypeStore: state.sessionTypeStore,
-                                    active: state.activeSession, suggestion: nil, now: now).habits
-            : []
-        if !habits.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Streaks")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(Theme.textPrimary)
-                ForEach(habits) { habit in
-                    HStack(spacing: 10) {
-                        TypeIcon(symbol: habit.icon, size: 13)
-                            .foregroundStyle(habit.color)
-                            .frame(width: 18)
-                        Text(habit.name)
-                            .font(.system(size: 14))
-                            .foregroundStyle(Theme.textSecondary)
-                            .lineLimit(1)
-                        Spacer(minLength: 6)
-                        Text(habit.streak == 1 ? "1 day" : "\(habit.streak) days")
-                            .font(.system(size: 13, weight: .semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(habit.streak > 0 ? Theme.textPrimary : Theme.textTertiary)
-                    }
-                }
-            }
-        }
     }
 }
 
