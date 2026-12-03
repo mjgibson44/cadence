@@ -359,7 +359,22 @@ private struct StretchPager: View {
         .onChange(of: state.selectedDay) { _, day in
             let start = CalendarPeriods.start(zoom, of: day)
             guard position != start else { return }
-            withAnimation(.snappy(duration: 0.3)) { position = start }
+            // The next or previous page slides over; anything further goes
+            // straight there — scrolling would build every page in between.
+            let pages = pages
+            let distance = position.flatMap { from in
+                pages.firstIndex(of: from).flatMap { a in pages.firstIndex(of: start).map { abs($0 - a) } }
+            } ?? .max
+            if distance <= 1 {
+                withAnimation(.snappy(duration: 0.3)) { position = start }
+            } else {
+                var jump = Transaction()
+                jump.disablesAnimations = true
+                withTransaction(jump) {
+                    position = start
+                    proxy.scrollTo(start, anchor: .leading)
+                }
+            }
         }
         .modifier(SnapsToPage(pages: pages, width: geo.size.width) { target in
             withAnimation(.snappy(duration: 0.28)) { proxy.scrollTo(target, anchor: .leading) }
