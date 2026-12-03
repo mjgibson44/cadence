@@ -2952,13 +2952,17 @@ final class AppState {
             menuBarTimerText = nil
             return
         }
-        menuBarIcon = sessionTypeStore.config(for: session.typeId)?.icon ?? "clock.fill"
+        // Set only on a change, so a tick redraws nothing that shows the same.
+        let icon = sessionTypeStore.config(for: session.typeId)?.icon ?? "clock.fill"
+        if menuBarIcon != icon { menuBarIcon = icon }
+        let text: String?
         if isInOvertime {
-            menuBarTimerText = TimeFormatting.sessionClock(session.overtime, isOvertime: true)
+            text = TimeFormatting.sessionClock(session.overtime, isOvertime: true)
         } else if timerEngine.isRunning {
-            menuBarTimerText = TimeFormatting.sessionClock(timerEngine.remaining)
+            text = TimeFormatting.sessionClock(timerEngine.remaining)
         } else {
-            menuBarTimerText = nil
+            text = nil
         }
+        if menuBarTimerText != text { menuBarTimerText = text }
     }
 }

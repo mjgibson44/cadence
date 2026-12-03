@@ -385,11 +385,15 @@ private struct StretchPager: View {
                 state.selectDay(CalendarPeriods.day(zoom, in: target, keeping: state.selectedDay))
             }
         })
-        .task(id: geo.size.width) {
+        .task(id: "\(geo.size.width)x\(geo.size.height)") {
             // Opening — or a window resized — lands squarely on the picked
-            // page, never part-way to it.
-            try? await Task.sleep(for: .milliseconds(50))
-            proxy.scrollTo(CalendarPeriods.start(zoom, of: state.selectedDay), anchor: .leading)
+            // page, never part-way to it. Once more a moment later: on a
+            // fresh launch the window is still settling at the first try.
+            for delay in [50, 350] {
+                try? await Task.sleep(for: .milliseconds(delay))
+                guard !Task.isCancelled else { return }
+                proxy.scrollTo(CalendarPeriods.start(zoom, of: state.selectedDay), anchor: .leading)
+            }
         }
         }
         }
