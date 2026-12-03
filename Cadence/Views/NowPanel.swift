@@ -63,7 +63,7 @@ struct NowPanel: View {
         } else if state.activeSession != nil || !upcoming.isEmpty,
                   let suggestion = state.suggestedNextSession(at: now) {
             section("Up next") {
-                SuggestionRow(state: state, suggestion: suggestion)
+                NowSuggestionRow(state: state, suggestion: suggestion)
             }
         }
     }
@@ -197,7 +197,7 @@ private struct NowSessionCard: View {
 
 /// The plan's recommendation when there's nothing planned next: a type and
 /// a length, one click to start it.
-private struct SuggestionRow: View {
+private struct NowSuggestionRow: View {
     let state: AppState
     let suggestion: SessionSuggestion
 
