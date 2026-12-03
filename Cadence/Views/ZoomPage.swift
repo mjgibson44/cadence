@@ -874,7 +874,6 @@ private struct SnapsToPage: ViewModifier {
             index = start + (moved > width / 6 ? 1 : moved < -width / 6 ? -1 : 0)
         }
         let clamped = min(max(0, index), pages.count - 1)
-        guard abs(offset - CGFloat(clamped) * width) > 0.5 else { return }
         scrollTo(pages[clamped])
     }
 }
