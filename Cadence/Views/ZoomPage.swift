@@ -319,6 +319,7 @@ private struct StretchPager: View {
         // Each page is held to exactly the pager's size and clipped to it, so
         // nothing on one can spill over its neighbours.
         GeometryReader { geo in
+        ScrollViewReader { proxy in
         ScrollView(.horizontal) {
             LazyHStack(spacing: 0) {
                 ForEach(pages, id: \.self) { start in
@@ -342,6 +343,10 @@ private struct StretchPager: View {
             let start = CalendarPeriods.start(zoom, of: day)
             guard position != start else { return }
             withAnimation(.snappy(duration: 0.3)) { position = start }
+        }
+        .modifier(SnapsToPage(pages: pages, width: geo.size.width) { target in
+            withAnimation(.snappy(duration: 0.28)) { proxy.scrollTo(target, anchor: .leading) }
+        })
         }
         }
     }
@@ -807,3 +812,52 @@ private struct ZoomOutButton: View {
     }
 }
 #endif
+
+/// Paging that always lands on a page. A trackpad's swipe on the Mac can
+/// leave a paged scroll resting between two pages; once the fingers lift,
+/// this carries it on to the page the swipe was heading for — or back, if it
+/// barely moved.
+private struct SnapsToPage: ViewModifier {
+    let pages: [Date]
+    let width: CGFloat
+    let scrollTo: (Date) -> Void
+    @State private var offset: CGFloat = 0
+    @State private var startOffset: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, macOS 15, *) {
+            content
+                .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.x }) { _, x in
+                    offset = x
+                }
+                .onScrollPhaseChange { old, new in
+                    if new == .interacting {
+                        startOffset = offset
+                    } else if old == .interacting {
+                        snap()
+                    } else if new == .idle {
+                        snap(nearest: true)
+                    }
+                }
+        } else {
+            content
+        }
+    }
+
+    /// Past a sixth of a page in either direction goes on to the next page
+    /// that way; less goes back to where the swipe began.
+    private func snap(nearest: Bool = false) {
+        guard width > 0, !pages.isEmpty else { return }
+        let index: Int
+        if nearest {
+            index = Int((offset / width).rounded())
+        } else {
+            let start = Int((startOffset / width).rounded())
+            let moved = offset - CGFloat(start) * width
+            index = start + (moved > width / 6 ? 1 : moved < -width / 6 ? -1 : 0)
+        }
+        let clamped = min(max(0, index), pages.count - 1)
+        guard abs(offset - CGFloat(clamped) * width) > 0.5 else { return }
+        scrollTo(pages[clamped])
+    }
+}
