@@ -83,22 +83,25 @@ struct NowPanel: View {
         let types = Array(state.sessionTypeStore.orderedTypes.prefix(8))
         if state.preferences.sessionsEnabled, !types.isEmpty {
             section(state.activeSession == nil ? "Start" : "Switch to") {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 130), spacing: 8)], spacing: 8) {
+                // One row, however many: each type's icon over its name,
+                // sharing the width evenly.
+                HStack(spacing: 8) {
                     ForEach(types) { config in
                         Button {
                             state.startQuickSession(config)
                         } label: {
-                            HStack(spacing: 8) {
-                                TypeIcon(symbol: config.icon, size: 14)
+                            VStack(spacing: 5) {
+                                TypeIcon(symbol: config.icon, size: 16)
                                     .foregroundStyle(config.color)
                                 Text(config.name)
-                                    .font(.system(size: 14, weight: .semibold))
+                                    .font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(Theme.textPrimary)
                                     .lineLimit(1)
-                                Spacer(minLength: 0)
+                                    .minimumScaleFactor(0.75)
                             }
-                            .padding(.horizontal, 12)
-                            .frame(height: 38)
+                            .padding(.horizontal, 6)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 58)
                             .background(RoundedRectangle(cornerRadius: 10).fill(Theme.chip))
                             .contentShape(RoundedRectangle(cornerRadius: 10))
                         }
