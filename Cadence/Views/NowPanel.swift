@@ -1,35 +1,43 @@
 import SwiftUI
 
-/// The Mac's second column, beside the single page: what's happening now.
-/// The running session large, with its controls — or with nothing running,
-/// what the plan has next and a way to start it — then the next two things
-/// up (or a suggestion, with nothing planned), and a quick start for each
-/// session type.
-/// Whatever needs an answer sits at its head.
+/// The Mac's second column, beside the single page: what's happening now,
+/// in the middle of it. The running session large, with its controls — or
+/// with nothing running, what the plan has next and a way to start it. The
+/// next two things up (or a suggestion, with nothing planned) wait along
+/// its foot. Whatever needs an answer sits over the card.
 struct NowPanel: View {
     @Bindable var state: AppState
 
     var body: some View {
-        ScrollView {
-            TimelineView(.periodic(from: .now, by: state.pilotOffer == nil ? 30 : 1)) { context in
-                let now = context.date
-                VStack(alignment: .leading, spacing: 28) {
-                    // The plan's prompt is answered in the card below — the
-                    // session's, or Up next's — rather than a banner over it.
-                    DayPromptBanners(state: state,
-                                     showsPilotOffer: state.activeSession == nil
-                                        && state.upcomingPlan(now: now).isEmpty)
-                    nowSection(now)
-                    upNextSection(now)
-                    quickStart
+        GeometryReader { geo in
+            ScrollView {
+                TimelineView(.periodic(from: .now, by: state.pilotOffer == nil ? 30 : 1)) { context in
+                    let now = context.date
+                    VStack(spacing: 0) {
+                        Spacer(minLength: 24)
+                        // The plan's prompt is answered in the card below —
+                        // the session's, or the next block's — rather than in
+                        // a banner over it.
+                        VStack(spacing: 28) {
+                            DayPromptBanners(state: state,
+                                             showsPilotOffer: state.activeSession == nil
+                                                && state.upcomingPlan(now: now).isEmpty)
+                            nowSection(now)
+                        }
+                        Spacer(minLength: 24)
+                        upNext(now)
+                    }
+                    .padding(.horizontal, 28)
+                    .padding(.vertical, 24)
+                    .frame(maxWidth: 620)
+                    .frame(maxWidth: .infinity)
+                    // The card sits in the middle of the column; what's next
+                    // waits along its foot.
+                    .frame(minHeight: geo.size.height)
                 }
-                .padding(.horizontal, 28)
-                .padding(.vertical, 24)
-                .frame(maxWidth: 620, alignment: .leading)
-                .frame(maxWidth: .infinity)
             }
+            .scrollIndicators(.hidden)
         }
-        .scrollIndicators(.hidden)
         .background(Theme.surface)
     }
 
@@ -49,11 +57,12 @@ struct NowPanel: View {
 
     // MARK: - Up next
 
-    /// The next two things in the plan — after the one the card above
-    /// offers, when nothing's running — or, with nothing planned, what to
-    /// do next.
+    /// Along the foot, on a faint panel of its own: the next two things in
+    /// the plan — after the one the card offers, when nothing's running —
+    /// or, with nothing planned, what to do next. Nothing at all when
+    /// there's neither.
     @ViewBuilder
-    private func upNextSection(_ now: Date) -> some View {
+    private func upNext(_ now: Date) -> some View {
         let upcoming = state.upcomingPlan(now: now)
         // Running, only what starts after now is next: a block already under
         // way is overlapping the session, not waiting for it.
@@ -61,7 +70,7 @@ struct NowPanel: View {
             ? Array(upcoming.filter { $0.start > now }.prefix(2))
             : Array(upcoming.dropFirst().prefix(2))
         if !blocks.isEmpty {
-            section("Up next") {
+            footPanel {
                 VStack(spacing: 2) {
                     ForEach(blocks) { block in
                         PlanRow(state: state, block: block, now: now)
@@ -70,64 +79,24 @@ struct NowPanel: View {
             }
         } else if state.activeSession != nil || !upcoming.isEmpty,
                   let suggestion = state.suggestedNextSession(at: now) {
-            section("Up next") {
+            footPanel {
                 NowSuggestionRow(state: state, suggestion: suggestion)
             }
         }
     }
 
-    // MARK: - Quick start
-
-    @ViewBuilder
-    private var quickStart: some View {
-        let types = Array(state.sessionTypeStore.orderedTypes.prefix(8))
-        if state.preferences.sessionsEnabled, !types.isEmpty {
-            section(state.activeSession == nil ? "Start" : "Switch to") {
-                // One row, however many: each type's icon over its name,
-                // sharing the width evenly.
-                HStack(spacing: 8) {
-                    ForEach(types) { config in
-                        Button {
-                            state.startQuickSession(config)
-                        } label: {
-                            VStack(spacing: 5) {
-                                TypeIcon(symbol: config.icon, size: 16)
-                                    .foregroundStyle(config.color)
-                                Text(config.name)
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(Theme.textPrimary)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.75)
-                            }
-                            .padding(.horizontal, 6)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 58)
-                            .background(RoundedRectangle(cornerRadius: 10).fill(Theme.chip))
-                            .contentShape(RoundedRectangle(cornerRadius: 10))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-        }
-    }
-
-    private func section<Content: View>(_ title: String, trailing: String? = nil,
-                                        @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(title)
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(Theme.textPrimary)
-                Spacer()
-                if let trailing {
-                    Text(trailing)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.textSecondary)
-                }
-            }
+    private func footPanel<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Up next")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.textSecondary)
+                .padding(.horizontal, 12)
             content()
         }
+        .padding(.vertical, 12)
+        .padding(.horizontal, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 14).fill(Theme.chip.opacity(0.45)))
     }
 }
 
@@ -205,7 +174,7 @@ private struct NowSessionCard: View {
         }
         // Straight on the panel, its whole width: no card behind it.
         .padding(.vertical, 24)
-        .frame(maxWidth: .infinity, minHeight: 420)
+        .frame(maxWidth: .infinity)
     }
 }
 
