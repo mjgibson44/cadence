@@ -94,6 +94,21 @@ enum CalendarPeriods {
         }
     }
 
+    /// The day to pick when paging to the stretch starting `start`: the
+    /// same place in it as the day picked before — the same weekday, the
+    /// same date in the month — but never past today.
+    static func day(_ zoom: CalendarZoom, in start: Date, keeping picked: Date) -> Date {
+        let calendar = Calendar.current
+        let offset = calendar.dateComponents([.day], from: Self.start(zoom, of: picked), to: picked).day ?? 0
+        var day = calendar.date(byAdding: .day, value: offset, to: start) ?? start
+        if zoom == .month, Self.start(.month, of: day) != start {
+            // The 31st into a shorter month: its last day instead.
+            day = calendar.date(byAdding: .day, value: -1,
+                                to: calendar.date(byAdding: .month, value: 1, to: start)!)!
+        }
+        return min(day, today())
+    }
+
     /// Hours logged on a day, every session type together.
     static func loggedHours(dayKey: String, statsByDay: [String: DailyStats],
                             types: SessionTypeStore) -> [ChartSegment] {
@@ -118,39 +133,22 @@ struct ZoomPage: View {
                 case .day:
                     VStack(spacing: 0) {
                         WeekStrip(state: state)
-                        DayView(state: state, showsStrip: false)
+                        StretchPager(state: state, zoom: .day)
                     }
                 case .week:
-                    WeekOverview(state: state)
+                    StretchPager(state: state, zoom: .week)
                 case .month:
-                    MonthOverview(state: state)
+                    StretchPager(state: state, zoom: .month)
                 }
             }
-            // A new identity for each stretch, so changing it moves the
-            // page: a zoom between levels, a slide between stretches.
-            .id("\(state.zoom.rawValue)|\(CalendarPeriods.start(state.zoom, of: state.selectedDay))")
-            .transition(transition)
-            .contentShape(Rectangle())
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 30)
-                    .onEnded { value in
-                        let dx = value.translation.width
-                        guard abs(dx) > 60, abs(dx) > abs(value.translation.height) * 1.5 else { return }
-                        state.slide(by: dx < 0 ? 1 : -1)
-                    }
-            )
+            // A new identity for each level, so changing it zooms. Within a
+            // level the stretches sit side by side in one paged scroll.
+            .id(state.zoom)
+            .transition(.opacity.combined(with: .scale(scale: 0.96)))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.background.ignoresSafeArea())
         .modifier(ZoomBar(state: state))
-    }
-
-    private var transition: AnyTransition {
-        switch state.zoomMotion {
-        case .zoom: .opacity.combined(with: .scale(scale: 0.96))
-        case .forward: .push(from: .trailing)
-        case .back: .push(from: .leading)
-        }
     }
 }
 
@@ -276,6 +274,94 @@ private struct ZoomHeader: View {
     }
 }
 
+// MARK: - The stretches side by side
+
+/// Every day, week or month from the first recorded up to today's, side by
+/// side in one horizontal scroll that pages a stretch at a time — so a swipe
+/// drags the next one in under the finger, as one long strip would. Only the
+/// pages near the one showing are built. Kept in step with the picked day
+/// both ways: paging picks a day, and picking one elsewhere scrolls to it.
+private struct StretchPager: View {
+    @Bindable var state: AppState
+    let zoom: CalendarZoom
+    @State private var position: Date?
+
+    init(state: AppState, zoom: CalendarZoom) {
+        self.state = state
+        self.zoom = zoom
+        _position = State(initialValue: CalendarPeriods.start(zoom, of: state.selectedDay))
+    }
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            LazyHStack(spacing: 0) {
+                ForEach(pages, id: \.self) { start in
+                    page(start)
+                        .containerRelativeFrame([.horizontal, .vertical])
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.paging)
+        // Today's stretch is the last; open there if the position is late.
+        .defaultScrollAnchor(.trailing)
+        .scrollIndicators(.hidden)
+        .scrollPosition(id: $position)
+        .onChange(of: position) { _, start in
+            guard let start, start != CalendarPeriods.start(zoom, of: state.selectedDay) else { return }
+            state.selectDay(CalendarPeriods.day(zoom, in: start, keeping: state.selectedDay))
+        }
+        .onChange(of: state.selectedDay) { _, day in
+            let start = CalendarPeriods.start(zoom, of: day)
+            guard position != start else { return }
+            withAnimation(.snappy(duration: 0.3)) { position = start }
+        }
+    }
+
+    /// The stretches, oldest first: back to the first recorded day, or at
+    /// least a few back, and on to the one holding today.
+    private var pages: [Date] {
+        let calendar = Calendar.current
+        let today = CalendarPeriods.today()
+        let floor = calendar.date(byAdding: .day, value: -60, to: today)!
+        let earliest = [state.firstRecordedDay ?? today, state.selectedDay, floor].min()!
+        var starts: [Date] = []
+        var start = CalendarPeriods.start(zoom, of: today)
+        let first = CalendarPeriods.start(zoom, of: earliest)
+        while start >= first {
+            starts.append(start)
+            start = CalendarPeriods.start(zoom, of: CalendarPeriods.step(zoom, from: start, by: -1))
+        }
+        return starts.reversed()
+    }
+
+    @ViewBuilder
+    private func page(_ start: Date) -> some View {
+        switch zoom {
+        case .day: DayPage(state: state, day: start)
+        case .week: WeekOverview(state: state, day: start)
+        case .month: MonthOverview(state: state, day: start)
+        }
+    }
+}
+
+/// One day's page: the Day page as it always was, for any day.
+private struct DayPage: View {
+    let state: AppState
+    let day: Date
+
+    var body: some View {
+        PeriodPage { size in
+            TimelineView(.periodic(from: .now, by: 60)) { context in
+                DayColumns(state: state, day: day,
+                           pageWidth: size.width, viewportHeight: size.height,
+                           now: context.date)
+                    .historyLock(state.isHistoryLocked(from: day, now: context.date), state: state)
+            }
+        }
+    }
+}
+
 // MARK: - Day: the week's days as tabs
 
 /// The week's seven days as tabs over the Day page, the picked one filled,
@@ -356,6 +442,7 @@ private struct WeekStrip: View {
 /// as the summaries draw them.
 private struct WeekOverview: View {
     @Bindable var state: AppState
+    let day: Date
     @State private var pageWidth: CGFloat = 0
 
     var body: some View {
@@ -363,7 +450,7 @@ private struct WeekOverview: View {
             if pageWidth > 0 {
                 TimelineView(.periodic(from: .now, by: 60)) { context in
                     let now = context.date
-                    let week = CalendarPeriods.weekRow(state.selectedDay, now: now)
+                    let week = CalendarPeriods.weekRow(day, now: now)
                     let statsByDay = SummaryView.statsByDay(state)
                     let width = DaySummaryLayout.contentWidth(pageWidth: pageWidth)
                     VStack(spacing: 0) {
@@ -475,6 +562,7 @@ private struct WeekDayRow: View {
 /// the month's figures.
 private struct MonthOverview: View {
     @Bindable var state: AppState
+    let day: Date
     @State private var pageWidth: CGFloat = 0
 
     var body: some View {
@@ -482,7 +570,7 @@ private struct MonthOverview: View {
             if pageWidth > 0 {
                 TimelineView(.periodic(from: .now, by: 60)) { context in
                     let now = context.date
-                    let month = CalendarPeriods.monthRow(state.selectedDay, now: now)
+                    let month = CalendarPeriods.monthRow(day, now: now)
                     let statsByDay = SummaryView.statsByDay(state)
                     let width = DaySummaryLayout.contentWidth(pageWidth: pageWidth)
                     VStack(spacing: 0) {
