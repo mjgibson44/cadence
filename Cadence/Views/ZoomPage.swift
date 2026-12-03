@@ -143,7 +143,13 @@ struct ZoomPage: View {
             // A new identity for each level, so changing it zooms. Within a
             // level the stretches sit side by side in one paged scroll.
             .id(state.zoom)
+            #if os(macOS)
+            // A plain cross-fade on the Mac: scaling a whole window's worth
+            // of charts and rows every frame made the switch stutter.
+            .transition(.opacity)
+            #else
             .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            #endif
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.background.ignoresSafeArea())
@@ -160,7 +166,11 @@ extension AppState {
     func setZoom(_ zoom: CalendarZoom) {
         isAddMenuOpen = false
         zoomMotion = .zoom
+        #if os(macOS)
+        withAnimation(.easeOut(duration: 0.18)) { self.zoom = zoom }
+        #else
         withAnimation(.snappy(duration: 0.28)) { self.zoom = zoom }
+        #endif
     }
 
     /// A day or week tapped from the level above: that day picked, one level
