@@ -370,7 +370,7 @@ private struct WeekDayRow: View {
     let now: Date
 
     static let labelWidth: CGFloat = 40
-    static let totalWidth: CGFloat = 50
+    static let totalWidth: CGFloat = 58
 
     var body: some View {
         let isFuture = day.date > CalendarPeriods.today(now)
@@ -401,16 +401,21 @@ private struct WeekDayRow: View {
                         blockColors: DaySummary.blockColors(state: state, dayKey: day.key,
                                                             stats: statsByDay[day.key],
                                                             isToday: day.isToday, now: now),
-                        width: width - Self.labelWidth - Self.totalWidth - 20,
+                        width: width - Self.labelWidth - Self.totalWidth - 30,
                         nowMinutes: day.isToday ? TimeFormatting.minutesFromMidnight(of: now) : nil
                     )
+                    // Held to its column: the timeline's ticks have a floor
+                    // width and would otherwise push the total off the edge.
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .clipped()
+                    .layoutPriority(-1)
                 }
                 Text(isFuture || hours == 0 ? "—" : TimeFormatting.durationLabel(minutes: Int((hours * 60).rounded())))
                     .font(.system(size: 14, weight: .semibold))
                     .monospacedDigit()
                     .foregroundStyle(hours == 0 ? Theme.textTertiary : Theme.textSecondary)
                     .lineLimit(1)
+                    .fixedSize()
                     .frame(width: Self.totalWidth, alignment: .trailing)
             }
             .padding(.vertical, 6)
