@@ -325,8 +325,6 @@ private struct StretchPager: View {
     @Bindable var state: AppState
     let zoom: CalendarZoom
     @State private var position: Date?
-    /// The width once a resize has stopped (macOS).
-    @State private var settledWidth: CGFloat = 0
 
     init(state: AppState, zoom: CalendarZoom) {
         self.state = state
@@ -339,18 +337,6 @@ private struct StretchPager: View {
         // nothing on one can spill over its neighbours.
         GeometryReader { geo in
         pager(geo)
-        #if os(macOS)
-            // Rebuilt once a resize settles, landing squarely on the picked
-            // page: a scroll view kept through a resize keeps its offset in
-            // points, which leaves it part-way between two pages.
-            .id(settledWidth)
-            .task(id: geo.size.width) {
-                guard geo.size.width != settledWidth else { return }
-                try? await Task.sleep(for: .milliseconds(settledWidth == 0 ? 0 : 150))
-                guard !Task.isCancelled else { return }
-                settledWidth = geo.size.width
-            }
-        #endif
         }
         #if os(macOS)
         // The pages reach down behind the floating foot; their own scrolls
@@ -409,6 +395,15 @@ private struct StretchPager: View {
                 state.selectDay(CalendarPeriods.day(zoom, in: target, keeping: state.selectedDay))
             }
         })
+        .onChange(of: geo.size.width) {
+            // Straight away, in the same frame: the offset is still the old
+            // width's, and left alone it shows a sideways lurch.
+            var still = Transaction()
+            still.disablesAnimations = true
+            withTransaction(still) {
+                proxy.scrollTo(CalendarPeriods.start(zoom, of: state.selectedDay), anchor: .leading)
+            }
+        }
         .task(id: "\(geo.size.width)x\(geo.size.height)") {
             // Opening — or a window resized — lands squarely on the picked
             // page, never part-way to it. Once more a moment later: on a

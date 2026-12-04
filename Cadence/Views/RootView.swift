@@ -70,7 +70,8 @@ private struct MacZoomLayout: View {
     @Bindable var state: AppState
     let width: CGFloat
 
-    static let twoColumns: CGFloat = 760
+    /// The day's column and a Now panel wide enough to read.
+    static let twoColumns: CGFloat = 560 + 1 + 340
 
     var body: some View {
         let showsNow = width >= Self.twoColumns
@@ -96,7 +97,8 @@ private struct MacZoomLayout: View {
                 .animation(.easeInOut(duration: 0.2), value: state.activePanel == .morning)
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: showsNow)
+        // No animation as the panel comes or goes: easing the day column's
+        // width would sweep its pages sideways on the way.
         .onChange(of: showsNow, initial: true) { _, shows in state.hasSideColumn = shows }
     }
 
