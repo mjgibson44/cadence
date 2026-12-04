@@ -156,6 +156,11 @@ final class AppState {
     // MARK: - Navigation
     var mode: AppMode = .home
     var activePanel: ActivePanel?
+    #if os(macOS)
+    /// Whether the Mac's window has a column beside the page that can hold
+    /// the Day Planner, rather than covering the whole window with it.
+    var hasSideColumn = false
+    #endif
 
     /// The day the Day page is showing. It is the only page that navigates:
     /// the summaries are windows ending today and have nowhere to step to.
@@ -205,9 +210,19 @@ final class AppState {
     /// or a night's sleep. Nil until something has been logged, which the All
     /// page reads as "today".
     var firstRecordedDay: Date? {
-        HomeSummary.firstRecordedDay(statsStore: statsStore, sleepStore: sleepStore,
-                                     habitStore: habitStore)
+        // Reading it walks every store's history, and every page asks for
+        // it as it draws; a few seconds stale is fine for a day that only
+        // ever moves when something older is logged.
+        let now = Date()
+        if let cached = firstRecordedDayCache, now.timeIntervalSince(cached.at) < 5 {
+            return cached.day
+        }
+        let day = HomeSummary.firstRecordedDay(statsStore: statsStore, sleepStore: sleepStore,
+                                               habitStore: habitStore)
+        firstRecordedDayCache = (now, day)
+        return day
     }
+    @ObservationIgnored private var firstRecordedDayCache: (at: Date, day: Date?)?
 
     /// Everything back to the first day shows: bought, or early.
     var hasFullHistory: Bool {
@@ -244,6 +259,7 @@ final class AppState {
         tab = .day
         tabPaths[.day] = []
         #endif
+        zoom = .day
         selectDay(date)
     }
 
@@ -301,6 +317,13 @@ final class AppState {
     /// The phone's + menu, a card of rows springing up out of its +. The Mac
     /// hangs it off the button as a popover instead.
     var isAddMenuOpen = false
+
+    /// How far out the single page is looking: a day, its week, or its
+    /// month — all of them around `selectedDay`.
+    var zoom: CalendarZoom = .day
+    /// How the single page's next change moves: a zoom in or out, or a
+    /// slide a day, week or month forward or back.
+    var zoomMotion: ZoomMotion = .zoom
 
     #if os(iOS)
     /// The tab showing in the phone's tab bar.
@@ -1476,12 +1499,8 @@ final class AppState {
         }
         let input = planInput(for: context.resolvedDayType, different: context.isUnusual,
                               endMinute: context.endMinute, setup: context.setup, now: now)
+        // A replan that moves a block just moves it: no notice, no Undo.
         let plan = DayPlanner.plan(input)
-        if let previous = todayPlan, plan != previous,
-           let change = DayPlanner.change(from: previous, to: plan, now: now,
-                                                busyUntil: input.busyUntil, satisfied: input.satisfied) {
-            planChange = change
-        }
         if plan != todayPlan { todayPlan = plan }
         todayPlanDayKey = key
     }
@@ -2934,13 +2953,17 @@ final class AppState {
             menuBarTimerText = nil
             return
         }
-        menuBarIcon = sessionTypeStore.config(for: session.typeId)?.icon ?? "clock.fill"
+        // Set only on a change, so a tick redraws nothing that shows the same.
+        let icon = sessionTypeStore.config(for: session.typeId)?.icon ?? "clock.fill"
+        if menuBarIcon != icon { menuBarIcon = icon }
+        let text: String?
         if isInOvertime {
-            menuBarTimerText = TimeFormatting.sessionClock(session.overtime, isOvertime: true)
+            text = TimeFormatting.sessionClock(session.overtime, isOvertime: true)
         } else if timerEngine.isRunning {
-            menuBarTimerText = TimeFormatting.sessionClock(timerEngine.remaining)
+            text = TimeFormatting.sessionClock(timerEngine.remaining)
         } else {
-            menuBarTimerText = nil
+            text = nil
         }
+        if menuBarTimerText != text { menuBarTimerText = text }
     }
 }

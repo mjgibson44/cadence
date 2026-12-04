@@ -64,6 +64,8 @@ enum ScreenshotDemo {
             #else
             state.mode = mode
             #endif
+        case "week": state.zoom = .week
+        case "month": state.zoom = .month
         case "settings": state.openUtility(.settings)
         case "planner": state.activePanel = .morning
         case "add": state.isAddMenuOpen = true

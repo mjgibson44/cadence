@@ -23,20 +23,8 @@ struct PhoneRootView: View {
     static let footClearance: CGFloat = 24
 
     var body: some View {
-        let tabs = AppMode.tabs(state.preferences)
-        // A tab whose part was switched off is Home again.
-        let shown = tabs.contains(state.tab) ? state.tab : .home
-        // Every tab kept alive, the one showing on top, so each comes back
-        // where it was left.
-        ZStack {
-            ForEach(tabs) { page in
-                let isShown = page == shown
-                PhoneTabStack(state: state, page: page)
-                    .opacity(isShown ? 1 : 0)
-                    .allowsHitTesting(isShown)
-                    .accessibilityHidden(!isShown)
-            }
-        }
+        // One page, no tabs: a day, its week or its month — see `ZoomPage`.
+        ZoomStack(state: state)
         // The pages run on under the foot, but their last rows can still
         // scroll up clear of it — and of the fade above it. Each page takes
         // the room itself: from the 27 releases a navigation stack no longer
@@ -61,51 +49,36 @@ struct PhoneRootView: View {
     }
 }
 
-/// The phone's foot: a solid bar across the screen's foot, as the Mac's is —
-/// the running session in its own row, a rule, then the tabs at the left and
-/// + at the right — with anything needing an answer floating above it.
+/// The phone's foot: nothing but floating glass, as Apple's own apps have
+/// it now — Today at the left and + at the right, the running session in a
+/// glass row of its own just above them, and anything needing an answer
+/// above that.
 private struct PhoneFoot: View {
     @Bindable var state: AppState
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 10) {
             // The plan's prompt and the rest of what needs an answer, while
             // the app is open; put away, they arrive as notifications.
             DayPromptBanners(state: state)
                 .frame(maxWidth: 460)
                 .padding(.horizontal, 20)
-            VStack(spacing: 0) {
-                if state.activeSession != nil {
-                    SessionRow(state: state, drawsGlass: false)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 4)
-                    rule
-                } else if state.showsElsewhereRow() {
-                    ElsewhereRow(state: state, drawsGlass: false)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 4)
-                    rule
-                }
-                HStack(spacing: 10) {
-                    AppTabBar(state: state, phoneSized: true, drawsGlass: false)
-                    Spacer(minLength: 0)
-                    PhoneAddButton(state: state)
-                }
-                // On the session row's insets, so the Home pill starts where
-                // the session's ring does and + ends where its X does.
-                .padding(.leading, SessionRow.leadingInset)
-                .padding(.trailing, SessionRow.trailingInset)
-                .padding(.top, 8)
-                .padding(.bottom, 2)
+            if state.activeSession != nil {
+                SessionRow(state: state)
+                    .padding(.horizontal, 16)
+            } else if state.showsElsewhereRow() {
+                ElsewhereRow(state: state)
+                    .padding(.horizontal, 16)
             }
-            .frame(maxWidth: .infinity)
-            .background(ActiveSessionBar.barColor.ignoresSafeArea(edges: .bottom))
-            .overlay(alignment: .top) { rule }
+            HStack(spacing: 10) {
+                TodayButton(state: state)
+                Spacer(minLength: 0)
+                ZoomStepButtons(state: state)
+                PhoneAddButton(state: state)
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 2)
         }
-    }
-
-    private var rule: some View {
-        Rectangle().fill(Theme.divider).frame(height: 1)
     }
 }
 
@@ -124,9 +97,9 @@ private struct PhoneAddButton: View {
                 .foregroundStyle(Theme.textPrimary)
                 .rotationEffect(.degrees(state.isAddMenuOpen ? 45 : 0))
                 .animation(.spring(duration: 0.32, bounce: 0.2), value: state.isAddMenuOpen)
-                .frame(width: AppTabBar.rowHeight, height: AppTabBar.rowHeight)
-                .background(Circle().fill(Theme.control))
+                .frame(width: TodayButton.height, height: TodayButton.height)
                 .contentShape(Circle())
+                .glassPill(in: Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(state.isAddMenuOpen ? "Close" : "Add")
@@ -148,17 +121,14 @@ private struct FootClearance: ViewModifier {
     }
 }
 
-/// One tab: its page at the foot of its own navigation stack.
-private struct PhoneTabStack: View {
+/// The single page at the foot of the one navigation stack, which Search,
+/// Settings and the habits' editor push onto.
+private struct ZoomStack: View {
     @Bindable var state: AppState
-    let page: AppMode
 
     var body: some View {
-        NavigationStack(path: Binding(
-            get: { state.tabPaths[page] ?? [] },
-            set: { state.tabPaths[page] = $0 }
-        )) {
-            PhonePage(state: state, page: page)
+        NavigationStack(path: $state.path) {
+            ZoomPage(state: state)
                 .modifier(FootClearance())
                 .phoneDestinations(state)
         }

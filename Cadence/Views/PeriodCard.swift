@@ -10,6 +10,9 @@ import SwiftUI
 enum PeriodKind: Equatable {
     case thirtyDay
     case summary(SummaryRange)
+    /// A calendar week or month on the phone's single page: the per-day
+    /// sections, averaged a day over a week and a week over a month.
+    case span(SummaryRange)
 
     /// Long enough a wall of day rows to break into weeks.
     var breaksIntoWeeks: Bool { drawsPerDay }
@@ -100,6 +103,8 @@ struct PeriodLayout {
         case .thirtyDay, .summary(.twentyEightDays), .summary(.month): 7
         case .summary(.fourteenDays), .summary(.week): 1
         case .summary(.year): 365.0 / 12
+        case .span(.week): 1
+        case .span: 7
         }
     }
 
@@ -181,6 +186,10 @@ struct PeriodCard: View {
     var lockedBefore: Date? = nil
     /// What the Summary page is showing. Nil with every part switched off.
     var metric: SummaryChart.Metric? = nil
+    /// Under the single page's week or month, which names the stretch and
+    /// draws its days itself: the card leaves out its own label and its
+    /// Sessions by Day.
+    var omitsDays = false
 
     private var layout: PeriodLayout {
         PeriodLayout(kind: kind, pageWidth: pageWidth)
@@ -225,11 +234,13 @@ struct PeriodCard: View {
                 // Overall is sleep over habits; with both switched off it has
                 // nothing to say.
                 let showsOverall = features.sleepEnabled || (features.habitsEnabled && stats.habitCount > 0)
-                Text(period.label)
-                    .font(.system(size: 14))
-                    .foregroundStyle(Theme.textSecondary)
-                    .lineLimit(1)
-                    .padding(.bottom, PeriodLayout.headingGap)
+                if !omitsDays {
+                    Text(period.label)
+                        .font(.system(size: 14))
+                        .foregroundStyle(Theme.textSecondary)
+                        .lineLimit(1)
+                        .padding(.bottom, PeriodLayout.headingGap)
+                }
 
                 if showsOverall {
                     section("Overall") { statBlock(stats) }
@@ -245,7 +256,7 @@ struct PeriodCard: View {
                     sessionSection(types)
                 }
 
-                if features.sessionsEnabled {
+                if features.sessionsEnabled, !omitsDays {
                     if showsOverall || showsHabits || !types.isEmpty { sectionRule }
                     section("Sessions by Day") { dayRows }
                 }

@@ -42,20 +42,10 @@ struct CadenceApp: App {
         MenuBarExtra {
             MenuBarPopover(state: appState)
         } label: {
-            HStack(spacing: 4) {
-                // The same resolution the rest of the app uses, so the type
-                // you picked in the icon catalog is the one in the menu bar —
-                // most of the catalog has no SF Symbol standing behind it.
-                if let asset = TypeIcon.asset(for: appState.menuBarIcon) {
-                    Image(nsImage: Self.menuBarImage(named: asset))
-                } else {
-                    Image(systemName: appState.menuBarIcon)
-                }
-                if let timerText = appState.menuBarTimerText {
-                    Text(timerText)
-                        .monospacedDigit()
-                }
-            }
+            // Its own view, so the clock's tick redraws only the label —
+            // read here in the scene's body, it re-ran the whole scene, the
+            // main window's views with it, four times a second.
+            MenuBarLabel(state: appState)
         }
         .menuBarExtraStyle(.window)
     }
@@ -64,7 +54,7 @@ struct CadenceApp: App {
     /// SwiftUI's frame, so the catalog icon came out at its full artwork size
     /// beside the system's glyphs. The size goes on the image itself: 15pt
     /// tall, the height those glyphs are drawn at.
-    private static func menuBarImage(named name: String) -> NSImage {
+    fileprivate static func menuBarImage(named name: String) -> NSImage {
         guard let source = NSImage(named: name), let image = source.copy() as? NSImage,
               source.size.height > 0 else { return NSImage() }
         let height: CGFloat = 15
@@ -77,6 +67,28 @@ struct CadenceApp: App {
 }
 
 #if os(macOS)
+/// The menu bar's icon and, while a session runs, its clock.
+private struct MenuBarLabel: View {
+    let state: AppState
+
+    var body: some View {
+        HStack(spacing: 4) {
+            // The same resolution the rest of the app uses, so the type
+            // you picked in the icon catalog is the one in the menu bar —
+            // most of the catalog has no SF Symbol standing behind it.
+            if let asset = TypeIcon.asset(for: state.menuBarIcon) {
+                Image(nsImage: CadenceApp.menuBarImage(named: asset))
+            } else {
+                Image(systemName: state.menuBarIcon)
+            }
+            if let timerText = state.menuBarTimerText {
+                Text(timerText)
+                    .monospacedDigit()
+            }
+        }
+    }
+}
+
 /// Gives the app state a way to put the main window in front — reopening it
 /// if it's been closed, which bringing forward alone can't do: a closed
 /// window is gone, not hidden. The prompt panel and the menu bar both use it.

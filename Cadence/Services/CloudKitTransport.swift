@@ -70,6 +70,12 @@ final class CloudKitTransport: SyncTransport, CKSyncEngineDelegate, @unchecked S
     /// What's being uploaded per key, until the engine reports back.
     private var inFlight: [String: (url: URL, digest: String)] = [:]
     private var hasReadLegacyZone = false
+    /// A send under way, and whether another was asked for meanwhile.
+    private var isSending = false
+    private var sendsAgain = false
+    /// The same for fetches.
+    private var isFetching = false
+    private var fetchesAgain = false
 
     private enum DefaultsKey {
         static let engineState = "cadence.cloudSync.engineState"
@@ -135,11 +141,31 @@ final class CloudKitTransport: SyncTransport, CKSyncEngineDelegate, @unchecked S
     func synchronize() {
         guard let engine = startedEngine(), !engine.state.pendingRecordZoneChanges.isEmpty
                 || !engine.state.pendingDatabaseChanges.isEmpty else { return }
+        // One send at a time. A burst of changes — taking the day over,
+        // say — started several at once, and overlapping sends can fail
+        // with an error CloudKit's Swift layer traps on rather than throws
+        // (the crash on Take over, Dec 3). Anything
+        // asked for meanwhile goes in one more send once it's done.
+        let starts = locked { () -> Bool in
+            if isSending { sendsAgain = true; return false }
+            isSending = true
+            return true
+        }
+        guard starts else { return }
         Task {
-            do {
-                try await engine.sendChanges()
-            } catch {
-                report("upload: \(Self.describe(error))", isError: Self.isFailure(error))
+            while true {
+                do {
+                    try await engine.sendChanges()
+                } catch {
+                    report("upload: \(Self.describe(error))", isError: Self.isFailure(error))
+                }
+                let again = locked { () -> Bool in
+                    if sendsAgain, !isStopped { sendsAgain = false; return true }
+                    isSending = false
+                    sendsAgain = false
+                    return false
+                }
+                guard again else { return }
             }
         }
     }
@@ -153,10 +179,27 @@ final class CloudKitTransport: SyncTransport, CKSyncEngineDelegate, @unchecked S
     func fetchNow() async {
         guard let engine = startedEngine() else { return }
         await readLegacyZoneOnce()
-        do {
-            try await engine.fetchChanges()
-        } catch {
-            report("fetch: \(Self.describe(error))", isError: Self.isFailure(error))
+        // One fetch at a time, as with sends: overlapping ones can fail
+        // with an error CloudKit's Swift layer traps on instead of throwing.
+        let starts = locked { () -> Bool in
+            if isFetching { fetchesAgain = true; return false }
+            isFetching = true
+            return true
+        }
+        guard starts else { return }
+        while true {
+            do {
+                try await engine.fetchChanges()
+            } catch {
+                report("fetch: \(Self.describe(error))", isError: Self.isFailure(error))
+            }
+            let again = locked { () -> Bool in
+                if fetchesAgain, !isStopped { fetchesAgain = false; return true }
+                isFetching = false
+                fetchesAgain = false
+                return false
+            }
+            guard again else { return }
         }
     }
 
@@ -299,7 +342,12 @@ final class CloudKitTransport: SyncTransport, CKSyncEngineDelegate, @unchecked S
         let record = locked { () -> CKRecord in
             if let previous = inFlight[key] { try? FileManager.default.removeItem(at: previous.url) }
             inFlight[key] = (url, Self.digest(data))
-            return systemFields[key].flatMap(Self.unarchive) ?? CKRecord(recordType: Self.recordType, recordID: id)
+            // The saved fields only if they're this record's: a batch must
+            // hold exactly the records it asked for.
+            if let saved = systemFields[key].flatMap(Self.unarchive), saved.recordID == id {
+                return saved
+            }
+            return CKRecord(recordType: Self.recordType, recordID: id)
         }
         record["blob"] = CKAsset(fileURL: url)
         return record

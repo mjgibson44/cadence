@@ -179,7 +179,9 @@ final class SitStandManager {
     /// Mirrors the state into the observable properties the views read.
     private func publish() {
         let now = Date()
-        currentPhase = state.phase
+        // Only on a change: every view reading the phase would otherwise
+        // redraw on each tick of the session clock.
+        if currentPhase != state.phase { currentPhase = state.phase }
         currentPhaseElapsed = state.phaseElapsed(at: now)
         totalSittingSeconds = state.sitting(at: now)
         totalStandingSeconds = state.standing(at: now)

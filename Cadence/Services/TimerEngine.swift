@@ -66,10 +66,16 @@ final class TimerEngine {
             return
         }
 
-        remaining = max(0, targetEndDate.timeIntervalSince(Date()))
-        onTick?(remaining)
+        let left = max(0, targetEndDate.timeIntervalSince(Date()))
+        // The clock shows whole seconds, so only a new second is published:
+        // every view that follows the timer redraws once a second, not on
+        // each of the four checks that keep it landing on time.
+        if left <= 0 || left.rounded(.up) != remaining.rounded(.up) {
+            remaining = left
+            onTick?(remaining)
+        }
 
-        if remaining <= 0 {
+        if left <= 0 {
             let completionHandler = onComplete
             stop()
             completionHandler?()

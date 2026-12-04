@@ -32,31 +32,11 @@ struct RootView: View {
                 }
                 .background(Theme.background)
             } else {
-                VStack(spacing: 0) {
-                    switch state.mode {
-                    case .day:
-                        // The Day's strip carries its own bar.
-                        EmptyView()
-                    case .habit:
-                        WindowTopBar(state: state, title: state.mode.label,
-                                     onEdit: { state.openUtility(.habits) },
-                                     onBack: { state.mode = .home })
-                    case let page where page.isTab:
-                        // The tab bar at the foot is the way between these.
-                        WindowTopBar(state: state, title: page.label)
-                    default:
-                        WindowTopBar(state: state, title: state.mode.label) {
-                            state.mode = .home
-                        }
-                    }
-                    ModePage(state: state, mode: state.mode)
-                }
-                // Over the page rather than under it, so the page runs to the
-                // foot of the window behind the glass, as it does on the phone.
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    ActiveSessionBar(state: state,
-                                     foot: windowWidth < Self.narrowWidth ? .phone : .docked)
-                }
+                // One page that zooms between a day, its week and its month,
+                // as on the phone — with what's happening now beside it once
+                // the window has room, and a month to jump around in once it
+                // has more.
+                MacZoomLayout(state: state, width: windowWidth)
             }
         }
         .background(Theme.background)
@@ -79,6 +59,94 @@ struct RootView: View {
         .frame(minWidth: Constants.UI.minWindowWidth, minHeight: Constants.UI.minWindowHeight)
         .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { windowWidth = $0 }
         .modifier(AppChrome(state: state))
+    }
+}
+
+/// The Mac's window around the single page. Narrow, it's the phone: the
+/// page alone, Today and + floating at its foot with the running session
+/// above them. Wider, the page keeps about a phone's width — a little more —
+/// and `NowPanel` takes the rest.
+private struct MacZoomLayout: View {
+    @Bindable var state: AppState
+    let width: CGFloat
+
+    /// The day's column and a Now panel wide enough to read.
+    static let twoColumns: CGFloat = 560 + 1 + 340
+
+    var body: some View {
+        let showsNow = width >= Self.twoColumns
+        HStack(spacing: 0) {
+            ZoomColumn(state: state, showsSession: !showsNow)
+                .frame(width: showsNow ? columnWidth : nil)
+                .frame(maxWidth: showsNow ? nil : .infinity)
+            if showsNow {
+                rule
+                ZStack {
+                    if state.activePanel == .morning {
+                        // The Day Planner opens in this column, the day
+                        // still in view beside it.
+                        MorningSheet(state: state)
+                            .background(Theme.background)
+                            .transition(.opacity)
+                    } else {
+                        NowPanel(state: state)
+                            .transition(.opacity)
+                    }
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .animation(.easeInOut(duration: 0.2), value: state.activePanel == .morning)
+            }
+        }
+        // No animation as the panel comes or goes: easing the day column's
+        // width would sweep its pages sideways on the way.
+        .onChange(of: showsNow, initial: true) { _, shows in state.hasSideColumn = shows }
+    }
+
+    /// The page's column: one fixed width, a little over a phone's —
+    /// enough for the day's finer grid — so resizing the window only ever
+    /// changes the Now panel, never the day's layout.
+    private var columnWidth: CGFloat { 560 }
+
+    private var rule: some View {
+        Rectangle().fill(Theme.divider).frame(width: 1)
+    }
+}
+
+/// The single page with Today and + floating at its foot, as on the phone —
+/// and, when there's no Now panel beside it, the running session and the
+/// prompts above them.
+private struct ZoomColumn: View {
+    @Bindable var state: AppState
+    let showsSession: Bool
+    /// The foot's height, which the page's last rows scroll up clear of.
+    @State private var footHeight: CGFloat = 0
+
+    var body: some View {
+        // The page runs on behind the floating foot, as on the phone; its
+        // last rows can still scroll up clear of it.
+        ZoomPage(state: state)
+            .safeAreaPadding(.bottom, footHeight + 12)
+            .overlay(alignment: .bottom) {
+                VStack(spacing: 10) {
+                    if showsSession {
+                        DayPromptBanners(state: state)
+                        if state.activeSession != nil {
+                            SessionRow(state: state)
+                        } else if state.showsElsewhereRow() {
+                            ElsewhereRow(state: state)
+                        }
+                    }
+                    HStack {
+                        TodayButton(state: state)
+                        Spacer(minLength: 0)
+                        ZoomStepButtons(state: state)
+                        AddMenuButton(state: state)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 14)
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { footHeight = $0 }
+            }
     }
 }
 
@@ -164,7 +232,9 @@ struct AppChrome: ViewModifier {
             .modifier(Lifecycle(state: state))
         #else
         content
-            .overlay { panel(state.activePanel) }
+            // The Day Planner sits in the column beside the page when the
+            // window has one; anything else covers the window.
+            .overlay { panel(state.activePanel == .morning && state.hasSideColumn ? nil : state.activePanel) }
             .overlay { reflection }
             .overlay { onboarding }
             .animation(.easeInOut(duration: 0.2), value: state.pendingReflection?.entryId)
