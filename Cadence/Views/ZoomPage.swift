@@ -325,6 +325,8 @@ private struct StretchPager: View {
     @Bindable var state: AppState
     let zoom: CalendarZoom
     @State private var position: Date?
+    /// The width once a resize has stopped (macOS).
+    @State private var settledWidth: CGFloat = 0
 
     init(state: AppState, zoom: CalendarZoom) {
         self.state = state
@@ -336,6 +338,28 @@ private struct StretchPager: View {
         // Each page is held to exactly the pager's size and clipped to it, so
         // nothing on one can spill over its neighbours.
         GeometryReader { geo in
+        pager(geo)
+        #if os(macOS)
+            // Rebuilt once a resize settles, landing squarely on the picked
+            // page: a scroll view kept through a resize keeps its offset in
+            // points, which leaves it part-way between two pages.
+            .id(settledWidth)
+            .task(id: geo.size.width) {
+                guard geo.size.width != settledWidth else { return }
+                try? await Task.sleep(for: .milliseconds(settledWidth == 0 ? 0 : 150))
+                guard !Task.isCancelled else { return }
+                settledWidth = geo.size.width
+            }
+        #endif
+        }
+        #if os(macOS)
+        // The pages reach down behind the floating foot; their own scrolls
+        // still keep their last rows clear of it.
+        .ignoresSafeArea(.container, edges: .bottom)
+        #endif
+    }
+
+    private func pager(_ geo: GeometryProxy) -> some View {
         ScrollViewReader { proxy in
         ScrollView(.horizontal) {
             LazyHStack(spacing: 0) {
@@ -396,12 +420,6 @@ private struct StretchPager: View {
             }
         }
         }
-        }
-        #if os(macOS)
-        // The pages reach down behind the floating foot; their own scrolls
-        // still keep their last rows clear of it.
-        .ignoresSafeArea(.container, edges: .bottom)
-        #endif
     }
 
     /// The stretches, oldest first: back to the first recorded day, or at
@@ -972,6 +990,9 @@ private struct SnapsToPage: ViewModifier {
                 // Whatever the phases did or didn't say — a mouse wheel, a
                 // flick cut short — once the strip has sat still a moment
                 // part-way between two pages, it goes to the nearer.
+                // A window being resized moves the offset too, but that's
+                // not a swipe to snap: the pager is rebuilt once it settles.
+                .onChange(of: width) { hasScrolled = false }
                 .task(id: offset) {
                     guard hasScrolled, !isHeld, !isAligned else { return }
                     try? await Task.sleep(for: .milliseconds(180))

@@ -100,11 +100,10 @@ private struct MacZoomLayout: View {
         .onChange(of: showsNow, initial: true) { _, shows in state.hasSideColumn = shows }
     }
 
-    /// The page's column: about half the window, held a little over a
-    /// phone's width — enough for the day's finer grid.
-    private var columnWidth: CGFloat {
-        min(620, max(540, width * 0.5))
-    }
+    /// The page's column: one fixed width, a little over a phone's —
+    /// enough for the day's finer grid — so resizing the window only ever
+    /// changes the Now panel, never the day's layout.
+    private var columnWidth: CGFloat { 560 }
 
     private var rule: some View {
         Rectangle().fill(Theme.divider).frame(width: 1)
