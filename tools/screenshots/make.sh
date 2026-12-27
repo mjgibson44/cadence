@@ -93,11 +93,10 @@ if [ "$WHICH" = all ] || [ "$WHICH" = mac ]; then
         pkill -f "Lantern -LanternDemo" 2>/dev/null || true
         sleep 1
         # 1440×900 points is 2880×1800 pixels on a Retina display.
-        open -n "$APP" --args -LanternDemo -LanternDemoPage "$page" -LanternDemoWindow 1440x900
-        sleep 3
-        # The demo can come up with only its menu bar item; opening it again
-        # brings its window up.
-        open "$APP"
+        # Left to itself, macOS takes the page's name for a file to open, and
+        # the app starts without its window.
+        open -n "$APP" --args -NSTreatUnknownArgumentsAsOpen NO \
+            -LanternDemo -LanternDemoPage "$page" -LanternDemoWindow 1440x900
         sleep 5
         pid=$(pgrep -f "Lantern -LanternDemo")
         wid=$("$TOOLS/winlist" "$pid" | awk '$5=="Lantern" {print $1; exit}')
