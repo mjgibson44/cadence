@@ -29,7 +29,7 @@ CAPTIONS = {
 # corner radius, and the status bar and home indicator to trim off.
 DEVICES = {
     "iphone": ((1320, 2868), 112, 150, 150, 120, 18, 132, (150, 78)),
-    "ipad": ((2064, 2752), 150, 190, 190, 150, 22, 60, (70, 60)),
+    "ipad": ((2064, 2752), 150, 190, 190, 150, 22, 60, (70, 0)),
     "mac": ((2880, 1800), 104, 110, 110, 110, 3, 24, (0, 0)),
 }
 
@@ -38,6 +38,10 @@ def compose(shot, caption, device, font_path):
     (W, H), size, margin, gap, bottom, bezel, radius, (trim_top, trim_bottom) = DEVICES[device]
     s = SCALE
     image = Image.open(shot).convert("RGB")
+    if device == "ipad":
+        # The window's resize mark, in the bottom right corner.
+        w, h = image.size
+        ImageDraw.Draw(image).polygon([(w, h - 90), (w, h), (w - 90, h)], fill=image.getpixel((10, 5)))
     if trim_top or trim_bottom:
         # Trim the system's furniture, then give the corners room again.
         pad = 65

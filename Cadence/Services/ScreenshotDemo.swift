@@ -135,7 +135,7 @@ enum ScreenshotDemo {
                 add("break", 10.4, 10)
                 add("meeting", 10.75, 30)
                 add("focus", 11.3, 60 + roll() * 15)
-                add("eat", 12.5 + jitter(), 40 + roll() * 15)
+                add("eat", 12.5 + jitter(), 35 + roll() * 10)
                 add("move", 13.4, 15, note: roll() > 0.85 ? "Walk around the park. Came back with a clear head." : nil)
                 add("focus", 13.75, 75 + roll() * 20)
                 add("break", 15.25, 10)
