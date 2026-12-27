@@ -21,10 +21,10 @@ IPHONE_SIM="iPhone 18 Pro Max"
 IPAD_SIM="iPad Pro 13-inch (M5)"
 BUNDLE=com.mjgibson44.cadence
 
-MOBILE_PAGES="home day planner session habit sleep summary"
-# The Mac's Day Planner sheet opens with its time field focused, so the
-# Day page stands in for it.
-MAC_PAGES="home day session habit sleep summary"
+MOBILE_PAGES="day week month session planner"
+# The Mac's Day Planner opens with its time field focused, so it's left out;
+# its Now panel shows beside the day, week and month instead.
+MAC_PAGES="day week month session"
 
 mkdir -p "$TOOLS"
 for tool in flatten winlist; do
