@@ -95,7 +95,7 @@ One page for everything. Lantern now opens on your day, and zooms out to the wee
 
 1. Lantern is a personal day planner for people who want structure in their working day, such as students, freelancers and office workers. It builds a plan from the user's calendar and their "ideal day" (focus blocks, breaks, lunch, a workout), times focus sessions, and tracks daily habits and sleep.
 
-2. What changed in 1.1: the Home and Day tabs are now one page. It opens on today; the back button at the top left zooms out to the week and then the month, and tapping a day zooms back in. The features are the same as in 1.0.
+2. What changed in 1.1: the Home and Day tabs are now one page. It opens on today; the back button at the top left zooms out to the week and then the month, and tapping a day zooms back in. Nothing new needs a permission, an account or a service.
 
 3. Accessing features: no account or login. Everything is available after a short setup that asks for the user's ideal day. Calendar access is optional: if declined, the plan is built without meetings. The + button starts a focus session, a break, a meal or movement, opens the Day Planner, and logs last night's sleep or a note. Search and Settings are at the top right.
 
