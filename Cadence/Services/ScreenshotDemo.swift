@@ -111,7 +111,8 @@ enum ScreenshotDemo {
         for offset in stride(from: -history, through: 0, by: 1) {
             let date = day(offset)
             let weekday = calendar.component(.weekday, from: date)
-            let weekend = weekday == 1 || weekday == 7
+            // Today is always a working day, so a set taken at the weekend isn't sparse.
+            let weekend = offset < 0 && (weekday == 1 || weekday == 7)
             var log: [SessionEntry] = []
             func add(_ typeId: String, _ hour: Double, _ minutes: Double, note: String? = nil) {
                 // Today only shows what has already happened.
@@ -231,7 +232,7 @@ enum ScreenshotDemo {
         state.calendarService.useDemoEvents([
             meeting("Design review", 10.75, 30),
             meeting("1:1 with Sam", 14, 30),
-            meeting("Planning", 15.5, 45),
+            meeting("Planning", 15, 45),
         ])
 
         let started = today.addingTimeInterval(min(8.5, max(0, nowHour - 1)) * 3600)

@@ -43,6 +43,7 @@ on made-up data. It never touches real data, iCloud or widgets. Output goes
 to `AppStore/screenshots/` (gitignored), numbered in upload order. Take them
 in the afternoon, since the demo only shows what's happened "so far today".
 `tools/screenshots/compose.py` then puts the headlines over them.
+The Mac has to be unlocked, or the demo opens with no window.
 Uploading replaces nothing by itself: delete the old ones in App Store
 Connect (or by API) before uploading a new set.
 
