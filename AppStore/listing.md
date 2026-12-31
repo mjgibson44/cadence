@@ -1,4 +1,4 @@
-# Lantern — App Store listing (1.0.0, en-CA)
+# Lantern — App Store listing (1.1.0, en-CA)
 
 What's filled in on App Store Connect, kept here so the next version starts
 from it. Name and subtitle were already set in App Store Connect and are left
@@ -11,7 +11,7 @@ as they were.
 - **Privacy Policy URL:** https://www.mjgibson.com/lantern/privacy/
 - **Copyright:** 2026 Matt Gibson
 - **Category:** Productivity (secondary: Health & Fitness)
-- **Price:** Free, no in-app purchases (the unlock is off for 1.0)
+- **Price:** Free, no in-app purchases (the unlock is off)
 
 ## Promotional text
 
@@ -32,13 +32,13 @@ FOCUS IN SESSIONS
 Start a focus block, a break, a meal or a walk in one tap. Every session lands on your day, hour by hour, so you can see where the time really went. With a standing desk, Lantern tells you when to stand up and when to sit back down.
 
 KEEP YOUR HABITS
-Tick off the things you want to do every day and watch the streaks grow. See each habit's last four weeks at a glance, and how many you keep on a typical day.
+Tick off the things you want to do every day and watch the streaks grow. See which ones you kept across the week or the month, and how many you keep on a typical day.
 
 SEE HOW YOU SLEEP
-Log when you went to bed and when you woke. Your nights sit side by side, with your average, your usual bedtime and your longest night.
+Log when you went to bed and when you woke. Each night sits on your day, and the week and month show your average.
 
-NOTES AND SUMMARIES
-Jot a thought against a session or on its own. Look back by week, month or year to see what your time went to.
+DAY, WEEK AND MONTH
+One page holds it all. Zoom out from a day to its week or its month to see what your time went to, and tap any day to go back in. Jot a thought against a session or on its own, and search finds it later.
 
 WHEREVER YOU ARE
 • iPhone, iPad and Mac, synced through your own iCloud
@@ -63,13 +63,13 @@ FOCUS IN SESSIONS
 Start a focus block, a break, a meal or a walk in one tap. Every session lands on your day, hour by hour, so you can see where the time really went. With a standing desk, Lantern tells you when to stand up and when to sit back down.
 
 KEEP YOUR HABITS
-Tick off the things you want to do every day and watch the streaks grow. See each habit's last four weeks at a glance, and how many you keep on a typical day.
+Tick off the things you want to do every day and watch the streaks grow. See which ones you kept across the week or the month, and how many you keep on a typical day.
 
 SEE HOW YOU SLEEP
-Log when you went to bed and when you woke. Your nights sit side by side, with your average, your usual bedtime and your longest night.
+Log when you went to bed and when you woke. Each night sits on your day, and the week and month show your average.
 
-NOTES AND SUMMARIES
-Jot a thought against a session or on its own. Look back by week, month or year to see what your time went to.
+DAY, WEEK AND MONTH
+One page holds it all. Zoom out from a day to its week or its month to see what your time went to, and tap any day to go back in. Jot a thought against a session or on its own, and search finds it later.
 
 WHEREVER YOU ARE
 • iPhone, iPad and Mac, synced through your own iCloud
@@ -81,16 +81,26 @@ WHEREVER YOU ARE
 PRIVATE BY DESIGN
 No account, no ads, no tracking. Your data stays on your devices and in your own iCloud.
 
-## What's new
+## What's new (1.1.0)
 
-First release.
+One page for everything. Lantern now opens on your day, and zooms out to the week and the month.
+
+• Swipe between days, weeks and months, or tap Today to come back
+• The week shows each day as a timeline, with your sleep, habits and sessions under it
+• The month is a calendar of what you logged and the habits you kept
+• On the Mac, a Now panel beside your day shows what's running and what's up next
+• Fixed a crash when moving the day to another device with Take over
 
 ## Review notes
 
-Lantern needs no account or sign-in; everything works offline on the device.
+1. Lantern is a personal day planner for people who want structure in their working day, such as students, freelancers and office workers. It builds a plan from the user's calendar and their "ideal day" (focus blocks, breaks, lunch, a workout), times focus sessions, and tracks daily habits and sleep.
 
-- Calendar access is optional. It lets the day planner plan around events; without it the planner still runs from the ideal day.
-- The day planner runs on one device at a time. On Mac it's on by default. On iPhone/iPad, Settings → Day → "Run my day on this iPhone" turns it on; the + menu → Day Planner starts the day.
-- Mac: the Safari extension (blocks chosen sites during a focus session) is enabled in Safari → Settings → Extensions. It has no host permissions and reads no browsing data.
-- iPhone: reminders are local notifications (Time Sensitive). Live Activities show the running session.
-- No in-app purchases in this version.
+2. What changed in 1.1: the Home and Day tabs are now one page. It opens on today; the back button at the top left zooms out to the week and then the month, and tapping a day zooms back in. Nothing new needs a permission, an account or a service.
+
+3. Accessing features: no account or login. Everything is available after a short setup that asks for the user's ideal day. Calendar access is optional: if declined, the plan is built without meetings. The + button starts a focus session, a break, a meal or movement, opens the Day Planner, and logs last night's sleep or a note. Search and Settings are at the top right.
+
+4. External services: none run by us. The app uses only Apple frameworks: EventKit (the user's own calendars, read only) and the user's own iCloud (CloudKit) to sync between their devices. No ads, no analytics, no in-app purchases in this version, and no AI.
+
+5. Regional differences: none. Regulated or third-party material: none.
+
+6. (macOS only) Network server entitlement: the Mac app keeps com.apple.security.network.server because of its website blocker (Settings > Blocked Websites). During focus sessions and breaks that have Websites turned on, Lantern runs a small local server bound only to 127.0.0.1 (port 53117). Lantern's own Safari web extension, which ships inside the app, and its Chrome extension poll that server to learn whether a session is running and which sites to block. It accepts no connections from other machines and sends nothing off the device.

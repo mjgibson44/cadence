@@ -21,10 +21,10 @@ IPHONE_SIM="iPhone 18 Pro Max"
 IPAD_SIM="iPad Pro 13-inch (M5)"
 BUNDLE=com.mjgibson44.cadence
 
-MOBILE_PAGES="home day planner session habit sleep summary"
-# The Mac's Day Planner sheet opens with its time field focused, so the
-# Day page stands in for it.
-MAC_PAGES="home day session habit sleep summary"
+MOBILE_PAGES="day week month session planner"
+# The Mac's Day Planner opens with its time field focused, so it's left out;
+# its Now panel shows beside the day, week and month instead.
+MAC_PAGES="day week month session"
 
 mkdir -p "$TOOLS"
 for tool in flatten winlist; do
@@ -93,7 +93,10 @@ if [ "$WHICH" = all ] || [ "$WHICH" = mac ]; then
         pkill -f "Lantern -LanternDemo" 2>/dev/null || true
         sleep 1
         # 1440×900 points is 2880×1800 pixels on a Retina display.
-        open -n "$APP" --args -LanternDemo -LanternDemoPage "$page" -LanternDemoWindow 1440x900
+        # Left to itself, macOS takes the page's name for a file to open, and
+        # the app starts without its window.
+        open -n "$APP" --args -NSTreatUnknownArgumentsAsOpen NO \
+            -LanternDemo -LanternDemoPage "$page" -LanternDemoWindow 1440x900
         sleep 5
         pid=$(pgrep -f "Lantern -LanternDemo")
         wid=$("$TOOLS/winlist" "$pid" | awk '$5=="Lantern" {print $1; exit}')
